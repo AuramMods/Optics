@@ -1,8 +1,42 @@
 package art.arcane.portalforge;
 
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
 
 @Mod(OpticsPortals.ID)
 public final class OpticsPortals {
     public static final String ID = "optics_portals";
+
+    private static final PortalAuthoring AUTHORING = new PortalAuthoring();
+    private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ID);
+    static final RegistryObject<Item> WAND = ITEMS.register("portal_wand", () -> new PortalWand(AUTHORING));
+
+    public OpticsPortals() {
+        var modBus = FMLJavaModLoadingContext.get().getModEventBus();
+        ITEMS.register(modBus);
+        modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
+            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
+                event.accept(WAND);
+            }
+        });
+        var forgeBus = MinecraftForge.EVENT_BUS;
+        forgeBus.addListener((RegisterCommandsEvent event) -> AUTHORING.register(event.getDispatcher()));
+        forgeBus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                AUTHORING.forget(player);
+            }
+        });
+        forgeBus.addListener((ServerStoppedEvent event) -> AUTHORING.clear());
+    }
 }

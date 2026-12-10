@@ -1,0 +1,27 @@
+# Optics Portals for Forge 1.20.1
+
+Build from the Optics root with `./gradlew -p forge-1.20.1 build`. The production jar is `forge-1.20.1/build/libs/OpticsPortals-<version>.jar`. The build compiles the checked-out Optics sources into the mod, relocates them, then downgrades and reobfuscates the archive for Java 17 and Forge 47.4.10.
+
+## Make a test pair
+
+1. In Creative mode or as an operator, get the **Portal Wand** from Tools & Utilities or run `/optics wand`.
+2. Right-click opposite corners on the same wall face. The opening occupies the cells immediately in front of that face.
+3. Select another opening the same way. It can be in another dimension. The wand links the pair after the fourth click.
+4. Use `/optics inspect` or `/optics remove` while aiming at either opening. Both commands accept either endpoint's UUID. Sneak and right-click or run `/optics reset` to clear an unfinished selection.
+
+The command below creates two openings in the current dimension. Each coordinate names the lowest world-coordinate cell of the opening. The example creates a pair of vertical openings two blocks wide and three blocks tall.
+
+```text
+/optics create 0 64 4 east 18 64 4 west 2 3
+/optics list
+/optics edge <endpoint-uuid> plain
+/optics edge <endpoint-uuid> wispy
+```
+
+This build saves linked endpoints and edge settings. Portal rendering and traversal are pending.
+
+## Dedicated-server smoke test
+
+Pass a Java 17 executable, a Forge 47.4.10 server installation, and the reobfuscated jar to `qa/authoring.py`. The script creates a disposable world and checks creating, inspecting, changing, saving, reloading and removing a pair.
+
+Build the optional wand test with `./gradlew -p forge-1.20.1 reobfAuthoringQaJar`. Pass the resulting `OpticsPortalsAuthoringQa.jar` to the script's `--wand-probe` option to verify Creative use, Survival permission denial, independent selections and reset. The probe uses server-side Forge players and the registered item's real interaction handler.

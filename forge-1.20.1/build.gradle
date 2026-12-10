@@ -19,6 +19,11 @@ legacyForge.version = '1.20.1-47.4.10'
 // Compile the same Optics sources as the standalone library. The Forge archive embeds them
 // privately and targets Java 17 with Minecraft's fastutil, so it can coexist with other mods embedding Optics.
 sourceSets.main.java.srcDir('../src/main/java')
+sourceSets {
+    qa {
+        compileClasspath += main.compileClasspath
+    }
+}
 dependencies {
     compileOnly 'it.unimi.dsi:fastutil:8.5.9'
 }
@@ -28,11 +33,19 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+tasks.named('compileQaJava') {
+    options.release.set(17)
+}
+
 tasks.named('processResources') {
     inputs.property('version', project.version)
     filesMatching('META-INF/mods.toml') {
         expand(version: project.version)
     }
+}
+
+tasks.named('jar') {
+    archiveClassifier.set('plain')
 }
 
 tasks.named('shadowJar') {
@@ -64,4 +77,14 @@ tasks.named('reobfJar') {
 
 tasks.named('assemble') {
     dependsOn(runtimeJar)
+}
+
+def qaJar = tasks.register('authoringQaJar', Jar) {
+    archiveBaseName.set('OpticsPortalsAuthoringQa')
+    archiveClassifier.set('dev')
+    from(sourceSets.qa.output)
+}
+
+obfuscation.reobfuscate(qaJar, sourceSets.main) {
+    archiveFileName.set('OpticsPortalsAuthoringQa.jar')
 }

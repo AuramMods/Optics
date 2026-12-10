@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="GPL-3.0"
+
+[[mods]]
+modId="optics_portals_authoring_qa"
+version="1"
+displayName="Optics Portals Authoring QA"
+
+[[dependencies.optics_portals_authoring_qa]]
+modId="optics_portals"
+mandatory=true
+versionRange="[0.1.0,)"
+ordering="AFTER"
+side="SERVER"

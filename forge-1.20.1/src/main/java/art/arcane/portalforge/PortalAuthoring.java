@@ -1,0 +1,225 @@
+package art.arcane.portalforge;
+
+import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalCrossing;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.UuidArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+final class PortalAuthoring {
+    private static final String WAND_HELP = "Right-click opposite corners of opening A, then opening B. Sneak-right-click to reset.";
+
+    private final Map<ServerPlayer, Selection> selections = new HashMap<>();
+
+    void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(literal("optics").requires(PortalAuthoring::mayEdit)
+            .then(literal("wand").executes(context -> {
+                ServerPlayer player = context.getSource().getPlayerOrException();
+                var stack = OpticsPortals.WAND.get().getDefaultInstance();
+                if (!player.getInventory().add(stack)) {
+                    player.drop(stack, false);
+                }
+                player.sendSystemMessage(Component.literal(WAND_HELP));
+                return 1;
+            }))
+            .then(literal("reset").executes(context -> {
+                reset(context.getSource().getPlayerOrException());
+                return 1;
+            }))
+            .then(literal("list").executes(context -> {
+                CommandSourceStack source = context.getSource();
+                PortalStore store = PortalStore.get(source.getServer());
+                source.sendSuccess(() -> Component.literal(store.pairCount() + " linked portal pair(s)."), false);
+                return store.pairCount();
+            }))
+            .then(createCommand())
+            .then(literal("inspect").executes(context -> inspect(context.getSource(), targeted(context.getSource())))
+                .then(argument("id", UuidArgument.uuid())
+                    .executes(context -> inspect(context.getSource(), UuidArgument.getUuid(context, "id")))))
+            .then(literal("remove").executes(context -> remove(context.getSource(), targeted(context.getSource())))
+                .then(argument("id", UuidArgument.uuid())
+                    .executes(context -> remove(context.getSource(), UuidArgument.getUuid(context, "id")))))
+            .then(edgeCommand()));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> createCommand() {
+        var height = argument("height", IntegerArgumentType.integer(1, PortalPair.Opening.MAX_SIDE))
+            .executes(PortalAuthoring::createFromCommand);
+        var width = argument("width", IntegerArgumentType.integer(1, PortalPair.Opening.MAX_SIDE)).then(height);
+        var exit = argument("exit", BlockPosArgument.blockPos()).then(facing("exit-facing").then(width));
+        return literal("create").then(argument("entry", BlockPosArgument.blockPos())
+            .then(facing("entry-facing").then(exit)));
+    }
+
+    private static int createFromCommand(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        int width = IntegerArgumentType.getInteger(context, "width");
+        int height = IntegerArgumentType.getInteger(context, "height");
+        ResourceLocation dimension = source.getLevel().dimension().location();
+        try {
+            var a = new PortalPair.Opening(dimension, BlockPosArgument.getBlockPos(context, "entry"),
+                Direction.byName(StringArgumentType.getString(context, "entry-facing")), width, height);
+            var b = new PortalPair.Opening(dimension, BlockPosArgument.getBlockPos(context, "exit"),
+                Direction.byName(StringArgumentType.getString(context, "exit-facing")), width, height);
+            return create(source, a, b);
+        } catch (IllegalArgumentException failure) {
+            return fail(source, failure.getMessage());
+        }
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> edgeCommand() {
+        var id = argument("id", UuidArgument.uuid());
+        id.then(literal("plain").executes(context -> edge(context.getSource(), UuidArgument.getUuid(context, "id"), false)));
+        id.then(literal("wispy").executes(context -> edge(context.getSource(), UuidArgument.getUuid(context, "id"), true)));
+        return literal("edge").then(id);
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> facing(String name) {
+        return argument(name, StringArgumentType.word())
+            .suggests((context, builder) -> SharedSuggestionProvider.suggest(new String[]{"north", "south", "east", "west"}, builder));
+    }
+
+    static boolean mayEdit(CommandSourceStack source) {
+        return source.hasPermission(2) || source.getEntity() instanceof ServerPlayer player && player.isCreative();
+    }
+
+    void select(ServerPlayer player, BlockPos clicked, Direction facing) {
+        if (!facing.getAxis().isHorizontal()) {
+            player.displayClientMessage(Component.literal("Click a wall face."), true);
+            return;
+        }
+        ResourceLocation dimension = player.serverLevel().dimension().location();
+        BlockPos cell = clicked.relative(facing);
+        Selection selection = selections.getOrDefault(player, new Selection(null, null));
+        Corner corner = selection.corner();
+        String opening = selection.first() == null ? "A" : "B";
+        if (corner == null) {
+            selections.put(player, new Selection(selection.first(), new Corner(dimension, cell, facing)));
+            player.displayClientMessage(Component.literal("Opening " + opening + ": click the opposite corner."), true);
+            return;
+        }
+        if (!corner.dimension().equals(dimension) || corner.facing() != facing) {
+            player.displayClientMessage(Component.literal("Choose a corner on the same face and in the same world."), true);
+            return;
+        }
+        CommandSourceStack source = player.createCommandSourceStack();
+        try {
+            PortalPair.Opening complete = PortalPair.Opening.between(dimension, facing, corner.cell(), cell);
+            if (selection.first() == null) {
+                selections.put(player, new Selection(complete, null));
+                player.displayClientMessage(Component.literal("Opening A selected. Choose both corners of opening B."), true);
+            } else if (create(source, selection.first(), complete) != 0) {
+                forget(player);
+            }
+        } catch (IllegalArgumentException failure) {
+            fail(source, failure.getMessage());
+        }
+    }
+
+    void reset(ServerPlayer player) {
+        forget(player);
+        player.displayClientMessage(Component.literal("Portal selection cleared."), true);
+    }
+
+    void forget(ServerPlayer player) {
+        selections.remove(player);
+    }
+
+    void clear() {
+        selections.clear();
+    }
+
+    private static int create(CommandSourceStack source, PortalPair.Opening first, PortalPair.Opening second) {
+        PortalPair pair = PortalStore.get(source.getServer()).create(source.getServer(), first, second, true);
+        source.sendSuccess(() -> Component.literal("Linked portal " + pair.first().id() + " to " + pair.second().id() + "."), true);
+        return 1;
+    }
+
+    private static UUID targeted(CommandSourceStack source) {
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            return null;
+        }
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = eye.add(player.getLookAngle().scale(player.getBlockReach()));
+        Vec3 hit = source.getLevel().clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER,
+            ClipContext.Fluid.NONE, player)).getLocation();
+        PortalCrossing crossing = PortalStore.get(source.getServer()).registry().firstCrossing(
+            source.getLevel().dimension().location(), new Vec3d(eye.x, eye.y, eye.z),
+            new Vec3d(hit.x, hit.y, hit.z), null, null);
+        return crossing == null ? null : crossing.portal().id();
+    }
+
+    private static int inspect(CommandSourceStack source, UUID id) {
+        PortalPair pair = find(source, id);
+        if (pair == null) {
+            return 0;
+        }
+        source.sendSuccess(() -> describe(pair.first()).append("\n").append(describe(pair.second()))
+            .append(pair.wispy() ? "\nEdge: wispy" : "\nEdge: plain"), false);
+        return 1;
+    }
+
+    private static MutableComponent describe(PortalPair.End end) {
+        return Component.literal(end.opening().describe() + " [" + end.id() + "]");
+    }
+
+    private static int remove(CommandSourceStack source, UUID id) {
+        PortalPair pair = find(source, id);
+        if (pair == null) {
+            return 0;
+        }
+        PortalStore.get(source.getServer()).remove(pair);
+        source.sendSuccess(() -> Component.literal("Removed linked portal " + pair.first().id() + "."), true);
+        return 1;
+    }
+
+    private static int edge(CommandSourceStack source, UUID id, boolean wispy) {
+        PortalPair pair = find(source, id);
+        if (pair == null) {
+            return 0;
+        }
+        PortalStore.get(source.getServer()).setWispy(pair, wispy);
+        source.sendSuccess(() -> Component.literal("Portal edge set to " + (wispy ? "wispy." : "plain.")), true);
+        return 1;
+    }
+
+    private static PortalPair find(CommandSourceStack source, UUID id) {
+        PortalPair pair = id == null ? null : PortalStore.get(source.getServer()).find(id);
+        if (pair == null) {
+            fail(source, "No portal found. Aim at an opening or supply its ID.");
+        }
+        return pair;
+    }
+
+    private static int fail(CommandSourceStack source, String message) {
+        source.sendFailure(Component.literal(message));
+        return 0;
+    }
+
+    private record Corner(ResourceLocation dimension, BlockPos cell, Direction facing) {}
+
+    private record Selection(PortalPair.Opening first, Corner corner) {}
+}
