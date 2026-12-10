@@ -1,0 +1,34 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server fill -10 81 -10 10 81 10 minecraft:quartz_block
+server fill -10 82 -5 10 89 -5 minecraft:blue_concrete
+server forceload add 155 -6 167 12
+wait 5
+server fill 155 81 -6 167 81 12 minecraft:quartz_block
+server fill 157 82 4 163 87 4 minecraft:sea_lantern
+server tp @p 0.5 82 4.6 151 0
+hide-hud
+snapshot
+freeze-shader-time 0
+wait 5
+capture history-baseline
+watch-portal-frame history-open open
+server optics create -3 81 0 south 157 81 0 north 7 6
+server execute as @p at @s run optics edge wispy 0.19 1.5
+server execute as @p at @s run optics shape aim ring(1,0.53)
+wait 8
+watch-portal-frame history-steady steady
+wait 1
+freeze-shader-time off
+frames history-pan 0.2,0,16
+capture history-panned
+server tp @p 0.5 82 4.6 151 0
+freeze-shader-time 0
+wait 4
+watch-portal-frame history-close close
+server execute as @p at @s run optics remove
+wait 2
+watch-portal-frame history-idle idle
+wait 1

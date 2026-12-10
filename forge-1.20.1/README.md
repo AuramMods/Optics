@@ -47,6 +47,8 @@ Use Auram's hidden `tools/aurambliss-qa/run.py` with a disposable flat save, the
 
 Use `--lifecycle forge-1.20.1/qa/aperture-shapes.txt` at `--size 1280x720` with the mask probe. Set `TAA=false` and `MOTION_BLUR=false` in the replay's shader options to hold the pixel grid fixed. Run `python3 forge-1.20.1/qa/verify_aperture_shapes.py /path/to/replay/console.log` to check the ring hole and compare its plain, frozen and animated edges.
 
+Use `--lifecycle forge-1.20.1/qa/portal-history.txt` with TAA and motion blur enabled. Run it at `--size 1280x720` with both native rendering and `TAA_UPSCALING=true` plus `SCALE_FACTOR=0.85`. Run `python3 forge-1.20.1/qa/verify_portal_history.py /path/to/replay` with Pillow installed. The replay pans across a wisp-edged ring and captures the first frame after it closes.
+
 With the same runner use `--lifecycle forge-1.20.1/qa/sections.txt` to exercise destination block and light delivery. Run `python3 forge-1.20.1/qa/verify_sections.py /path/to/replay/minecraft/logs/debug.log`. The player stays in the Overworld while the client receives and updates Nether sections. Turning away releases the sections from the client cache.
 
 Use `--lifecycle forge-1.20.1/qa/terrain.txt` with both `--java-option=-Doptics.portal.maskProbe=true` and `--java-option=-Doptics.portal.terrainProbe=true`. The replay uses a flat disposable save and builds recognizable structures in remote Overworld chunks and in the Nether. Run `python3 forge-1.20.1/qa/verify_terrain.py /path/to/replay/console.log` to check occlusion, destination depth, and uploads. Inspect the final frames in `minecraft/bliss-frames` for the foreground fence, the wool edit, and the effect of source-world glass in front of and behind the entry plane.

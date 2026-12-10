@@ -3,36 +3,53 @@ package art.arcane.portalforge;
 import art.arcane.optics.stream.EnvironmentState;
 import org.joml.Matrix3fc;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.UUID;
 
 import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 5;
+    private static final int COLUMNS = 7;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
-    private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0, true);
+    private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
+    private static final UUID EMPTY_PATH = new UUID(0, 0);
+    private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
+        true, EMPTY_PATH);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
     private final Context[] current = new Context[ROWS];
-    private final Context[] resident = new Context[ROWS];
-    private int contexts;
-    private int owners;
+    private final ContextTable[] tables = {new ContextTable(), new ContextTable()};
+    private Frame published;
+    private Frame previous;
+    private Layout layout;
     private int entryDepth;
     private int emptyOwnerTexture;
     private int lodDistance;
     private int lodStamp;
 
     public void beginFrame() {
+        previous = active == this ? published : null;
+        published = null;
         active = null;
         rendering = this;
         lodDistance = lodStamp = 0;
+    }
+
+    public void viewport(int width, int height, float scale, boolean temporal) {
+        layout = new Layout(width, height, scale);
+        if (previous != null && (!temporal || !previous.layout().equals(layout))) previous = null;
+    }
+
+    public void validatePreviousMask(BlissPortalMask mask) {
+        if (previous != null && !mask.ownsTexture(previous.owners())) previous = null;
     }
 
     void voxyDistances(int texture, int stamp) {
@@ -58,7 +75,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         var sun = toSource.transform(new Vector3f(-(float) Math.sin(angle), (float) Math.cos(angle), 0.0F));
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(), scale,
-            state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false);
+            state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false, candidate.path().key());
     }
 
     void black(BlissPortalMask.View candidate) {
@@ -67,11 +84,18 @@ public final class BlissPortalLighting implements AutoCloseable {
 
     void publish(BlissPortalMask mask) {
         try {
-            if (!Arrays.equals(current, resident)) {
-                uploadChanges();
-            }
             if (Arrays.stream(current).anyMatch(context -> context != null)) {
-                owners = mask.texture();
+                int index = previous == null ? 0 : 1 - previous.table();
+                tables[index].uploadChanges(current);
+                var bounds = new Vector4f(layout.width(), layout.height(), 0, 0);
+                for (var view : mask.views()) {
+                    var area = view.bounds();
+                    bounds.x = Math.min(bounds.x, area.x());
+                    bounds.y = Math.min(bounds.y, area.y());
+                    bounds.z = Math.max(bounds.z, area.x() + area.width());
+                    bounds.w = Math.max(bounds.w, area.y() + area.height());
+                }
+                published = new Frame(mask.texture(), index, bounds, layout);
                 entryDepth = mask.entryDepth();
                 active = this;
             }
@@ -80,49 +104,62 @@ public final class BlissPortalLighting implements AutoCloseable {
         }
     }
 
-    private void uploadChanges() {
-        int unpackBuffer = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
-        int rowLength = glGetInteger(GL_UNPACK_ROW_LENGTH);
-        int skipRows = glGetInteger(GL_UNPACK_SKIP_ROWS);
-        int skipPixels = glGetInteger(GL_UNPACK_SKIP_PIXELS);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            if (contexts == 0) {
-                contexts = glGenTextures();
-                glBindTexture(GL_TEXTURE_2D, contexts);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, COLUMNS, ROWS, 0, GL_RGBA, GL_FLOAT,
-                    stack.callocFloat(COLUMNS * ROWS * 4));
-            } else {
-                glBindTexture(GL_TEXTURE_2D, contexts);
-            }
-            var row = stack.mallocFloat(COLUMNS * 4);
-            for (int index = 1; index < ROWS; index++) {
-                Context before = resident[index];
-                Context target = current[index];
-                if (Objects.equals(before, target)) {
-                    continue;
-                }
-                row.clear();
-                if (target == null) {
-                    for (int i = 0; i < COLUMNS * 4; i++) {
-                        row.put(0.0F);
-                    }
+    private static final class ContextTable implements AutoCloseable {
+        private final Context[] resident = new Context[ROWS];
+        private int texture;
+
+        private void uploadChanges(Context[] current) {
+            if (Arrays.equals(current, resident)) return;
+            int unpackBuffer = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+            int rowLength = glGetInteger(GL_UNPACK_ROW_LENGTH);
+            int skipRows = glGetInteger(GL_UNPACK_SKIP_ROWS);
+            int skipPixels = glGetInteger(GL_UNPACK_SKIP_PIXELS);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                if (texture == 0) {
+                    texture = glGenTextures();
+                    glBindTexture(GL_TEXTURE_2D, texture);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, COLUMNS, ROWS, 0, GL_RGBA, GL_FLOAT,
+                        stack.callocFloat(COLUMNS * ROWS * 4));
                 } else {
-                    target.write(row);
+                    glBindTexture(GL_TEXTURE_2D, texture);
                 }
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, index, COLUMNS, 1, GL_RGBA, GL_FLOAT, row.flip());
-                resident[index] = target;
+                var row = stack.mallocFloat(COLUMNS * 4);
+                for (int index = 1; index < ROWS; index++) {
+                    Context before = resident[index];
+                    Context target = current[index];
+                    if (Objects.equals(before, target)) {
+                        continue;
+                    }
+                    row.clear();
+                    if (target == null) {
+                        for (int i = 0; i < COLUMNS * 4; i++) {
+                            row.put(0.0F);
+                        }
+                    } else {
+                        target.write(row);
+                    }
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, index, COLUMNS, 1, GL_RGBA, GL_FLOAT, row.flip());
+                    resident[index] = target;
+                }
+            } finally {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
+                glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+                glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+                glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
             }
-        } finally {
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
-            glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
-            glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
-            glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+        }
+
+        @Override
+        public void close() {
+            glDeleteTextures(texture);
+            texture = 0;
+            Arrays.fill(resident, null);
         }
     }
 
@@ -132,7 +169,7 @@ public final class BlissPortalLighting implements AutoCloseable {
 
     public static int ownerTexture() {
         if (active != null) {
-            return active.owners;
+            return active.published.owners();
         }
         return rendering == null ? 0 : rendering.emptyOwners();
     }
@@ -158,7 +195,28 @@ public final class BlissPortalLighting implements AutoCloseable {
     }
 
     public static int contextTexture() {
-        return active == null ? 0 : active.contexts;
+        return active == null ? 0 : active.tables[active.published.table()].texture;
+    }
+
+    public static boolean historyAvailable() {
+        return rendering != null && rendering.previous != null;
+    }
+
+    public static int previousOwnerTexture() {
+        if (historyAvailable()) return rendering.previous.owners();
+        return rendering == null ? 0 : rendering.emptyOwners();
+    }
+
+    public static int previousContextTexture() {
+        return historyAvailable() ? rendering.tables[rendering.previous.table()].texture : 0;
+    }
+
+    public static Vector4f ownerBounds() {
+        return active == null ? EMPTY_BOUNDS : active.published.bounds();
+    }
+
+    public static Vector4f previousOwnerBounds() {
+        return historyAvailable() ? rendering.previous.bounds() : EMPTY_BOUNDS;
     }
 
     @Override
@@ -171,20 +229,29 @@ public final class BlissPortalLighting implements AutoCloseable {
         }
         glDeleteTextures(emptyOwnerTexture);
         emptyOwnerTexture = 0;
-        glDeleteTextures(contexts);
-        contexts = 0;
-        Arrays.fill(resident, null);
+        for (var table : tables) table.close();
+        published = null;
+        previous = null;
     }
+
+    private record Layout(int width, int height, float scale) {}
+    private record Frame(int owners, int table, Vector4f bounds, Layout layout) {}
 
     private record Context(EnvironmentState.Color fog, float fogEnd, EnvironmentState.Color sky, float skyFactor,
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
-                           EnvironmentState.Color blockTint, float fogStart, boolean cycle) {
+                           EnvironmentState.Color blockTint, float fogStart, boolean cycle, UUID path) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
             row.put(sun.x).put(sun.y).put(sun.z).put(skylight ? 1.0F : 0.0F);
             row.put(ambient).put(scale).put(rain).put(cycle ? 2.0F : 1.0F);
             row.put(blockTint.red()).put(blockTint.green()).put(blockTint.blue()).put(fogStart);
+            writePathBits(row, path.getMostSignificantBits());
+            writePathBits(row, path.getLeastSignificantBits());
+        }
+
+        private static void writePathBits(FloatBuffer row, long bits) {
+            for (int shift = 0; shift < Long.SIZE; shift += 16) row.put((float) ((bits >>> shift) & 0xffff));
         }
     }
 }

@@ -1,6 +1,7 @@
 """Generate and check the 17-aperture AuramBliss replay."""
 
 import argparse
+import json
 from pathlib import Path
 import re
 
@@ -65,7 +66,7 @@ def scene() -> list[str]:
     return lines
 
 
-def verify(console):
+def verify(console, deep_capture="deep-chain", profile=None):
     from PIL import Image, ImageStat
 
     text = console.read_text()
@@ -82,11 +83,22 @@ def verify(console):
         r"Optics nested portal probe depth=(\d+) cycle=(true|false) gl=(\d+)", text
     )]
     assert (17, False, 0) in depth and (19, True, 0) in depth, f"Unexpected center ownership {set(depth)}"
-    deep, occluded, cycle = (capture(name) for name in ("deep-chain", "parent-occluded", "cycle"))
+    deep, occluded, cycle = (capture(name) for name in (deep_capture, "parent-occluded", "cycle"))
     assert (deep[0] + deep[2]) / 2 - deep[1] > 15, f"Deep marker missing: {deep}"
     assert occluded[1] > occluded[2] + 10, f"Parent wall missing: {occluded}"
     assert max(cycle) < 30, f"Cycle did not render dark: {cycle}"
     print(f"Verified 17 apertures, a parent depth occluder and a repeated directed aperture at step 19. RGB {deep}, {occluded}, {cycle}")
+    if profile:
+        profiles = json.loads((console.parent / "profiles.json").read_text())
+        matching = next(entry for entry in profiles if entry["label"] == profile)
+        counters = next(event["context"] for event in matching["events"] if event["event"] == "render_pass_timing")
+        frames = counters["frames"]
+        draws = counters["fullscreenDraws"]
+        assert frames >= 60 and counters["gl"] == 0, counters
+        for program in ("composite1", "composite5", "composite6", "composite7", "final"):
+            assert draws[program] == frames, f"Expected one {program} draw per frame: {draws}"
+        assert text.count("Creating pipeline for dimension") == 1, "A shader pipeline restarted during the replay"
+        print(f"Verified one lighting, TAA, bloom and final presentation pass per frame across {frames} profiled frames.")
 
 
 if __name__ == "__main__":
@@ -94,8 +106,10 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--generate", type=Path)
     group.add_argument("--verify", type=Path)
+    parser.add_argument("--deep-capture", default="deep-chain", help="Name of the capture taken once the full chain was resident")
+    parser.add_argument("--profile", help="Lifecycle profile label to check for single fullscreen pass execution")
     args = parser.parse_args()
     if args.generate:
         args.generate.write_text("\n".join(scene()) + "\n")
     else:
-        verify(args.verify)
+        verify(args.verify, args.deep_capture, args.profile)

@@ -31,13 +31,16 @@ public final class BlissPortalMask implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean READBACK_PROBE = Boolean.getBoolean("optics.portal.maskProbe");
     static final int MAX_VIEWS = 256;
+    // Clip-space jitter uses the sample pattern in AuramBliss's TAA_jitter.glsl.
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
-    private static final int[] TAA_Y = {-3, 3, -5, 1, 5, -1, 7, 7};
+    private static final int[] TAA_Y = {-3, 3, 1, -5, 5, -1, 7, 7};
 
     private int program;
     private int vao;
     private int framebuffer;
+    private int spareFramebuffer;
     private int owners;
+    private int spareOwners;
     private int entryDepth;
     private int width;
     private int height;
@@ -116,7 +119,15 @@ public final class BlissPortalMask implements AutoCloseable {
             int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
             int previousSampler = glGetInteger(GL_SAMPLER_BINDING);
             try {
-                prepare(width, height);
+                prepare(width, height, jitterFrame >= 0);
+                if (jitterFrame >= 0) {
+                    int next = spareOwners;
+                    spareOwners = owners;
+                    owners = next;
+                    next = spareFramebuffer;
+                    spareFramebuffer = framebuffer;
+                    framebuffer = next;
+                }
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
                 glViewport(0, 0, width, height);
                 glDisable(GL_SCISSOR_TEST);
@@ -181,6 +192,10 @@ public final class BlissPortalMask implements AutoCloseable {
         return visibleCandidates.isEmpty() ? 0 : owners;
     }
 
+    boolean ownsTexture(int texture) {
+        return program != 0 && texture != 0 && (texture == owners || texture == spareOwners);
+    }
+
     int entryDepth() {
         return entryDepth;
     }
@@ -242,7 +257,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 glBindSampler(i, 0);
             }
             try {
-                if (children == null) children = new ChildTargets(width, height, owners);
+                if (children == null) children = new ChildTargets(width, height);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.mask);
                 var bounds = parent.bounds();
                 glScissor(bounds.x(), bounds.y(), bounds.width(), bounds.height());
@@ -266,9 +281,8 @@ public final class BlissPortalMask implements AutoCloseable {
                 for (var candidate : pending) drawCandidate(candidate);
 
                 // Only winning child pixels change owner. Keep the original entry plane for source translucency.
-                children.merge(farDistance);
                 glDisable(GL_DEPTH_TEST);
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.resolve);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.resolve(owners, farDistance));
                 glBindTextureUnit(0, children.owners);
                 glUseProgram(children.program);
                 glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -348,7 +362,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    private void prepare(int width, int height) {
+    private void prepare(int width, int height, boolean history) {
         if (program == 0) {
             program = link("aperture.vert", "aperture.frag");
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
@@ -366,31 +380,51 @@ public final class BlissPortalMask implements AutoCloseable {
             entryDepth = glGenTextures();
         }
         if (this.width == width && this.height == height) {
+            if (history && spareOwners == 0) createSpare(width, height);
             return;
         }
         if (children != null) {
             children.close();
             children = null;
         }
-        glBindTexture(GL_TEXTURE_2D, owners);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, width, height, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, 0L);
+        allocateOwners(owners, width, height);
+        glDeleteFramebuffers(spareFramebuffer);
+        glDeleteTextures(spareOwners);
+        spareFramebuffer = spareOwners = 0;
         glBindTexture(GL_TEXTURE_2D, entryDepth);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, width, height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, 0L);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, owners, 0);
+        attach(framebuffer, owners);
+        if (history) createSpare(width, height);
+        this.width = width;
+        this.height = height;
+        LOGGER.debug("Allocated {} × {} AuramBliss aperture mask", width, height);
+    }
+
+    private void createSpare(int width, int height) {
+        spareOwners = glGenTextures();
+        allocateOwners(spareOwners, width, height);
+        spareFramebuffer = glGenFramebuffers();
+        attach(spareFramebuffer, spareOwners);
+    }
+
+    private static void allocateOwners(int texture, int width, int height) {
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, width, height, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, 0L);
+    }
+
+    private void attach(int target, int ownerTexture) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ownerTexture, 0);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, entryDepth, 0);
         int status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             throw new IllegalStateException("Portal aperture framebuffer status 0x" + Integer.toHexString(status));
         }
-        this.width = width;
-        this.height = height;
-        LOGGER.debug("Allocated {} × {} AuramBliss aperture mask", width, height);
     }
 
     private int location(String name) {
@@ -415,7 +449,11 @@ public final class BlissPortalMask implements AutoCloseable {
         if (program != 0) {
             glDeleteTextures(entryDepth);
             glDeleteTextures(owners);
+            glDeleteTextures(spareOwners);
+            spareOwners = 0;
             glDeleteFramebuffers(framebuffer);
+            glDeleteFramebuffers(spareFramebuffer);
+            spareFramebuffer = 0;
             glDeleteVertexArrays(vao);
             glDeleteProgram(program);
             program = 0;
@@ -498,10 +536,11 @@ public final class BlissPortalMask implements AutoCloseable {
                     return new Path(step.key, source.id(), front, parent, true, parent.depth + 1);
                 }
             }
-            var key = ByteBuffer.allocate(33);
+            var key = ByteBuffer.allocate(49);
             if (parent != null) key.putLong(parent.key.getMostSignificantBits()).putLong(parent.key.getLeastSignificantBits());
             else key.position(16);
             key.putLong(source.id().getMostSignificantBits()).putLong(source.id().getLeastSignificantBits());
+            key.putLong(link.target().id().getMostSignificantBits()).putLong(link.target().id().getLeastSignificantBits());
             key.put((byte) (front ? 1 : 0));
             return new Path(UUID.nameUUIDFromBytes(key.array()), source.id(), front, parent, false,
                 parent == null ? 1 : parent.depth + 1);
@@ -588,31 +627,41 @@ public final class BlissPortalMask implements AutoCloseable {
         private final int mask;
         private final int owners;
         private final int depth;
-        private final int resolve;
-        private int previousFar = -1;
+        private final Resolve[] resolves = new Resolve[2];
 
-        private ChildTargets(int width, int height, int frameOwners) {
+        private ChildTargets(int width, int height) {
             program = link("resolve_child.vert", "resolve_child.frag");
             owners = texture(GL_R32UI, width, height);
             depth = texture(GL_DEPTH_COMPONENT32F, width, height);
             mask = glCreateFramebuffers();
-            resolve = glCreateFramebuffers();
             glNamedFramebufferTexture(mask, GL_COLOR_ATTACHMENT0, owners, 0);
             glNamedFramebufferTexture(mask, GL_DEPTH_ATTACHMENT, depth, 0);
-            glNamedFramebufferTexture(resolve, GL_COLOR_ATTACHMENT0, frameOwners, 0);
-            if (glCheckNamedFramebufferStatus(mask, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
-                || glCheckNamedFramebufferStatus(resolve, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            if (glCheckNamedFramebufferStatus(mask, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
                 close();
                 throw new IllegalStateException("Incomplete nested aperture framebuffer");
             }
             glProgramUniform1i(program, glGetUniformLocation(program, "children"), 0);
         }
 
-        private void merge(int farDistance) {
-            if (previousFar == farDistance) return;
-            previousFar = farDistance;
-            glNamedFramebufferTexture(resolve, GL_COLOR_ATTACHMENT1, farDistance, 0);
-            glNamedFramebufferDrawBuffers(resolve, new int[]{GL_COLOR_ATTACHMENT0, farDistance == 0 ? GL_NONE : GL_COLOR_ATTACHMENT1});
+        private int resolve(int frameOwners, int farDistance) {
+            int index = resolves[0] == null || resolves[0].owners() == frameOwners ? 0 : 1;
+            var target = resolves[index];
+            if (target == null) {
+                int framebuffer = glCreateFramebuffers();
+                glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT0, frameOwners, 0);
+                target = new Resolve(framebuffer, frameOwners, -1);
+            }
+            if (target.far() != farDistance) {
+                glNamedFramebufferTexture(target.framebuffer(), GL_COLOR_ATTACHMENT1, farDistance, 0);
+                glNamedFramebufferDrawBuffers(target.framebuffer(), new int[]{GL_COLOR_ATTACHMENT0,
+                    farDistance == 0 ? GL_NONE : GL_COLOR_ATTACHMENT1});
+                target = new Resolve(target.framebuffer(), frameOwners, farDistance);
+                resolves[index] = target;
+                if (glCheckNamedFramebufferStatus(target.framebuffer(), GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                    throw new IllegalStateException("Incomplete nested portal resolve framebuffer");
+                }
+            }
+            return target.framebuffer();
         }
 
         private static int texture(int format, int width, int height) {
@@ -626,10 +675,14 @@ public final class BlissPortalMask implements AutoCloseable {
         @Override
         public void close() {
             glDeleteFramebuffers(mask);
-            glDeleteFramebuffers(resolve);
+            for (var target : resolves) {
+                if (target != null) glDeleteFramebuffers(target.framebuffer());
+            }
             glDeleteTextures(owners);
             glDeleteTextures(depth);
             glDeleteProgram(program);
         }
+
+        private record Resolve(int framebuffer, int owners, int far) {}
     }
 }
