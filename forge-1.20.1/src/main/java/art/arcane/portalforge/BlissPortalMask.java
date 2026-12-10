@@ -6,6 +6,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
@@ -35,7 +36,8 @@ public final class BlissPortalMask implements AutoCloseable {
     private int height;
     private Uniforms uniforms;
     private boolean failed;
-    private int activeApertures;
+    private final ArrayList<View> visibleCandidates = new ArrayList<>();
+    private final ArrayList<Integer> queries = new ArrayList<>();
     private int probeFrames;
 
     public boolean pending() {
@@ -43,14 +45,14 @@ public final class BlissPortalMask implements AutoCloseable {
         if (!failed && level != null && !ClientPortalViews.roots(level.dimension().location()).isEmpty()) {
             return true;
         }
-        activeApertures = 0;
+        visibleCandidates.clear();
         return false;
     }
 
     public void draw(Matrix4fc view, Matrix4fc projection, int localDepth, int width, int height,
                      float scale, int jitterFrame, float time) {
         var game = Minecraft.getInstance();
-        activeApertures = 0;
+        visibleCandidates.clear();
         if (game.level == null || failed) {
             return;
         }
@@ -61,11 +63,17 @@ public final class BlissPortalMask implements AutoCloseable {
         var viewProjection = new Matrix4f(projection).mul(view);
         var frustum = new FrustumIntersection(viewProjection);
         Vec3 eye = game.gameRenderer.getMainCamera().getPosition();
-        List<Aperture> apertures = new ArrayList<>(roots.size());
+        List<View> apertures = new ArrayList<>(roots.size());
+        float jitterX = jitterX(jitterFrame, width);
+        float jitterY = jitterY(jitterFrame, height);
         for (int i = 0; i < roots.size(); i++) {
-            Aperture aperture = Aperture.of(roots.get(i), eye, i + 1);
+            var root = roots.get(i);
+            Aperture aperture = Aperture.of(root, eye, i + 1);
             if (aperture.intersects(frustum)) {
-                apertures.add(aperture);
+                var bounds = aperture.bounds(viewProjection, width, height, scale, jitterX, jitterY);
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    apertures.add(new View(root, aperture, bounds, 0));
+                }
             }
         }
         if (apertures.isEmpty()) {
@@ -76,7 +84,7 @@ public final class BlissPortalMask implements AutoCloseable {
             var viewport = stack.mallocInt(4);
             var colorMask = stack.malloc(4);
             glGetIntegerv(GL_VIEWPORT, viewport);
-            glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+            glGetBooleani_v(GL_COLOR_WRITEMASK, 0, colorMask);
             int previousDraw = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
             int previousRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
             int previousVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
@@ -88,7 +96,7 @@ public final class BlissPortalMask implements AutoCloseable {
             boolean depthMask = glGetBoolean(GL_DEPTH_WRITEMASK);
             boolean depthTest = glIsEnabled(GL_DEPTH_TEST);
             boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-            boolean blend = glIsEnabled(GL_BLEND);
+            boolean blend = glIsEnabledi(GL_BLEND, 0);
             boolean cull = glIsEnabled(GL_CULL_FACE);
             boolean stencil = glIsEnabled(GL_STENCIL_TEST);
             glActiveTexture(GL_TEXTURE0);
@@ -99,13 +107,13 @@ public final class BlissPortalMask implements AutoCloseable {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
                 glViewport(0, 0, width, height);
                 glDisable(GL_SCISSOR_TEST);
-                glDisable(GL_BLEND);
+                glDisablei(GL_BLEND, 0);
                 glDisable(GL_CULL_FACE);
                 glDisable(GL_STENCIL_TEST);
                 glEnable(GL_DEPTH_TEST);
                 glDepthFunc(GL_LESS);
                 glDepthMask(true);
-                glColorMask(true, true, true, true);
+                glColorMaski(0, true, true, true, true);
                 glClearBufferuiv(GL_COLOR, 0, stack.ints(0, 0, 0, 0));
                 glClearBufferfv(GL_DEPTH, 0, stack.floats(1.0F));
                 glBindVertexArray(vao);
@@ -116,12 +124,18 @@ public final class BlissPortalMask implements AutoCloseable {
                 glUniformMatrix4fv(uniforms.viewProjection(), false, viewProjection.get(stack.mallocFloat(16)));
                 glUniform1f(uniforms.scale(), scale);
                 glUniform1f(uniforms.time(), time);
-                glUniform2f(uniforms.jitter(), jitterFrame < 0 ? 0.0F : TAA_X[jitterFrame] / (8.0F * width),
-                    jitterFrame < 0 ? 0.0F : TAA_Y[jitterFrame] / (8.0F * height));
-                for (Aperture aperture : apertures) {
-                    aperture.draw(uniforms);
+                glUniform2f(uniforms.jitter(), jitterX, jitterY);
+                for (int i = 0; i < apertures.size(); i++) {
+                    if (queries.size() == i) {
+                        queries.add(glGenQueries());
+                    }
+                    int query = queries.get(i);
+                    View candidate = apertures.get(i);
+                    glBeginQuery(GL_ANY_SAMPLES_PASSED, query);
+                    candidate.aperture().draw(uniforms);
+                    glEndQuery(GL_ANY_SAMPLES_PASSED);
+                    visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query));
                 }
-                activeApertures = apertures.size();
                 if (READBACK_PROBE && probeFrames++ % 60 == 0) {
                     inspectMask(width, height);
                 }
@@ -136,12 +150,14 @@ public final class BlissPortalMask implements AutoCloseable {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousDraw);
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
                 glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
-                glColorMask(colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
+                glColorMaski(0, colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
                 glDepthMask(depthMask);
                 glDepthFunc(depthFunc);
                 enable(GL_DEPTH_TEST, depthTest);
                 enable(GL_SCISSOR_TEST, scissor);
-                enable(GL_BLEND, blend);
+                if (blend) {
+                    glEnablei(GL_BLEND, 0);
+                }
                 enable(GL_CULL_FACE, cull);
                 enable(GL_STENCIL_TEST, stencil);
             }
@@ -153,7 +169,19 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     public int texture() {
-        return activeApertures == 0 ? 0 : owners;
+        return visibleCandidates.isEmpty() ? 0 : owners;
+    }
+
+    List<View> views() {
+        return visibleCandidates;
+    }
+
+    static float jitterX(int frame, int width) {
+        return frame < 0 ? 0.0F : TAA_X[frame] / (8.0F * width);
+    }
+
+    static float jitterY(int frame, int height) {
+        return frame < 0 ? 0.0F : TAA_Y[frame] / (8.0F * height);
     }
 
     private void inspectMask(int width, int height) {
@@ -182,7 +210,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 }
             }
             LOGGER.info("Optics aperture probe candidates={} covered={} hash={} gl={}",
-                activeApertures, covered, hash, glGetError());
+                visibleCandidates.size(), covered, hash, glGetError());
         } finally {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, previousPackBuffer);
             glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
@@ -195,7 +223,7 @@ public final class BlissPortalMask implements AutoCloseable {
 
     private void prepare(int width, int height) {
         if (program == 0) {
-            program = link();
+            program = link("aperture.vert", "aperture.frag");
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
                 location("tangent"), location("halfSize"), location("amplitude"), location("renderScale"),
                 location("jitter"), location("time"), location("seed"), location("viewId"));
@@ -250,15 +278,17 @@ public final class BlissPortalMask implements AutoCloseable {
         }
         width = 0;
         height = 0;
-        activeApertures = 0;
+        visibleCandidates.clear();
+        queries.forEach(query -> glDeleteQueries(query));
+        queries.clear();
     }
 
-    private static int link() {
-        int vertex = compile(GL_VERTEX_SHADER, "aperture.vert");
+    static int link(String vertexName, String fragmentName) {
+        int vertex = compile(GL_VERTEX_SHADER, vertexName);
         int fragment = 0;
         int program = 0;
         try {
-            fragment = compile(GL_FRAGMENT_SHADER, "aperture.frag");
+            fragment = compile(GL_FRAGMENT_SHADER, fragmentName);
             program = glCreateProgram();
             glAttachShader(program, vertex);
             glAttachShader(program, fragment);
@@ -303,6 +333,14 @@ public final class BlissPortalMask implements AutoCloseable {
     private record Uniforms(int localDepth, int viewProjection, int center, int tangent, int halfSize,
                             int amplitude, int scale, int jitter, int time, int seed, int viewId) {}
 
+    record Bounds(int x, int y, int width, int height) {}
+
+    record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query) {
+        int id() {
+            return aperture.id();
+        }
+    }
+
     private record Aperture(float x, float y, float z, boolean alongX, float halfWidth, float halfHeight,
                             float amplitude, float seed, int id) {
         static Aperture of(PortalViews.Root root, Vec3 eye, int id) {
@@ -324,6 +362,33 @@ public final class BlissPortalMask implements AutoCloseable {
             float dy = halfHeight + padding;
             float dz = (alongX ? 0.0F : halfWidth) + padding;
             return frustum.testAab(x - dx, y - dy, z - dz, x + dx, y + dy, z + dz);
+        }
+
+        Bounds bounds(Matrix4fc transform, int width, int height, float scale, float jitterX, float jitterY) {
+            float minX = width;
+            float minY = height;
+            float maxX = 0;
+            float maxY = 0;
+            var point = new Vector4f();
+            for (int i = 0; i < 4; i++) {
+                float u = ((i & 1) * 2 - 1) * (halfWidth + amplitude);
+                float v = ((i >> 1) * 2 - 1) * (halfHeight + amplitude);
+                transform.transform(point.set(x + (alongX ? u : 0), y + v, z + (alongX ? 0 : u), 1));
+                if (point.w <= 0.001F) {
+                    return new Bounds(0, 0, width, height);
+                }
+                float pixelX = (point.x / point.w * scale + scale + jitterX) * (0.5F * width);
+                float pixelY = (point.y / point.w * scale + scale + jitterY) * (0.5F * height);
+                minX = Math.min(minX, pixelX);
+                minY = Math.min(minY, pixelY);
+                maxX = Math.max(maxX, pixelX);
+                maxY = Math.max(maxY, pixelY);
+            }
+            int left = Math.max(0, (int) Math.floor(minX) - 1);
+            int bottom = Math.max(0, (int) Math.floor(minY) - 1);
+            int right = Math.min(width, (int) Math.ceil(maxX) + 1);
+            int top = Math.min(height, (int) Math.ceil(maxY) + 1);
+            return new Bounds(left, bottom, right - left, top - bottom);
         }
 
         void draw(Uniforms uniforms) {

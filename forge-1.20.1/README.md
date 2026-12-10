@@ -15,11 +15,15 @@ The command below creates two openings in the current dimension. Each coordinate
 /optics create 0 64 4 east 18 64 4 west 2 3
 /optics create 0 64 4 east 18 64 4 west 2 3 destination minecraft:the_nether
 /optics list
+/optics edge plain
+/optics edge wispy
 /optics edge <endpoint-uuid> plain
 /optics edge <endpoint-uuid> wispy
 ```
 
-This build saves linked endpoints and edge settings. AuramBliss resolves the visible opening into a GPU mask before deferred lighting. Destination geometry and traversal are pending.
+Aim at either opening within block interaction reach to change the edge without a UUID. The server saves the edge setting with the pair.
+
+Optics resolves the visible opening on the GPU and draws streamed opaque and cutout destination terrain into AuramBliss's main G-buffer. Each view shares resident section meshes with other views of the same destination. This slice uses destination block and sky light with the current Bliss lighting context and default biome tints. Destination atmosphere, translucent terrain, Voxy, entities, nested views, and traversal are pending.
 
 ## Dedicated-server smoke test
 
@@ -32,3 +36,5 @@ Build the optional wand test with `./gradlew -p forge-1.20.1 reobfAuthoringQaJar
 Use Auram's hidden `tools/aurambliss-qa/run.py` with a disposable flat save, the AuramBliss pack, the runtime Optics jar, and the Auram QA probe. Supply `--lifecycle forge-1.20.1/qa/apertures.txt` and `--java-option=-Doptics.portal.maskProbe=true`. Run `python3 forge-1.20.1/qa/verify_apertures.py /path/to/replay/console.log` after the client exits. The fixture reads the integer mask for a visible opening, places a wall in front of it, then removes the wall. The readback is intended for QA and should be off during performance measurements.
 
 With the same runner use `--lifecycle forge-1.20.1/qa/sections.txt` to exercise destination block and light delivery. Run `python3 forge-1.20.1/qa/verify_sections.py /path/to/replay/minecraft/logs/debug.log`. The player stays in the Overworld while the client receives and updates Nether sections. Turning away releases the sections from the client cache.
+
+Use `--lifecycle forge-1.20.1/qa/terrain.txt` with both `--java-option=-Doptics.portal.maskProbe=true` and `--java-option=-Doptics.portal.terrainProbe=true`. The replay uses a flat disposable save and builds recognizable structures in remote Overworld chunks and in the Nether. Run `python3 forge-1.20.1/qa/verify_terrain.py /path/to/replay/console.log` to check occlusion, destination depth, and uploads. Inspect the final frames in `minecraft/bliss-frames` for the foreground fence and the change from red to blue wool after the edit.

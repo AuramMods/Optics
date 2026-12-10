@@ -1,0 +1,37 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server fill -10 80 -10 10 80 10 minecraft:stone
+server execute in minecraft:overworld run tp @p 0.5 81 5 180 0
+server forceload add 155 -6 167 12
+server execute in minecraft:the_nether run forceload add -5 -6 9 12
+wait 6
+server fill 155 80 -6 167 80 12 minecraft:stone
+server fill 157 81 5 164 87 5 minecraft:red_wool
+server fill 159 81 5 161 87 5 minecraft:sea_lantern
+server execute in minecraft:the_nether run fill -5 74 -6 9 85 12 minecraft:air
+server execute in minecraft:the_nether run fill -5 73 -6 9 73 12 minecraft:blackstone
+server execute in minecraft:the_nether run fill 0 74 5 8 80 5 minecraft:gold_block
+server execute in minecraft:the_nether run fill 3 74 5 5 80 5 minecraft:sea_lantern
+capture before
+server optics create -1 81 0 south 159 81 0 north 3 4
+server execute as @p at @s run optics edge plain
+wait 12
+capture same-dimension
+server fill -1 82 3 1 82 3 minecraft:oak_fence
+wait 4
+capture fence
+server fill -2 81 3 2 87 3 minecraft:stone
+wait 4
+capture occluded
+server fill -2 81 3 2 87 3 minecraft:air
+server fill 157 81 5 164 87 5 minecraft:blue_wool replace minecraft:red_wool
+wait 6
+capture edited
+server execute as @p at @s run optics remove
+server optics create -1 81 0 south 3 74 0 north 3 4 destination minecraft:the_nether
+server execute as @p at @s run optics edge plain
+wait 12
+capture cross-dimension
+server execute as @p at @s run tp @s ~ ~ ~ 0 0
+wait 6

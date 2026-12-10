@@ -99,7 +99,9 @@ final class PortalAuthoring {
         var id = argument("id", UuidArgument.uuid());
         id.then(literal("plain").executes(context -> edge(context.getSource(), UuidArgument.getUuid(context, "id"), false)));
         id.then(literal("wispy").executes(context -> edge(context.getSource(), UuidArgument.getUuid(context, "id"), true)));
-        return literal("edge").then(id);
+        return literal("edge").then(id)
+            .then(literal("plain").executes(context -> edge(context.getSource(), targeted(context.getSource()), false)))
+            .then(literal("wispy").executes(context -> edge(context.getSource(), targeted(context.getSource()), true)));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> facing(String name) {

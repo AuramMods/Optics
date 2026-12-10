@@ -1,0 +1,195 @@
+package art.arcane.portalforge;
+
+import com.mojang.logging.LogUtils;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import org.lwjgl.system.MemoryUtil;
+import org.slf4j.Logger;
+
+import java.nio.ByteBuffer;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+
+import static org.lwjgl.opengl.GL33C.*;
+
+/** Shares one GPU mesh per streamed section with every view of that section. */
+final class PortalTerrainCache implements AutoCloseable {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private final Map<PortalSection.Key, Resident> sections = new HashMap<>();
+    private final Set<PortalSection.Key> dirty = new LinkedHashSet<>();
+    private long generation = -1;
+    private Pending pending;
+    private int indices;
+    private int indexQuads;
+    private long uploads;
+    private long uploadedBytes;
+
+    Map<PortalSection.Key, Resident> sections() {
+        return sections;
+    }
+
+    long uploads() {
+        return uploads;
+    }
+
+    long uploadedBytes() {
+        return uploadedBytes;
+    }
+
+    void collectChanges() {
+        long now = ClientPortalViews.sectionGeneration();
+        if (now == generation) {
+            return;
+        }
+        generation = now;
+        dirty.removeIf(key -> ClientPortalViews.section(key) == null);
+        sections.entrySet().removeIf(entry -> {
+            if (ClientPortalViews.section(entry.getKey()) != null) {
+                return false;
+            }
+            entry.getValue().release();
+            return true;
+        });
+        for (var key : ClientPortalViews.sectionKeys()) {
+            Resident current = sections.get(key);
+            if (current == null || !current.inputs().current(key)) {
+                dirty.add(key);
+            }
+        }
+    }
+
+    void updateMeshes() {
+        if (pending != null && pending.vertices().isDone()) {
+            var job = pending;
+            pending = null;
+            if (job.inputs().current(job.key())) {
+                GpuMesh mesh = null;
+                try {
+                    ByteBuffer vertices = job.vertices().join();
+                    if (vertices.hasRemaining()) {
+                        mesh = upload(vertices);
+                    }
+                } catch (CompletionException exception) {
+                    LOGGER.error("Could not build portal section {}", job.key(), exception.getCause());
+                }
+                replace(job.key(), new Resident(job.inputs(), mesh));
+            }
+        }
+        if (pending == null && !dirty.isEmpty()) {
+            var iterator = dirty.iterator();
+            var key = iterator.next();
+            iterator.remove();
+            var game = Minecraft.getInstance();
+            var biomes = game.level.registryAccess().registryOrThrow(Registries.BIOME);
+            var biomeKey = key.dimension().equals(Level.NETHER.location()) ? Biomes.NETHER_WASTES
+                : key.dimension().equals(Level.END.location()) ? Biomes.THE_END : Biomes.PLAINS;
+            Biome fallback = biomes.getOrThrow(biomeKey);
+            var inputs = new PortalTerrainMesh(key, fallback);
+            if (inputs.empty()) {
+                replace(key, new Resident(inputs, null));
+            } else {
+                var renderer = game.getBlockRenderer();
+                pending = new Pending(key, inputs, CompletableFuture.supplyAsync(() -> inputs.build(renderer), Util.backgroundExecutor()));
+            }
+        }
+    }
+
+    private void replace(PortalSection.Key key, Resident resident) {
+        dirty.remove(key);
+        Resident previous = sections.put(key, resident);
+        if (previous != null) {
+            previous.release();
+        }
+    }
+
+    private GpuMesh upload(ByteBuffer source) {
+        if (source.remaining() % (PortalTerrainMesh.STRIDE * 4) != 0) {
+            throw new IllegalStateException("Portal block geometry must contain complete quads");
+        }
+        int quads = source.remaining() / (PortalTerrainMesh.STRIDE * 4);
+        int vao = glGenVertexArrays();
+        int vbo = glGenBuffers();
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        ByteBuffer nativeVertices = MemoryUtil.memAlloc(source.remaining());
+        try {
+            nativeVertices.put(source).flip();
+            glBufferData(GL_ARRAY_BUFFER, nativeVertices, GL_STATIC_DRAW);
+            uploads++;
+            uploadedBytes += nativeVertices.remaining();
+        } finally {
+            MemoryUtil.memFree(nativeVertices);
+        }
+        bindIndices(quads);
+        attribute(0, 3, GL_FLOAT, false, 0);
+        attribute(1, 4, GL_UNSIGNED_BYTE, true, 12);
+        attribute(2, 2, GL_FLOAT, false, 16);
+        attribute(3, 2, GL_UNSIGNED_SHORT, false, 24);
+        attribute(4, 3, GL_BYTE, true, 28);
+        return new GpuMesh(vao, vbo, quads * 6);
+    }
+
+    private void bindIndices(int quads) {
+        if (indices == 0) {
+            indices = glGenBuffers();
+        }
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+        if (indexQuads >= quads) {
+            return;
+        }
+        int capacity = Math.max(indexQuads * 2, quads);
+        var data = MemoryUtil.memAllocInt(capacity * 6);
+        try {
+            for (int quad = 0; quad < capacity; quad++) {
+                int v = quad * 4;
+                data.put(v).put(v + 1).put(v + 2).put(v + 2).put(v + 3).put(v);
+            }
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, data.flip(), GL_STATIC_DRAW);
+            indexQuads = capacity;
+        } finally {
+            MemoryUtil.memFree(data);
+        }
+    }
+
+    private static void attribute(int index, int size, int type, boolean normalize, long offset) {
+        glVertexAttribPointer(index, size, type, normalize, PortalTerrainMesh.STRIDE, offset);
+        glEnableVertexAttribArray(index);
+    }
+
+    @Override
+    public void close() {
+        sections.values().forEach(Resident::release);
+        sections.clear();
+        dirty.clear();
+        generation = -1;
+        if (pending != null) {
+            pending.vertices().cancel(false);
+            pending = null;
+        }
+        glDeleteBuffers(indices);
+        indices = 0;
+        indexQuads = 0;
+    }
+
+    record GpuMesh(int vao, int vbo, int indices) {}
+
+    record Resident(PortalTerrainMesh inputs, GpuMesh mesh) {
+        void release() {
+            if (mesh != null) {
+                glDeleteVertexArrays(mesh.vao());
+                glDeleteBuffers(mesh.vbo());
+            }
+        }
+    }
+
+    private record Pending(PortalSection.Key key, PortalTerrainMesh inputs, CompletableFuture<ByteBuffer> vertices) {}
+}
