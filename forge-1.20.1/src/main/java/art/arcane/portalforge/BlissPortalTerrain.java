@@ -35,6 +35,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private final PortalLightVolume lightVolume = new PortalLightVolume();
     private final PortalRfLighting rfLighting = new PortalRfLighting();
     private final PortalVaporLighting vaporLighting = new PortalVaporLighting();
+    private final PortalWeatherLighting weatherLighting = new PortalWeatherLighting();
     private RenderTargets targets;
     private GlFramebuffer framebuffer;
     private TerrainProgram terrain;
@@ -146,7 +147,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
                         var rf = recentlyVisible ? rfLighting.sample(candidate, path, frame) : null;
                         var vapor = recentlyVisible ? vaporLighting.sample(candidate, path, cache, frame) : null;
-                        lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf, vapor);
+                        var weather = recentlyVisible ? weatherLighting.sample(candidate, path) : null;
+                        lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf, vapor, weather);
                     }
                     int distance = 0;
                     if (recentlyVisible) {
@@ -165,6 +167,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, frame, stack));
                 lightVolume.update(frame);
                 lighting.lightVolumes(lightVolume.texture(), rfLighting.texture(), vaporLighting.texture());
+                lighting.weatherAtlas(weatherLighting.texture());
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws, scale);
@@ -361,6 +364,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         lightVolume.close();
         rfLighting.close();
         vaporLighting.close();
+        weatherLighting.close();
         translucency.close();
         voxy.close();
         cache.close();

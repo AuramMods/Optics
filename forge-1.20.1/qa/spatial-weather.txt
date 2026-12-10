@@ -1,0 +1,36 @@
+server difficulty peaceful
+server gamemode creative @p
+server gamerule doMobSpawning false
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server execute in minecraft:the_nether run forceload add -10 -10 10 14
+server execute in minecraft:overworld run forceload add 112 -12 212 65
+wait 12
+server execute in minecraft:the_nether run fill -10 80 -10 10 80 14 minecraft:smooth_quartz
+server execute in minecraft:the_nether run fill -10 81 -10 10 93 14 minecraft:air
+server execute in minecraft:overworld run fill 112 131 -12 212 131 65 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 112 132 29 212 147 29 minecraft:snow_block
+server execute in minecraft:the_nether run optics create -4 81 0 south 156 132 0 north 9 9 destination minecraft:overworld
+server execute in minecraft:overworld run tp @p 134.5 138 27.5 0 0
+server execute as @p at @s run weather affect reset
+server execute as @p at @s run weather affect precipitation 100 1 300
+server execute in minecraft:overworld run tp @p 183.5 138 27.5 0 0
+server execute as @p at @s run weather affect precipitation -100 1 300
+server execute in minecraft:the_nether run tp @p 0.5 84 5.5 180 0
+hide-hud
+freeze-shader-time 0
+wait 28
+snapshot dimension=minecraft:the_nether
+capture spatial-west-wet
+wait 12
+server execute in minecraft:overworld run tp @p 134.5 138 27.5 0 0
+server execute as @p at @s run weather affect reset
+server execute as @p at @s run weather affect precipitation -100 1 300
+server execute in minecraft:overworld run tp @p 183.5 138 27.5 0 0
+server execute as @p at @s run weather affect precipitation 100 1 300
+server execute in minecraft:the_nether run tp @p 0.5 84 5.5 180 0
+wait 28
+snapshot dimension=minecraft:the_nether
+capture spatial-east-wet
+wait 12
