@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.BlockGetter;
@@ -97,12 +98,13 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     record Rotor(BlockState state, BlockPos position, int light) {}
 
-    record Built(ByteBuffer vertices, List<Rotor> rotors) {}
+    record Built(ByteBuffer vertices, ByteBuffer translucents, List<Rotor> rotors) {}
 
     record BuiltActor(ByteBuffer vertices, float radius) {}
 
     Built build(BlockRenderDispatcher renderer) {
         var vertices = new Vertices();
+        var translucents = new Vertices();
         var rotors = new ArrayList<Rotor>();
         var pose = new PoseStack();
         var position = new BlockPos.MutableBlockPos();
@@ -114,6 +116,20 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                     for (int x = 0; x < 16; x++) {
                         position.set(center.minBlockX() + x, center.minBlockY() + y, center.minBlockZ() + z);
                         BlockState state = getBlockState(position);
+                        var fluid = state.getFluidState();
+                        if (!fluid.isEmpty()) {
+                            if (fluid.is(FluidTags.WATER)) {
+                                int first = translucents.buffer.position();
+                                translucents.material = 1;
+                                renderer.renderLiquid(position, this, translucents, state, fluid);
+                                translucents.removeReverseFluidFaces(first);
+                                translucents.material = 0;
+                            } else if (fluid.is(FluidTags.LAVA)) {
+                                renderer.renderLiquid(position, this, vertices, state, fluid);
+                            } else {
+                                renderer.renderLiquid(position, this, translucents, state, fluid);
+                            }
+                        }
                         if (PortalKinetics.rotor(state)) {
                             int light = getBrightness(LightLayer.BLOCK, position) | getBrightness(LightLayer.SKY, position) << 4;
                             rotors.add(new Rotor(state, new BlockPos(x, y, z), light));
@@ -130,13 +146,15 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                         for (RenderType layer : model.getRenderTypes(state, random, data)) {
                             if (layer == RenderType.solid() || layer == RenderType.cutout() || layer == RenderType.cutoutMipped()) {
                                 renderer.renderBatched(state, position, this, pose, vertices, true, random, data, layer);
+                            } else if (layer == RenderType.translucent()) {
+                                renderer.renderBatched(state, position, this, pose, translucents, true, random, data, layer);
                             }
                         }
                         pose.popPose();
                     }
                 }
             }
-            return new Built(vertices.buffer.flip(), List.copyOf(rotors));
+            return new Built(vertices.buffer.flip(), translucents.buffer.flip(), List.copyOf(rotors));
         } finally {
             ModelBlockRenderer.clearCache();
         }
@@ -306,6 +324,39 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
         private ByteBuffer buffer = ByteBuffer.allocate(4096).order(ByteOrder.nativeOrder());
         private float[] ambient;
         private int corner;
+        private int material;
+
+        // Vanilla emits reversed copies of exposed fluid faces for rendering from below.
+        // Keep one oriented boundary so the GPU can integrate entry and exit distances.
+        private void removeReverseFluidFaces(int start) {
+            int quadBytes = STRIDE * 4;
+            int end = buffer.position();
+            int output = start;
+            for (int quad = start; quad < end; quad += quadBytes) {
+                int previous = output - quadBytes;
+                if (previous >= start && reversesFace(previous, quad)) continue;
+                if (output != quad) {
+                    for (int i = 0; i < quadBytes; i += Long.BYTES) {
+                        buffer.putLong(output + i, buffer.getLong(quad + i));
+                    }
+                }
+                output += quadBytes;
+            }
+            buffer.position(output);
+        }
+
+        private boolean reversesFace(int first, int second) {
+            for (int start = 0; start < 4; start++) {
+                boolean matches = true;
+                for (int corner = 0; corner < 4 && matches; corner++) {
+                    int a = first + ((start - corner) & 3) * STRIDE;
+                    int b = second + corner * STRIDE;
+                    matches = buffer.getLong(a) == buffer.getLong(b) && buffer.getInt(a + 8) == buffer.getInt(b + 8);
+                }
+                if (matches) return true;
+            }
+            return false;
+        }
 
         @Override
         public void putBulkData(PoseStack.Pose pose, BakedQuad quad, float[] shade, float red, float green, float blue,
@@ -360,7 +411,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
         @Override
         public void endVertex() {
-            buffer.put((byte) 0);
+            buffer.put((byte) material);
         }
 
         @Override

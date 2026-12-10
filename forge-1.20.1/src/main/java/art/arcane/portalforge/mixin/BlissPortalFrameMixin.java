@@ -24,6 +24,8 @@ abstract class BlissPortalFrameMixin {
     @Unique private final BlissPortalMask optics$mask = new BlissPortalMask();
     @Unique private final BlissPortalTerrain optics$terrain = new BlissPortalTerrain();
     @Unique private final BlissPortalLighting optics$lighting = new BlissPortalLighting();
+    @Unique private float optics$renderScale;
+    @Unique private int optics$jitter;
 
     @Inject(method = "beginLevelRendering", at = @At("HEAD"))
     private void optics$clearPortalBindings(CallbackInfo ci) {
@@ -43,6 +45,8 @@ abstract class BlissPortalFrameMixin {
             ? Float.parseFloat(options.getStringValueOrDefault("SCALE_FACTOR")) : 1.0F;
         int frame = SystemTimeUniforms.COUNTER.getAsInt();
         int jitter = taa ? frame & 7 : -1;
+        optics$renderScale = scale;
+        optics$jitter = jitter;
         int width = renderTargets.getCurrentWidth();
         int height = renderTargets.getCurrentHeight();
         optics$lighting.viewport(width, height, scale, taa);
@@ -56,6 +60,13 @@ abstract class BlissPortalFrameMixin {
         optics$lighting.validatePreviousMask(optics$mask);
         optics$terrain.render(optics$mask, view, projection, scale, jitter, frame, time, renderTargets,
             ((IrisRenderingPipeline) (Object) this).getFlippedAfterPrepare(), optics$lighting);
+    }
+
+    @Inject(method = "beginTranslucents", at = @At("RETURN"))
+    private void optics$drawDestinationTranslucents(CallbackInfo ci) {
+        if (!BlissPortalLighting.available()) return;
+        optics$terrain.renderTranslucents(optics$mask, CapturedRenderingState.INSTANCE.getGbufferProjection(),
+            optics$renderScale, optics$jitter, renderTargets, optics$lighting);
     }
 
     @Inject(method = "destroy", at = @At("HEAD"))

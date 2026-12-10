@@ -1,0 +1,283 @@
+package art.arcane.portalforge;
+
+import com.mojang.logging.LogUtils;
+import net.irisshaders.iris.targets.RenderTargets;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.inventory.InventoryMenu;
+import org.joml.FrustumIntersection;
+import org.joml.Matrix4fc;
+import org.lwjgl.system.MemoryStack;
+import org.slf4j.Logger;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.lwjgl.opengl.GL45C.*;
+
+/** Accumulates destination glass and water after Iris snapshots opaque depth. */
+final class BlissPortalTranslucency implements AutoCloseable {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int TEXTURE_COUNT = 5;
+    private static final int[] FLAGS = {GL_DEPTH_TEST, GL_CULL_FACE, GL_STENCIL_TEST, GL_SCISSOR_TEST};
+    private final List<View> views = new ArrayList<>();
+    private int framebuffer;
+    private int opticalDepth;
+    private int scattering;
+    private int clearVao;
+    private int width;
+    private int height;
+    private Program program;
+    private boolean failed;
+
+    void beginFrame() {
+        views.clear();
+    }
+
+    void add(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination) {
+        views.add(new View(aperture, destination));
+    }
+
+    void render(BlissPortalMask mask, Map<PortalSection.Key, PortalTerrainCache.GpuMesh> meshes,
+                Matrix4fc projection, float scale, int jitterFrame, RenderTargets targets, BlissPortalLighting lighting) {
+        if (failed || meshes.isEmpty() || views.isEmpty()) return;
+        var batches = new ArrayList<Batch>();
+        for (var view : views) {
+            var draws = draws(view, meshes);
+            if (!draws.isEmpty()) batches.add(new Batch(view, draws));
+        }
+        if (batches.isEmpty()) return;
+
+        try (var state = new DrawState()) {
+            prepare(targets.getCurrentWidth(), targets.getCurrentHeight());
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+            glViewport(0, 0, width, height);
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_CULL_FACE);
+            glDisable(GL_STENCIL_TEST);
+            glEnable(GL_SCISSOR_TEST);
+            for (int i = 0; i < 2; i++) {
+                glColorMaski(i, true, true, true, true);
+                glDisablei(GL_BLEND, i);
+            }
+            glUseProgram(program.id());
+            glUniform1ui(program.owner(), 0);
+            glBindVertexArray(clearVao);
+            // The root's occlusion query gates clears as well as its destination draws.
+            for (var aperture : mask.views()) {
+                if (aperture.parentScene() != null) continue;
+                scissor(aperture.bounds());
+                glBeginConditionalRender(aperture.query(), GL_QUERY_WAIT);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glEndConditionalRender();
+            }
+            for (int i = 0; i < 2; i++) {
+                glEnablei(GL_BLEND, i);
+                glBlendEquationi(i, GL_FUNC_ADD);
+                glBlendFunci(i, GL_ONE, GL_ONE);
+            }
+            bind(0, Minecraft.getInstance().getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS).getId());
+            bind(1, mask.texture());
+            bind(2, targets.getDepthTextureNoTranslucents().getTextureId());
+            bind(3, BlissPortalLighting.lodDistanceTexture());
+            bind(4, BlissPortalLighting.contextTexture());
+            glUniform2f(program.depthProjection(), projection.m22(), projection.m32());
+            glUniform1i(program.lodStamp(), BlissPortalLighting.lodDistanceStamp());
+            glUniform1f(program.scale(), scale);
+            glUniform2f(program.jitter(), BlissPortalMask.jitterX(jitterFrame, width), BlissPortalMask.jitterY(jitterFrame, height));
+            var matrix = state.stack.mallocFloat(16);
+            for (var batch : batches) {
+                var aperture = batch.view().aperture();
+                var path = batch.view().destination();
+                scissor(aperture.bounds());
+                glUniform1ui(program.owner(), aperture.id());
+                glUniformMatrix4fv(program.projection(), false, path.projection().get(matrix));
+                glUniform1i(program.mirrored(), path.sourceRotation().determinant() < 0 ? 1 : 0);
+                var normal = path.clipNormal();
+                glBeginConditionalRender(aperture.query(), GL_QUERY_WAIT);
+                try {
+                    for (var draw : batch.draws()) {
+                        glUniform3f(program.offset(), draw.x(), draw.y(), draw.z());
+                        glUniform4f(program.exit(), (float) normal.x(), (float) normal.y(), (float) normal.z(), draw.exit());
+                        glBindVertexArray(draw.mesh().vao());
+                        glDrawElements(GL_TRIANGLES, draw.mesh().indices(), GL_UNSIGNED_INT, 0L);
+                    }
+                } finally {
+                    glEndConditionalRender();
+                }
+            }
+            lighting.translucentLayers(opticalDepth, scattering);
+        } catch (IllegalStateException failure) {
+            failed = true;
+            close();
+            LOGGER.error("Could not draw the AuramBliss portal translucent layers", failure);
+        }
+    }
+
+    private static List<Draw> draws(View view, Map<PortalSection.Key, PortalTerrainCache.GpuMesh> meshes) {
+        var dimension = view.aperture().root().target().opening().dimension();
+        var path = view.destination();
+        var frustum = new FrustumIntersection(path.projection());
+        var normal = path.clipNormal();
+        var result = new ArrayList<Draw>();
+        for (var entry : meshes.entrySet()) {
+            if (!entry.getKey().dimension().equals(dimension)) continue;
+            var section = SectionPos.of(entry.getKey().section());
+            float x = (float) (section.minBlockX() - path.eye().x());
+            float y = (float) (section.minBlockY() - path.eye().y());
+            float z = (float) (section.minBlockZ() - path.eye().z());
+            if (!frustum.testAab(x, y, z, x + 16, y + 16, z + 16)) continue;
+            float exit = (float) ((section.minBlockX() - path.exit().x()) * normal.x()
+                + (section.minBlockY() - path.exit().y()) * normal.y()
+                + (section.minBlockZ() - path.exit().z()) * normal.z());
+            if (exit + Math.min(0, 16 * normal.x()) + Math.min(0, 16 * normal.z()) > 0) continue;
+            result.add(new Draw(entry.getValue(), x, y, z, exit));
+        }
+        return result;
+    }
+
+    private void prepare(int width, int height) {
+        if (program == null) {
+            int id = BlissPortalMask.link("translucent.vert", "translucent.frag");
+            program = new Program(id, glGetUniformLocation(id, "destinationProjection"), glGetUniformLocation(id, "sectionOffset"),
+                glGetUniformLocation(id, "exitPlane"), glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
+                glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "lodStamp"), glGetUniformLocation(id, "mirrored"),
+                glGetUniformLocation(id, "depthProjection"));
+            glUseProgram(id);
+            String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts"};
+            for (int i = 0; i < samplers.length; i++) glUniform1i(glGetUniformLocation(id, samplers[i]), i);
+            clearVao = glGenVertexArrays();
+        }
+        if (framebuffer != 0 && width == this.width && height == this.height) return;
+        releaseTargets();
+        this.width = width;
+        this.height = height;
+        framebuffer = glCreateFramebuffers();
+        opticalDepth = texture(GL_RGBA32F, width, height);
+        scattering = texture(GL_RGBA16F, width, height);
+        glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT0, opticalDepth, 0);
+        glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT1, scattering, 0);
+        glNamedFramebufferDrawBuffers(framebuffer, new int[]{GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1});
+        int status = glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            throw new IllegalStateException("Portal translucent framebuffer status 0x" + Integer.toHexString(status));
+        }
+    }
+
+    private static int texture(int format, int width, int height) {
+        int id = glCreateTextures(GL_TEXTURE_2D);
+        glTextureStorage2D(id, 1, format, width, height);
+        glTextureParameteri(id, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(id, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        return id;
+    }
+
+    private static void scissor(BlissPortalMask.Bounds bounds) {
+        glScissor(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+    }
+
+    private static void bind(int unit, int texture) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glBindSampler(unit, 0);
+    }
+
+    private void releaseTargets() {
+        glDeleteFramebuffers(framebuffer);
+        glDeleteTextures(opticalDepth);
+        glDeleteTextures(scattering);
+        framebuffer = opticalDepth = scattering = 0;
+    }
+
+    @Override
+    public void close() {
+        views.clear();
+        releaseTargets();
+        glDeleteVertexArrays(clearVao);
+        clearVao = 0;
+        if (program != null) {
+            glDeleteProgram(program.id());
+            program = null;
+        }
+    }
+
+    private record View(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination) {}
+    private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit) {}
+    private record Batch(View view, List<Draw> draws) {}
+    private record Program(int id, int projection, int offset, int exit, int scale, int jitter, int owner, int lodStamp,
+                           int mirrored, int depthProjection) {}
+
+    private static final class DrawState implements AutoCloseable {
+        private final MemoryStack stack = MemoryStack.stackPush();
+        private final java.nio.IntBuffer viewport = stack.mallocInt(4);
+        private final java.nio.IntBuffer scissor = stack.mallocInt(4);
+        private final java.nio.ByteBuffer masks = stack.malloc(8);
+        private final int framebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        private final int program = glGetInteger(GL_CURRENT_PROGRAM);
+        private final int vao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+        private final int active = glGetInteger(GL_ACTIVE_TEXTURE);
+        private final int[] textures = new int[TEXTURE_COUNT], samplers = new int[TEXTURE_COUNT];
+        private final boolean[] flags = new boolean[FLAGS.length];
+        private final Blend[] blends = new Blend[2];
+
+        DrawState() {
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            glGetIntegerv(GL_SCISSOR_BOX, scissor);
+            for (int i = 0; i < FLAGS.length; i++) flags[i] = glIsEnabled(FLAGS[i]);
+            for (int i = 0; i < blends.length; i++) {
+                masks.position(i * 4);
+                glGetBooleani_v(GL_COLOR_WRITEMASK, i, masks);
+                blends[i] = Blend.capture(i);
+            }
+            masks.rewind();
+            for (int i = 0; i < TEXTURE_COUNT; i++) {
+                glActiveTexture(GL_TEXTURE0 + i);
+                textures[i] = glGetInteger(GL_TEXTURE_BINDING_2D);
+                samplers[i] = glGetInteger(GL_SAMPLER_BINDING);
+            }
+        }
+
+        @Override
+        public void close() {
+            try {
+                for (int i = 0; i < TEXTURE_COUNT; i++) {
+                    glActiveTexture(GL_TEXTURE0 + i);
+                    glBindTexture(GL_TEXTURE_2D, textures[i]);
+                    glBindSampler(i, samplers[i]);
+                }
+                glActiveTexture(active);
+                glBindVertexArray(vao);
+                glUseProgram(program);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+                glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
+                glScissor(scissor.get(0), scissor.get(1), scissor.get(2), scissor.get(3));
+                for (int i = 0; i < FLAGS.length; i++) {
+                    if (flags[i]) glEnable(FLAGS[i]); else glDisable(FLAGS[i]);
+                }
+                for (int i = 0; i < blends.length; i++) {
+                    int offset = 4 * i;
+                    glColorMaski(i, masks.get(offset) != 0, masks.get(offset + 1) != 0,
+                        masks.get(offset + 2) != 0, masks.get(offset + 3) != 0);
+                    blends[i].restore(i);
+                }
+            } finally {
+                stack.close();
+            }
+        }
+    }
+
+    private record Blend(boolean enabled, int equation, int alphaEquation, int src, int dst, int srcAlpha, int dstAlpha) {
+        static Blend capture(int index) {
+            return new Blend(glIsEnabledi(GL_BLEND, index), glGetIntegeri(GL_BLEND_EQUATION_RGB, index),
+                glGetIntegeri(GL_BLEND_EQUATION_ALPHA, index), glGetIntegeri(GL_BLEND_SRC_RGB, index),
+                glGetIntegeri(GL_BLEND_DST_RGB, index), glGetIntegeri(GL_BLEND_SRC_ALPHA, index), glGetIntegeri(GL_BLEND_DST_ALPHA, index));
+        }
+
+        void restore(int index) {
+            glBlendEquationSeparatei(index, equation, alphaEquation);
+            glBlendFuncSeparatei(index, src, dst, srcAlpha, dstAlpha);
+            if (enabled) glEnablei(GL_BLEND, index); else glDisablei(GL_BLEND, index);
+        }
+    }
+}

@@ -34,6 +34,8 @@ public final class BlissPortalLighting implements AutoCloseable {
     private int emptyOwnerTexture;
     private int lodDistance;
     private int lodStamp;
+    private int translucentOpticalDepth;
+    private int translucentScattering;
 
     public void beginFrame() {
         previous = active == this ? published : null;
@@ -41,6 +43,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         active = null;
         rendering = this;
         lodDistance = lodStamp = 0;
+        translucentOpticalDepth = translucentScattering = 0;
     }
 
     public void viewport(int width, int height, float scale, boolean temporal) {
@@ -63,6 +66,23 @@ public final class BlissPortalLighting implements AutoCloseable {
 
     public static int lodDistanceStamp() {
         return active == null ? 0 : active.lodStamp;
+    }
+
+    void translucentLayers(int opticalDepth, int scattering) {
+        translucentOpticalDepth = opticalDepth;
+        translucentScattering = scattering;
+    }
+
+    public static int translucentOpticalDepth() {
+        return active == null ? 0 : active.translucentOpticalDepth;
+    }
+
+    public static int translucentScattering() {
+        return active == null ? 0 : active.translucentScattering;
+    }
+
+    public static boolean hasTranslucentLayers() {
+        return translucentOpticalDepth() != 0;
     }
 
     void ready(BlissPortalMask.View candidate, Matrix3fc toSource, float scale) {

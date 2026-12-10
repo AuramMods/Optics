@@ -34,6 +34,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     private final PortalTerrainCache cache = new PortalTerrainCache();
     private final VoxyPortalTerrain voxy = new VoxyPortalTerrain();
+    private final BlissPortalTranslucency translucency = new BlissPortalTranslucency();
     private RenderTargets targets;
     private GlFramebuffer framebuffer;
     private TerrainProgram terrain;
@@ -48,6 +49,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
         cache.collectChanges();
+        translucency.beginFrame();
         voxy.finish(frame);
         if (failed || mask.texture() == 0 || ClientPortalViews.sectionKeys().isEmpty()) {
             ClientPortalViews.demand(Set.of());
@@ -136,6 +138,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         draws += drawView(candidate, path, scale, jitterX, jitterY, motionTime, viewStack);
                     }
                     lighting.ready(candidate, path.sourceRotation(), path.sourceToDestinationScale());
+                    translucency.add(candidate, path);
                     int distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
                         nearDepth, scale, jitterX, jitterY);
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
@@ -182,6 +185,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
             close();
             LOGGER.error("Could not draw the AuramBliss portal terrain", failure);
         }
+    }
+
+    public void renderTranslucents(BlissPortalMask mask, Matrix4fc projection, float scale, int jitterFrame,
+                                    RenderTargets targets, BlissPortalLighting lighting) {
+        translucency.render(mask, cache.translucents(), projection, scale, jitterFrame, targets, lighting);
     }
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
@@ -399,6 +407,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     @Override
     public void close() {
+        translucency.close();
         voxy.close();
         cache.close();
         if (framebuffer != null) {

@@ -1,0 +1,46 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server weather clear
+server forceload add 150 -10 170 14
+server fill -9 80 -9 9 80 10 minecraft:quartz_block
+server fill -9 81 -9 9 92 10 minecraft:air
+server fill 151 81 -9 169 92 14 minecraft:air
+server fill 151 80 -9 169 80 14 minecraft:polished_andesite
+server fill 154 81 2 166 81 12 minecraft:sea_lantern
+server fill 159 81 2 161 81 12 minecraft:yellow_concrete
+server fill 154 82 13 166 87 13 minecraft:blue_concrete
+server fill 154 82 2 154 84 12 minecraft:blue_concrete
+server fill 166 82 2 166 84 12 minecraft:blue_concrete
+server tp @p 0.5 85 4 180 18
+hide-hud
+snapshot
+freeze-shader-time 0
+server optics create -3 81 0 south 157 81 0 north 7 6
+server execute as @p at @s run optics edge plain
+server tp @p 0.5 85 6 180 18
+wait 15
+capture dry
+server fill 155 82 2 165 83 12 minecraft:water
+wait 10
+capture wet
+profile wet-final
+server fill 157 84 2 159 89 2 minecraft:lime_stained_glass
+wait 8
+capture destination-glass
+server fill 1 83 3 2 88 3 minecraft:red_stained_glass
+wait 3
+capture source-glass
+server fill 1 83 3 2 88 3 minecraft:air
+server fill 157 84 2 159 89 2 minecraft:air
+server fill 159 82 1 161 86 1 minecraft:blue_concrete
+wait 8
+capture opaque-in-front
+server fill 159 82 1 161 86 1 minecraft:air
+server tp @p 0.5 85 4 180 18
+server execute as @p at @s run optics remove
+server tp @p 160.5 85 -5 0 18
+wait 6
+capture direct-wet
+snapshot

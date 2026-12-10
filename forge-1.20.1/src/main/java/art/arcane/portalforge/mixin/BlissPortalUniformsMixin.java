@@ -18,6 +18,7 @@ abstract class BlissPortalUniformsMixin {
     private static void optics$addPortalUniforms(DynamicUniformHolder uniforms, FogMode mode, CallbackInfo callback) {
         uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "opticsPortalDataReady", BlissPortalLighting::available);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "opticsPortalLodStamp", BlissPortalLighting::lodDistanceStamp);
+        uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "opticsPortalTranslucencyReady", BlissPortalLighting::hasTranslucentLayers);
         uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "opticsPortalHistoryReady", BlissPortalLighting::historyAvailable);
         uniforms.uniform4f(UniformUpdateFrequency.PER_FRAME, "opticsPortalBounds", BlissPortalLighting::ownerBounds);
         uniforms.uniform4f(UniformUpdateFrequency.PER_FRAME, "opticsPortalPreviousBounds", BlissPortalLighting::previousOwnerBounds);

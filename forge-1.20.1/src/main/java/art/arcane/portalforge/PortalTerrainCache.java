@@ -29,6 +29,7 @@ final class PortalTerrainCache implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private final Map<PortalSection.Key, Resident> sections = new HashMap<>();
+    private final Map<PortalSection.Key, GpuMesh> translucents = new HashMap<>();
     private final Map<BlockState, GpuMesh> rotorMeshes = new HashMap<>();
     private final Map<UUID, ActorMesh> actors = new HashMap<>();
     private final Set<PortalSection.Key> dirty = new LinkedHashSet<>();
@@ -42,6 +43,10 @@ final class PortalTerrainCache implements AutoCloseable {
 
     Map<PortalSection.Key, Resident> sections() {
         return sections;
+    }
+
+    Map<PortalSection.Key, GpuMesh> translucents() {
+        return translucents;
     }
 
     long uploads() {
@@ -74,6 +79,7 @@ final class PortalTerrainCache implements AutoCloseable {
                 return false;
             }
             entry.getValue().release();
+            removeTranslucent(entry.getKey());
             return true;
         });
         for (var key : ClientPortalViews.sectionKeys()) {
@@ -92,9 +98,13 @@ final class PortalTerrainCache implements AutoCloseable {
                 try {
                     var built = job.build().join();
                     GpuMesh mesh = built.vertices().hasRemaining() ? upload(built.vertices()) : null;
+                    GpuMesh translucent = built.translucents().hasRemaining() ? upload(built.translucents()) : null;
+                    removeTranslucent(job.key());
+                    if (translucent != null) translucents.put(job.key(), translucent);
                     replace(job.key(), new Resident(job.inputs(), mesh, built.rotors()));
                 } catch (CompletionException exception) {
                     LOGGER.error("Could not build portal section {}", job.key(), exception.getCause());
+                    removeTranslucent(job.key());
                     replace(job.key(), new Resident(job.inputs(), null, List.of()));
                 }
             }
@@ -112,6 +122,7 @@ final class PortalTerrainCache implements AutoCloseable {
                 : biomes.getOptional(ResourceKey.create(Registries.BIOME, environment.biome())).orElseGet(() -> biomes.getOrThrow(biomeKey));
             var inputs = new PortalTerrainMesh(key, biome, environment);
             if (inputs.empty()) {
+                removeTranslucent(key);
                 replace(key, new Resident(inputs, null, List.of()));
             } else {
                 var renderer = game.getBlockRenderer();
@@ -161,6 +172,11 @@ final class PortalTerrainCache implements AutoCloseable {
         }
     }
 
+    private void removeTranslucent(PortalSection.Key key) {
+        var mesh = translucents.remove(key);
+        if (mesh != null) mesh.release();
+    }
+
     private GpuMesh upload(ByteBuffer source) {
         if (source.remaining() % (PortalTerrainMesh.STRIDE * 4) != 0) {
             throw new IllegalStateException("Portal block geometry must contain complete quads");
@@ -185,6 +201,8 @@ final class PortalTerrainCache implements AutoCloseable {
         attribute(2, 2, GL_FLOAT, false, 16);
         attribute(3, 2, GL_UNSIGNED_SHORT, false, 24);
         attribute(4, 3, GL_BYTE, true, 28);
+        glVertexAttribIPointer(5, 1, GL_UNSIGNED_BYTE, PortalTerrainMesh.STRIDE, 31);
+        glEnableVertexAttribArray(5);
         return new GpuMesh(vao, vbo, quads * 6);
     }
 
@@ -219,6 +237,8 @@ final class PortalTerrainCache implements AutoCloseable {
     public void close() {
         sections.values().forEach(Resident::release);
         sections.clear();
+        translucents.values().forEach(GpuMesh::release);
+        translucents.clear();
         rotorMeshes.values().forEach(mesh -> {
             if (mesh != null) mesh.release();
         });

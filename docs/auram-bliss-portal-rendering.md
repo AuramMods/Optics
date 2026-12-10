@@ -54,6 +54,16 @@ Some dimension code is compiled out in the current wrappers. Move the needed mat
 - **Fog and translucency.** Integrate source fog up to the first entry plane and destination fog from the exit to the hit. Compose transmittance in path order, including intermediate worlds. Blend source glass in front of the portal over the destination. Reject source glass behind the entry and keep destination water, particles and entity layers in their own view. Remote particle parity requires remote particle data. Refracted or reflected rays that leave the available view need a defined destination fallback.
 - **Temporal and spatial effects.** Reproject with the prior transform for the same path and previous object motion. Invalidate history on ownership changes, teleports, relinks, LOD replacement and newly uncovered wisps. Make AO, reflections, TAA, motion blur and depth-aware filters reject incompatible neighbor depths and path IDs. Downsampled fog or lighting needs the same ownership test around small openings. Keep screen-wide exposure consistent. Verify jitter at the pack's configured 0.85 render scale as well as native resolution.
 
+### Destination translucent layers
+
+The Forge renderer bakes translucent block models and fluid boundaries with their opaque section. The meshes use the same revision and halo updates. After Oculus copies opaque depth and runs deferred passes, Optics draws the translucent meshes through the final path mask. The fragment shader tests each surface against the destination's near and Voxy opaque depths.
+
+Active roots share two accumulation textures. Their visibility queries gate the bounded clears. Glass contributes optical depth and a weighted lit surface color. Oriented water boundaries contribute the length along the ray inside the water volume, up to the opaque hit. Bliss applies its water absorption settings before blending the destination surface colors and the source's translucent layer in `composite3`.
+
+The near-terrain replay in [translucency.txt](../forge-1.20.1/qa/translucency.txt) exercises a dry and flooded pool, destination and source glass, an opaque blocker, and a direct destination view. Run it with Auram's hidden-window runner and probe, `--size 1280x720 --profile-passes --java-option=-Doptics.portal.terrainProbe=true`. Pass the replay work directory to [verify_translucency.py](../forge-1.20.1/qa/verify_translucency.py).
+
+Voxy's translucent indirect lists can feed the same accumulation textures. The handoff needs destination near-section coverage so a water surface contributes once. The current near pass integrates water boundaries for the winning path. Fog and translucent layers between nested openings need the ancestor entry distances.
+
 ## Implementation and measurement order
 
 | Milestone | Demonstration and measurement |
