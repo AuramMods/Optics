@@ -1,0 +1,39 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server weather clear
+server execute in minecraft:the_nether run forceload add 188 3 212 77
+server execute in minecraft:overworld run forceload add 380 -8 404 15
+wait 8
+server execute in minecraft:overworld run fill -1 80 -3 17 80 21 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill -1 81 -3 17 93 21 minecraft:air
+server execute in minecraft:the_nether run fill 188 80 5 212 80 77 minecraft:smooth_quartz
+server execute in minecraft:the_nether run fill 188 81 5 212 94 77 minecraft:air
+server execute in minecraft:the_nether run fillbiome 188 81 5 212 94 77 minecraft:crimson_forest
+server execute in minecraft:overworld run fill 380 80 -8 404 80 15 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 380 81 -8 404 95 15 minecraft:air
+server execute in minecraft:overworld run fill 386 81 2 398 91 2 minecraft:sea_lantern
+server execute in minecraft:overworld run optics create 3 81 8 south 195 81 8 north 11 8 destination minecraft:the_nether
+server execute in minecraft:the_nether run optics create 195 81 55 north 387 81 8 south 11 8 destination minecraft:overworld
+server execute in minecraft:overworld run tp @p 8.5 84 16.5 180 0
+hide-hud
+freeze-shader-time 0
+wait 19
+snapshot
+capture ancestor-clear
+portal-layer ancestor-voxy-clear 620 331 40 25
+
+server execute in minecraft:the_nether run fill 197 81 42 203 88 42 minecraft:lime_stained_glass
+wait 24
+capture ancestor-front
+portal-layer ancestor-voxy-glass 620 331 40 25
+server execute in minecraft:the_nether run fill 197 81 42 203 88 42 minecraft:air
+server execute in minecraft:the_nether run fill 197 81 61 203 88 61 minecraft:lime_stained_glass
+wait 24
+capture ancestor-behind
+portal-layer ancestor-voxy-behind 620 331 40 25
+server execute in minecraft:the_nether run fill 197 81 61 203 88 61 minecraft:air
+wait 24
+snapshot dimension=minecraft:overworld
+capture ancestor-cleaned

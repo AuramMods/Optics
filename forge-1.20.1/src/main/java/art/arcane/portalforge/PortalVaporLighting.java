@@ -5,7 +5,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.BlockGetter;
-import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -45,7 +44,7 @@ final class PortalVaporLighting implements AutoCloseable {
             var maximum = new Vector3f(descriptor[7], descriptor[8], descriptor[9]);
             var phase = new Vector4f((int) descriptor[0] & 511, (int) descriptor[1] & 511,
                 (int) descriptor[2] & 511, descriptor[10]);
-            return new Sample(new Matrix3f(path.sourceRotation()).transpose(), origin, minimum, maximum, phase);
+            return new Sample(origin, minimum, maximum, phase);
         } catch (ReflectiveOperationException failure) {
             failed(failure);
             return null;
@@ -114,7 +113,7 @@ final class PortalVaporLighting implements AutoCloseable {
         }
     }
 
-    record Sample(Matrix3f fromSource, Vector4f origin, Vector3f minimum, Vector3f maximum, Vector4f phase) {}
+    record Sample(Vector4f origin, Vector3f minimum, Vector3f maximum, Vector4f phase) {}
 
     private record SectionMask(PortalTerrainCache.Resident terrain, long[] occupied) {}
 

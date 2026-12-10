@@ -3,7 +3,6 @@ package art.arcane.portalforge;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -28,7 +27,7 @@ final class PortalRfLighting implements AutoCloseable {
             var minimum = new Vector3f(region[4], region[5], region[6]);
             var maximum = new Vector3f(region[7], region[8], region[9]);
             var phaseOrigin = new Vector3f(region[0] & 255, region[1] & 255, region[2] & 255);
-            return new Sample(new Matrix3f(path.sourceRotation()).transpose(), origin, minimum, maximum, phaseOrigin);
+            return new Sample(origin, minimum, maximum, phaseOrigin);
         } catch (ReflectiveOperationException failure) {
             failed(failure);
             return null;
@@ -81,5 +80,5 @@ final class PortalRfLighting implements AutoCloseable {
         }
     }
 
-    record Sample(Matrix3f fromSource, Vector4f origin, Vector3f minimum, Vector3f maximum, Vector3f phaseOrigin) {}
+    record Sample(Vector4f origin, Vector3f minimum, Vector3f maximum, Vector3f phaseOrigin) {}
 }

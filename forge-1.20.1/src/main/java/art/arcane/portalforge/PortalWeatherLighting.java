@@ -3,7 +3,6 @@ package art.arcane.portalforge;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import org.joml.Matrix3f;
 import org.joml.Vector4f;
 
 import java.lang.reflect.Method;
@@ -15,15 +14,14 @@ final class PortalWeatherLighting implements AutoCloseable {
     private Method texture;
     private boolean unavailable;
 
-    Sample sample(BlissPortalMask.View view, BlissPortalTerrain.Destination path) {
+    Vector4f sample(BlissPortalMask.View view, BlissPortalTerrain.Destination path) {
         if (!open()) return null;
         var opening = view.root().target().opening();
         try {
             var tile = (int[]) visible.invoke(atlas, opening.dimension(), opening.origin());
             if (tile == null) return null;
             var eye = path.eye();
-            return new Sample(new Matrix3f(path.sourceRotation()).transpose(),
-                new Vector4f((float) (eye.x() - tile[0]), (float) (eye.z() - tile[1]), tile[2] + 1, tile[3]));
+            return new Vector4f((float) (eye.x() - tile[0]), (float) (eye.z() - tile[1]), tile[2] + 1, tile[3]);
         } catch (ReflectiveOperationException failure) {
             failed(failure);
             return null;
@@ -75,6 +73,4 @@ final class PortalWeatherLighting implements AutoCloseable {
             atlas = null;
         }
     }
-
-    record Sample(Matrix3f fromSource, Vector4f address) {}
 }

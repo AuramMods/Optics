@@ -6,6 +6,7 @@ import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
+import org.joml.Matrix3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -28,7 +29,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
     private static final UUID EMPTY_PATH = new UUID(0, 0);
     private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
-        true, EMPTY_PATH, 0, null, 0, null, 0, null, null, null, null);
+        true, EMPTY_PATH, 0, null, 0, null, 0, null, null, null, null, null);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
@@ -161,7 +162,7 @@ public final class BlissPortalLighting implements AutoCloseable {
 
     void ready(BlissPortalMask.View candidate, BlissPortalTerrain.Destination path, EnvironmentState state,
                PortalShadowAtlas.Sample shadow, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
-               PortalVaporLighting.Sample vapor, PortalWeatherLighting.Sample weather) {
+               PortalVaporLighting.Sample vapor, Vector4f weather) {
         float angle = state.sky().sunAngle();
         float sunElevation = (float) Math.cos(angle);
         var sun = path.sourceRotation().transform(new Vector3f(-(float) Math.sin(angle), sunElevation, 0.0F));
@@ -170,7 +171,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(candidate.root().target().opening().dimension(), BlissPortalLighting::atmosphere),
-            lights, rf, vapor, weather);
+            path.sourceRotation(), lights, rf, vapor, weather);
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -351,8 +352,8 @@ public final class BlissPortalLighting implements AutoCloseable {
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
                            EnvironmentState.Color blockTint, float fogStart, boolean cycle, UUID path,
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
-                           int atmosphere, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
-                           PortalVaporLighting.Sample vapor, PortalWeatherLighting.Sample weather) {
+                           int atmosphere, Matrix3f toSource, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
+                           PortalVaporLighting.Sample vapor, Vector4f weather) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -375,14 +376,13 @@ public final class BlissPortalLighting implements AutoCloseable {
             } else {
                 row.put(entryPlane.x).put(entryPlane.y).put(entryPlane.z).put(entryPlane.w);
             }
-            var rotation = lights != null ? lights.fromSource() : rf != null ? rf.fromSource()
-                : vapor != null ? vapor.fromSource() : weather == null ? null : weather.fromSource();
-            if (rotation == null) {
+            if (toSource == null) {
                 for (int i = 0; i < 12; i++) row.put(0);
             } else {
-                row.put(rotation.m00()).put(rotation.m01()).put(rotation.m02()).put(0);
-                row.put(rotation.m10()).put(rotation.m11()).put(rotation.m12()).put(0);
-                row.put(rotation.m20()).put(rotation.m21()).put(rotation.m22()).put(0);
+                // The texture stores the inverse rotation used by destination-space lookups.
+                row.put(toSource.m00()).put(toSource.m10()).put(toSource.m20()).put(0);
+                row.put(toSource.m01()).put(toSource.m11()).put(toSource.m21()).put(0);
+                row.put(toSource.m02()).put(toSource.m12()).put(toSource.m22()).put(0);
             }
             if (lights == null) {
                 row.put(0).put(0).put(0).put(0);
@@ -417,8 +417,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             if (weather == null) {
                 row.put(0).put(0).put(0).put(0);
             } else {
-                var address = weather.address();
-                row.put(address.x).put(address.y).put(address.z).put(address.w);
+                row.put(weather.x).put(weather.y).put(weather.z).put(weather.w);
             }
         }
 

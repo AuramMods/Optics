@@ -10,7 +10,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
-import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryStack;
@@ -291,11 +290,11 @@ final class PortalLightVolume implements AutoCloseable {
             var eye = path.eye();
             var offset = new Vector3f((float) (eye.x() - base.getX()), (float) (eye.y() - base.getY()),
                 (float) (eye.z() - base.getZ()));
-            return new Sample(slot * SIDE + 1, new Matrix3f(path.sourceRotation()).transpose(), offset);
+            return new Sample(slot * SIDE + 1, offset);
         }
     }
 
-    record Sample(int firstSlice, Matrix3f fromSource, Vector3f offset) {}
+    record Sample(int firstSlice, Vector3f offset) {}
 
     private static final class ComputeState {
         private final int program = glGetInteger(GL_CURRENT_PROGRAM);

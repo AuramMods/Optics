@@ -20,6 +20,24 @@ flat in uint surfaceMaterial;
 layout(location = 0) out vec4 opticalDepth;
 layout(location = 1) out vec4 scattering;
 
+float segmentEnd(int view, int winner, vec3 position, float distance, float scale) {
+    if (winner == view) return 0.0;
+    int child = winner;
+    while (child > view) {
+        int parent = int(texelFetch(contexts, ivec2(10, child), 0).z);
+        if (parent == view) {
+            vec4 plane = texelFetch(contexts, ivec2(11, child), 0);
+            mat3 toDestination = mat3(texelFetch(contexts, ivec2(12, view), 0).xyz,
+                texelFetch(contexts, ivec2(13, view), 0).xyz, texelFetch(contexts, ivec2(14, view), 0).xyz);
+            float alignment = dot(toDestination * plane.xyz, position / distance);
+            return abs(alignment) > 1e-6 ? plane.w * scale / alignment : -1.0;
+        }
+        if (parent >= child) break;
+        child = parent;
+    }
+    return -1.0;
+}
+
 void main() {
     if (viewId == 0u) {
         opticalDepth = vec4(0.0);
@@ -27,25 +45,33 @@ void main() {
         return;
     }
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    if (distanceToExit > 0.0001 || texelFetch(owners, pixel, 0).r != viewId) discard;
+    if (distanceToExit > 0.0001) discard;
     int view = int(viewId);
+    int winner = int(texelFetch(owners, pixel, 0).r);
     vec4 environment = texelFetch(contexts, ivec2(3, view), 0);
     if (environment.a != 1.0) discard;
 
-    float nearDepth = texelFetch(opaqueDepth, pixel, 0).r;
-    if (gl_FragCoord.z >= nearDepth) discard;
     float distance = length(relativePosition);
-    float opaqueDistance = texelFetch(contexts, ivec2(0, view), 0).a;
-    if (nearDepth < 1.0) {
-        // clip.z = -projection[2].z * clip.w + projection[3].z
-        float opaqueW = depthProjection.y / (nearDepth * 2.0 - 1.0 + depthProjection.x);
-        opaqueDistance = opaqueW * gl_FragCoord.w * distance;
-    }
-    if (lodStamp != 0) {
-        vec2 lod = texelFetch(lodDistances, pixel, 0).rg;
-        if (lod.y == float(lodStamp)) {
-            if (distance >= lod.x) discard;
-            opaqueDistance = min(opaqueDistance, lod.x);
+    float opaqueDistance = segmentEnd(view, winner, relativePosition, distance, environment.y);
+    if (winner != view) {
+        // A winning child guarantees that this ray got to the child's plane.
+        // The published opaque depth belongs to the last view, which may have a different scale.
+        if (distance >= opaqueDistance) discard;
+    } else {
+        float nearDepth = texelFetch(opaqueDepth, pixel, 0).r;
+        if (gl_FragCoord.z >= nearDepth) discard;
+        opaqueDistance = texelFetch(contexts, ivec2(0, view), 0).a;
+        if (nearDepth < 1.0) {
+            // clip.z = -projection[2].z * clip.w + projection[3].z
+            float opaqueW = depthProjection.y / (nearDepth * 2.0 - 1.0 + depthProjection.x);
+            opaqueDistance = opaqueW * gl_FragCoord.w * distance;
+        }
+        if (lodStamp != 0) {
+            vec2 lod = texelFetch(lodDistances, pixel, 0).rg;
+            if (lod.y == float(lodStamp)) {
+                if (distance >= lod.x) discard;
+                opaqueDistance = min(opaqueDistance, lod.x);
+            }
         }
     }
 
@@ -74,7 +100,7 @@ void main() {
     // Accumulate optical depth to make transmittance independent of section draw order.
     // Weight the lit surface contribution by coverage and distance.
     float tau = -log(1.0 - alpha);
-    float weight = tau / (1.0 + 0.0125 * distance);
+    float weight = tau / (1.0 + 0.0125 * distance / environment.y);
     opticalDepth = vec4(vec3(tau), thickness);
     scattering = vec4(albedo * illumination * weight, weight);
 }
