@@ -26,6 +26,8 @@ server fill 148 81 72 173 85 137 minecraft:water
 server execute if block 160 85 100 minecraft:water
 wait 22
 capture distant-wet
+wait 8
+capture distant-wet-still
 portal-layer distant-wet 610 340 60 32
 portal-layer distant-wet-upper 610 372 60 32
 profile distant-final

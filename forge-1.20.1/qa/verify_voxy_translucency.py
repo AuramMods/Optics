@@ -51,6 +51,18 @@ def verify(work, dedicated):
         uploads = re.findall(r"Optics terrain probe draws=\d+ passingApertures=1 uploads=(\d+)", phase)
         assert len(uploads) >= 2 and len(set(uploads)) == 1, "Distant edits should stay outside Optics near meshes"
 
+        if "QA_COMMAND capture distant-wet-still " in log:
+            before, quiet = phase.split("QA_COMMAND capture distant-wet ", 1)
+            stationary, edited = quiet.split("QA_COMMAND capture distant-wet-still ", 1)
+
+            def counts(interval):
+                return [int(value) for value in re.findall(r"gl=0 listBuilds=(\d+)", interval)]
+
+            dry_builds, wet_builds, glass_builds = (counts(interval) for interval in (before, stationary, edited))
+            assert len(wet_builds) >= 3 and max(wet_builds) - min(wet_builds) <= 2, wet_builds
+            assert dry_builds and glass_builds and wet_builds[0] > dry_builds[0] and glass_builds[-1] > wet_builds[-1]
+            print(f"Voxy reused its draw list across {len(wet_builds)} stationary samples and rebuilt after both edits.")
+
     profile_label = "dedicated-final" if dedicated else "distant-final"
     profile = next(row for row in json.loads((work / "profiles.json").read_text()) if row["label"] == profile_label)
     passes = next(event["context"] for event in profile["events"] if event["event"] == "render_pass_timing")

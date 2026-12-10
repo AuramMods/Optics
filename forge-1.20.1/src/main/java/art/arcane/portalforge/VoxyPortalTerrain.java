@@ -42,6 +42,8 @@ final class VoxyPortalTerrain implements AutoCloseable {
             .m32(2 * FAR * NEAR / (NEAR - FAR));
         var projection = new Matrix4f().translation(scale - 1.0F + jitterX, scale - 1.0F + jitterY, 0)
             .scale(scale, scale, 1).mul(p);
+        var cullingProjection = new Matrix4f().translation(scale - 1.0F, scale - 1.0F, 0)
+            .scale(scale, scale, 1).mul(p);
         var destinationView = new Matrix4f(view).mul(new Matrix4f(path.sourceRotation()))
             .scale(1.0F / path.sourceToDestinationScale());
         var normal = path.clipNormal();
@@ -49,7 +51,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
         var plane = new Vector4f((float) normal.x(), (float) normal.y(), (float) normal.z(), distance);
         try {
             return (int) render.invoke(renderer, candidate.path().key(), target.opening().dimension(),
-                dimension.minY(), dimension.minY() + dimension.height(), frame, stamp, projection, destinationView,
+                dimension.minY(), dimension.minY() + dimension.height(), frame, stamp, projection, cullingProjection, destinationView,
                 path.eye().x(), path.eye().y(), path.eye().z(), path.projection(), path.sourceRotation(), plane, viewport,
                 width, height, mask.texture(), nearDepth, candidate.id(), candidate.query());
         } catch (ReflectiveOperationException failure) {
@@ -116,7 +118,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
         try {
             var type = Class.forName(ENTRY);
             render = type.getMethod("render", UUID.class, ResourceLocation.class, int.class, int.class, int.class, int.class,
-                Matrix4fc.class, Matrix4fc.class, double.class, double.class, double.class, Matrix4fc.class, Matrix3fc.class,
+                Matrix4fc.class, Matrix4fc.class, Matrix4fc.class, double.class, double.class, double.class, Matrix4fc.class, Matrix3fc.class,
                 Vector4fc.class, Vector4ic.class, int.class, int.class, int.class, int.class, int.class, int.class);
             finish = type.getMethod("finish", int.class);
             try {
