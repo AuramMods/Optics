@@ -1,6 +1,7 @@
 package art.arcane.optics.stream;
 
 import java.util.Arrays;
+import java.util.function.IntPredicate;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 
@@ -144,6 +145,11 @@ public final class BrickCodec {
     }
 
     public static Brick readBody(ViewStreamReader in, int brickIndex) throws ViewStreamProtocolException {
+        return readBody(in, brickIndex, id -> id < ViewStreamLimits.MAX_SESSION_PALETTE_SIZE);
+    }
+
+    /** Decode the same brick layout using an external palette, such as Forge's synchronized block-state registry. */
+    public static Brick readBody(ViewStreamReader in, int brickIndex, IntPredicate paletteContains) throws ViewStreamProtocolException {
         int start = in.position();
         Brick.Encoding encoding = Brick.Encoding.byId(in.u8());
         if (encoding == null) {
@@ -167,7 +173,7 @@ public final class BrickCodec {
                 if (bits != 0) {
                     throw new ViewStreamProtocolException("single brick with bits " + bits);
                 }
-                single = in.varint(ViewStreamLimits.MAX_SESSION_PALETTE_SIZE - 1);
+                single = readPaletteId(in, paletteContains);
                 if (single == ViewStreamLimits.PALETTE_AIR) {
                     throw new ViewStreamProtocolException("single brick of air must be EMPTY");
                 }
@@ -184,7 +190,7 @@ public final class BrickCodec {
                 in.checkedCount(size, maxPalette, 1);
                 palette = new int[size];
                 for (int i = 0; i < size; i++) {
-                    palette[i] = in.varint(ViewStreamLimits.MAX_SESSION_PALETTE_SIZE - 1);
+                    palette[i] = readPaletteId(in, paletteContains);
                 }
                 int longs = Brick.packedLongs(bits);
                 in.require(longs * 8);
@@ -226,6 +232,14 @@ public final class BrickCodec {
             throw new ViewStreamProtocolException("brick body exceeds " + ViewStreamLimits.MAX_BRICK_BYTES + " bytes");
         }
         return new Brick(brickIndex, encoding, bits, flags, single, palette, packed, blockLight, skyLight, blockEntities);
+    }
+
+    private static int readPaletteId(ViewStreamReader in, IntPredicate paletteContains) throws ViewStreamProtocolException {
+        int id = in.varint();
+        if (!paletteContains.test(id)) {
+            throw new ViewStreamProtocolException("unknown brick palette id " + id);
+        }
+        return id;
     }
 
     public static int encodedSize(Brick brick) {

@@ -154,6 +154,19 @@ final class BrickCodecTest {
     }
 
     @Test
+    void externalPaletteCanContainStateIdsBeyondTheSessionLimit() throws ViewStreamProtocolException {
+        int auramStateId = 1_127_380;
+        int[] cells = new int[ViewStreamLimits.BRICK_CELLS];
+        cells[0] = auramStateId;
+        for (Brick brick : new Brick[]{Brick.single(0, auramStateId), BrickCodec.pack(0, cells)}) {
+            byte[] body = BrickCodec.body(brick);
+            assertThrows(ViewStreamProtocolException.class, () -> BrickCodec.readBody(new ViewStreamReader(body), 0));
+            assertThrows(ViewStreamProtocolException.class, () -> BrickCodec.readBody(new ViewStreamReader(body), 0, id -> id == 0));
+            assertEquals(brick, BrickCodec.readBody(new ViewStreamReader(body), 0, id -> id == 0 || id == auramStateId));
+        }
+    }
+
+    @Test
     void malformedLightLayersAreRejected() throws ViewStreamProtocolException {
         ViewStreamWriter shortRuns = new ViewStreamWriter();
         shortRuns.u8(BrickCodec.LIGHT_RUNS);

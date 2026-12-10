@@ -62,7 +62,7 @@ record PortalSection(Key key, long revision, Brick brick) {
         }
         try {
             var body = new ViewStreamReader(buffer.readByteArray(ViewStreamLimits.MAX_BRICK_BYTES));
-            Brick brick = BrickCodec.readBody(body, 0);
+            Brick brick = BrickCodec.readBody(body, 0, id -> Block.BLOCK_STATE_REGISTRY.byId(id) != null);
             body.expectEnd();
             return new PortalSection(key, revision, brick);
         } catch (ViewStreamProtocolException failure) {
