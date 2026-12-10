@@ -4,6 +4,7 @@ import art.arcane.optics.stream.EnvironmentState;
 import art.arcane.portalforge.mixin.BlissShaderPackDimensions;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 import org.joml.Matrix3f;
@@ -29,7 +30,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
     private static final UUID EMPTY_PATH = new UUID(0, 0);
     private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
-        true, EMPTY_PATH, 0, null, 0, null, 0, null, null, null, null, null);
+        true, EMPTY_PATH, 0, null, 0, null, 0, null, false, null, null, null, null);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
@@ -163,6 +164,8 @@ public final class BlissPortalLighting implements AutoCloseable {
     void ready(BlissPortalMask.View candidate, BlissPortalTerrain.Destination path, EnvironmentState state,
                PortalShadowAtlas.Sample shadow, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
                PortalVaporLighting.Sample vapor, Vector4f weather) {
+        var dimension = candidate.root().target().opening().dimension();
+        boolean sharesSky = dimension.equals(Minecraft.getInstance().level.dimension().location());
         float angle = state.sky().sunAngle();
         float sunElevation = (float) Math.cos(angle);
         var sun = path.sourceRotation().transform(new Vector3f(-(float) Math.sin(angle), sunElevation, 0.0F));
@@ -170,8 +173,8 @@ public final class BlissPortalLighting implements AutoCloseable {
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
-            atmospheres.computeIfAbsent(candidate.root().target().opening().dimension(), BlissPortalLighting::atmosphere),
-            path.sourceRotation(), lights, rf, vapor, weather);
+            atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
+            path.sourceRotation(), sharesSky, lights, rf, vapor, weather);
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -352,7 +355,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
                            EnvironmentState.Color blockTint, float fogStart, boolean cycle, UUID path,
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
-                           int atmosphere, Matrix3f toSource, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
+                           int atmosphere, Matrix3f toSource, boolean sharesSky, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
                            PortalVaporLighting.Sample vapor, Vector4f weather) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
@@ -380,7 +383,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                 for (int i = 0; i < 12; i++) row.put(0);
             } else {
                 // The texture stores the inverse rotation used by destination-space lookups.
-                row.put(toSource.m00()).put(toSource.m10()).put(toSource.m20()).put(0);
+                row.put(toSource.m00()).put(toSource.m10()).put(toSource.m20()).put(sharesSky ? 1.0F : 0.0F);
                 row.put(toSource.m01()).put(toSource.m11()).put(toSource.m21()).put(0);
                 row.put(toSource.m02()).put(toSource.m12()).put(toSource.m22()).put(0);
             }
