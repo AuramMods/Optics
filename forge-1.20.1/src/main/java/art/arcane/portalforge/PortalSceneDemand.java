@@ -20,17 +20,19 @@ import java.util.stream.Stream;
 final class PortalSceneDemand {
     private static final String WEATHER = "art.arcane.auram.weather.OverworldWeather";
     private static final Method PRECIPITATION = findApi(WEATHER, "portalPrecipitation", ServerLevel.class, BlockPos.class);
-    private final Map<ServerPlayer, Map<ResourceLocation, Set<ChunkPos>>> sent = new IdentityHashMap<>();
+    private final Map<ServerPlayer, Map<ResourceLocation, Set<BlockPos>>> sent = new IdentityHashMap<>();
+    private final Method fieldFeed = findApi("art.arcane.auram.field.PortalFieldNetwork", "setPortalViews",
+        ServerPlayer.class, Map.class);
     private final List<Method> feeds = Stream.of(
         findApi("me.cortex.voxy.server.ServerLodService", "setPortalViews", ServerPlayer.class, Map.class),
         findApi(WEATHER, "setPortalViews", ServerPlayer.class, Map.class)).filter(method -> method != null).toList();
 
     void refresh(ServerPlayer player, List<PortalViews.Root> watched) {
-        if (feeds.isEmpty()) return;
-        var areas = new LinkedHashMap<ResourceLocation, Set<ChunkPos>>();
+        if (feeds.isEmpty() && fieldFeed == null) return;
+        var areas = new LinkedHashMap<ResourceLocation, Set<BlockPos>>();
         for (var view : watched) {
             var exit = view.target().opening();
-            areas.computeIfAbsent(exit.dimension(), ignored -> new LinkedHashSet<>()).add(new ChunkPos(exit.origin()));
+            areas.computeIfAbsent(exit.dimension(), ignored -> new LinkedHashSet<>()).add(exit.origin());
         }
         if (areas.equals(sent.getOrDefault(player, Map.of()))) return;
         send(player, areas);
@@ -46,13 +48,23 @@ final class PortalSceneDemand {
         sent.clear();
     }
 
-    private void send(ServerPlayer player, Map<ResourceLocation, Set<ChunkPos>> areas) {
-        for (var feed : feeds) {
-            try {
-                feed.invoke(null, player, areas);
-            } catch (ReflectiveOperationException failure) {
-                throw new IllegalStateException("Could not publish portal destinations to " + feed.getDeclaringClass().getName(), failure);
-            }
+    private void send(ServerPlayer player, Map<ResourceLocation, Set<BlockPos>> areas) {
+        if (fieldFeed != null) publish(fieldFeed, player, areas);
+        if (feeds.isEmpty()) return;
+        var chunks = new LinkedHashMap<ResourceLocation, Set<ChunkPos>>();
+        areas.forEach((dimension, exits) -> {
+            var positions = new LinkedHashSet<ChunkPos>();
+            for (var exit : exits) positions.add(new ChunkPos(exit));
+            chunks.put(dimension, positions);
+        });
+        for (var feed : feeds) publish(feed, player, chunks);
+    }
+
+    private static void publish(Method feed, ServerPlayer player, Map<ResourceLocation, ?> areas) {
+        try {
+            feed.invoke(null, player, areas);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not publish portal destinations to " + feed.getDeclaringClass().getName(), failure);
         }
     }
 

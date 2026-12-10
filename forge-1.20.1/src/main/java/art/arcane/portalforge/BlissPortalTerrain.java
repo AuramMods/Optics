@@ -33,6 +33,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private final BlissPortalTranslucency translucency = new BlissPortalTranslucency();
     private final PortalShadowAtlas shadows = new PortalShadowAtlas();
     private final PortalLightVolume lightVolume = new PortalLightVolume();
+    private final PortalRfLighting rfLighting = new PortalRfLighting();
     private RenderTargets targets;
     private GlFramebuffer framebuffer;
     private TerrainProgram terrain;
@@ -141,7 +142,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         var shadow = state.dimension().hasSkyLight()
                             ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
                         var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
-                        lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path));
+                        var rf = recentlyVisible ? rfLighting.sample(candidate, path, frame) : null;
+                        lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf);
                     }
                     int distance = 0;
                     if (recentlyVisible) {
@@ -159,7 +161,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 ClientPortalViews.demand(demand);
                 lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, frame, stack));
                 lightVolume.update(frame);
-                lighting.lightVolume(lightVolume.texture());
+                lighting.lightVolumes(lightVolume.texture(), rfLighting.texture());
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws, scale);
@@ -354,6 +356,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     public void close() {
         shadows.close();
         lightVolume.close();
+        rfLighting.close();
         translucency.close();
         voxy.close();
         cache.close();
