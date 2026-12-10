@@ -13,15 +13,20 @@ The command below creates two openings in the current dimension. Each coordinate
 
 ```text
 /optics create 0 64 4 east 18 64 4 west 2 3
+/optics create 0 64 4 east 18 64 4 west 2 3 destination minecraft:the_nether
 /optics list
 /optics edge <endpoint-uuid> plain
 /optics edge <endpoint-uuid> wispy
 ```
 
-This build saves linked endpoints and edge settings. Portal rendering and traversal are pending.
+This build saves linked endpoints and edge settings. AuramBliss resolves the visible opening into a GPU mask before deferred lighting. Destination geometry and traversal are pending.
 
 ## Dedicated-server smoke test
 
 Pass a Java 17 executable, a Forge 47.4.10 server installation, and the reobfuscated jar to `qa/authoring.py`. The script creates a disposable world and checks creating, inspecting, changing, saving, reloading and removing a pair.
 
 Build the optional wand test with `./gradlew -p forge-1.20.1 reobfAuthoringQaJar`. Pass the resulting `OpticsPortalsAuthoringQa.jar` to the script's `--wand-probe` option to verify Creative use, Survival permission denial, independent selections and reset. The probe uses server-side Forge players and the registered item's real interaction handler.
+
+## AuramBliss aperture replay
+
+Use Auram's hidden `tools/aurambliss-qa/run.py` with a disposable flat save, the AuramBliss pack, the runtime Optics jar, and the Auram QA probe. Supply `--lifecycle forge-1.20.1/qa/apertures.txt` and `--java-option=-Doptics.portal.maskProbe=true`. Run `python3 forge-1.20.1/qa/verify_apertures.py /path/to/replay/console.log` after the client exits. The fixture reads the integer mask for a visible opening, places a wall in front of it, then removes the wall. The readback is intended for QA and should be off during performance measurements.

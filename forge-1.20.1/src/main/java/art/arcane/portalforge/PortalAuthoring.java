@@ -11,6 +11,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.DimensionArgument;
 import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
@@ -67,14 +68,18 @@ final class PortalAuthoring {
 
     private static LiteralArgumentBuilder<CommandSourceStack> createCommand() {
         var height = argument("height", IntegerArgumentType.integer(1, PortalPair.Opening.MAX_SIDE))
-            .executes(PortalAuthoring::createFromCommand);
+            .executes(context -> createFromCommand(context, context.getSource().getLevel().dimension().location()))
+            .then(literal("destination").then(argument("dimension", DimensionArgument.dimension())
+                .executes(context -> createFromCommand(context,
+                    DimensionArgument.getDimension(context, "dimension").dimension().location()))));
         var width = argument("width", IntegerArgumentType.integer(1, PortalPair.Opening.MAX_SIDE)).then(height);
         var exit = argument("exit", BlockPosArgument.blockPos()).then(facing("exit-facing").then(width));
         return literal("create").then(argument("entry", BlockPosArgument.blockPos())
             .then(facing("entry-facing").then(exit)));
     }
 
-    private static int createFromCommand(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+    private static int createFromCommand(CommandContext<CommandSourceStack> context, ResourceLocation destination)
+        throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
         int width = IntegerArgumentType.getInteger(context, "width");
         int height = IntegerArgumentType.getInteger(context, "height");
@@ -82,7 +87,7 @@ final class PortalAuthoring {
         try {
             var a = new PortalPair.Opening(dimension, BlockPosArgument.getBlockPos(context, "entry"),
                 Direction.byName(StringArgumentType.getString(context, "entry-facing")), width, height);
-            var b = new PortalPair.Opening(dimension, BlockPosArgument.getBlockPos(context, "exit"),
+            var b = new PortalPair.Opening(destination, BlockPosArgument.getBlockPos(context, "exit"),
                 Direction.byName(StringArgumentType.getString(context, "exit-facing")), width, height);
             return create(source, a, b);
         } catch (IllegalArgumentException failure) {

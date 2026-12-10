@@ -6,6 +6,7 @@ import net.minecraft.world.item.Item;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -23,6 +24,7 @@ public final class OpticsPortals {
     static final RegistryObject<Item> WAND = ITEMS.register("portal_wand", () -> new PortalWand(AUTHORING));
 
     public OpticsPortals() {
+        PortalViews views = new PortalViews();
         var modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ITEMS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
@@ -35,8 +37,18 @@ public final class OpticsPortals {
         forgeBus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
                 AUTHORING.forget(player);
+                views.forget(player);
             }
         });
-        forgeBus.addListener((ServerStoppedEvent event) -> AUTHORING.clear());
+        forgeBus.addListener((TickEvent.PlayerTickEvent event) -> {
+            if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player
+                && player.tickCount % 4 == 0) {
+                views.refresh(player);
+            }
+        });
+        forgeBus.addListener((ServerStoppedEvent event) -> {
+            AUTHORING.clear();
+            views.clear();
+        });
     }
 }

@@ -11,6 +11,10 @@ base.archivesName = 'OpticsPortals'
 
 repositories {
     mavenCentral()
+    maven {
+        url = uri('https://api.modrinth.com/maven')
+        content { includeModule('maven.modrinth', 'oculus') }
+    }
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
@@ -26,6 +30,7 @@ sourceSets {
 }
 dependencies {
     compileOnly 'it.unimi.dsi:fastutil:8.5.9'
+    compileOnly('maven.modrinth:oculus:iQ1SwGc3') { transitive = false }
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -53,6 +58,7 @@ tasks.named('shadowJar') {
     archiveClassifier.set('dev')
     relocate('art.arcane.optics', 'art.arcane.portalforge.internal.optics')
     from('../LICENSE')
+    manifest.attributes('MixinConfigs': 'optics_portals.mixins.json')
 }
 
 jvmdg.downgradeTo = JavaVersion.VERSION_17

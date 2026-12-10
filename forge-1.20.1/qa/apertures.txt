@@ -1,0 +1,10 @@
+server gamemode creative @p
+server fill -10 80 -10 10 80 10 minecraft:stone
+server execute in minecraft:overworld run tp @p 0.5 81 6.5 180 0
+server data get entity @p Pos
+server optics create -1 81 0 south 3 74 0 north 3 4 destination minecraft:the_nether
+wait 8
+server fill -2 81 3 2 86 3 minecraft:stone
+wait 8
+server fill -2 81 3 2 86 3 minecraft:air
+wait 5
