@@ -34,6 +34,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private final PortalShadowAtlas shadows = new PortalShadowAtlas();
     private final PortalLightVolume lightVolume = new PortalLightVolume();
     private final PortalRfLighting rfLighting = new PortalRfLighting();
+    private final PortalVaporLighting vaporLighting = new PortalVaporLighting();
     private RenderTargets targets;
     private GlFramebuffer framebuffer;
     private TerrainProgram terrain;
@@ -48,6 +49,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         cache.collectChanges();
         translucency.beginFrame(frame);
         voxy.finish(frame);
+        vaporLighting.finish(cache, frame);
         if (failed || mask.texture() == 0 || ClientPortalViews.sectionKeys().isEmpty()) {
             ClientPortalViews.demand(Set.of());
             return;
@@ -143,7 +145,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                             ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
                         var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
                         var rf = recentlyVisible ? rfLighting.sample(candidate, path, frame) : null;
-                        lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf);
+                        var vapor = recentlyVisible ? vaporLighting.sample(candidate, path, cache, frame) : null;
+                        lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf, vapor);
                     }
                     int distance = 0;
                     if (recentlyVisible) {
@@ -161,7 +164,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 ClientPortalViews.demand(demand);
                 lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, frame, stack));
                 lightVolume.update(frame);
-                lighting.lightVolumes(lightVolume.texture(), rfLighting.texture());
+                lighting.lightVolumes(lightVolume.texture(), rfLighting.texture(), vaporLighting.texture());
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws, scale);
@@ -357,6 +360,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         shadows.close();
         lightVolume.close();
         rfLighting.close();
+        vaporLighting.close();
         translucency.close();
         voxy.close();
         cache.close();

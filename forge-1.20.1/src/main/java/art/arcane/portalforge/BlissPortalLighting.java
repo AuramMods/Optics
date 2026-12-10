@@ -21,14 +21,14 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 20;
+    private static final int COLUMNS = 24;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
     private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
     private static final UUID EMPTY_PATH = new UUID(0, 0);
     private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
-        true, EMPTY_PATH, 0, null, 0, null, 0, null, null);
+        true, EMPTY_PATH, 0, null, 0, null, 0, null, null, null);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
@@ -49,6 +49,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     private int motionShadowTiles;
     private int lightVolume;
     private int rfVolume;
+    private int vaporVolume;
 
     public void beginFrame() {
         previous = active == this ? published : null;
@@ -60,7 +61,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         shadowAtlas = 0;
         motionShadowAtlas = 0;
         motionShadowTiles = 0;
-        lightVolume = rfVolume = 0;
+        lightVolume = rfVolume = vaporVolume = 0;
     }
 
     public void viewport(int width, int height, float scale, boolean temporal) {
@@ -120,10 +121,12 @@ public final class BlissPortalLighting implements AutoCloseable {
         return active == null ? 0 : active.motionShadowTiles;
     }
 
-    void lightVolumes(int blockLight, int rfLight) {
+    void lightVolumes(int blockLight, int rfLight, int vapor) {
         lightVolume = blockLight;
         rfVolume = rfLight != 0 && Arrays.stream(current).anyMatch(context -> context != null && context.rf() != null)
             ? rfLight : 0;
+        vaporVolume = vapor != 0 && Arrays.stream(current).anyMatch(context -> context != null && context.vapor() != null)
+            ? vapor : 0;
     }
 
     public static int lightVolumeTexture() {
@@ -138,8 +141,17 @@ public final class BlissPortalLighting implements AutoCloseable {
         return rfVolumeTexture() != 0;
     }
 
+    public static int vaporVolumeTexture() {
+        return active == null ? 0 : active.vaporVolume;
+    }
+
+    public static boolean hasVaporVolume() {
+        return vaporVolumeTexture() != 0;
+    }
+
     void ready(BlissPortalMask.View candidate, BlissPortalTerrain.Destination path, EnvironmentState state,
-               PortalShadowAtlas.Sample shadow, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf) {
+               PortalShadowAtlas.Sample shadow, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
+               PortalVaporLighting.Sample vapor) {
         float angle = state.sky().sunAngle();
         float sunElevation = (float) Math.cos(angle);
         var sun = path.sourceRotation().transform(new Vector3f(-(float) Math.sin(angle), sunElevation, 0.0F));
@@ -147,7 +159,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
-            atmospheres.computeIfAbsent(candidate.root().target().opening().dimension(), BlissPortalLighting::atmosphere), lights, rf);
+            atmospheres.computeIfAbsent(candidate.root().target().opening().dimension(), BlissPortalLighting::atmosphere), lights, rf, vapor);
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -328,7 +340,8 @@ public final class BlissPortalLighting implements AutoCloseable {
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
                            EnvironmentState.Color blockTint, float fogStart, boolean cycle, UUID path,
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
-                           int atmosphere, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf) {
+                           int atmosphere, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
+                           PortalVaporLighting.Sample vapor) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -351,7 +364,8 @@ public final class BlissPortalLighting implements AutoCloseable {
             } else {
                 row.put(entryPlane.x).put(entryPlane.y).put(entryPlane.z).put(entryPlane.w);
             }
-            var rotation = lights != null ? lights.fromSource() : rf == null ? null : rf.fromSource();
+            var rotation = lights != null ? lights.fromSource() : rf != null ? rf.fromSource()
+                : vapor == null ? null : vapor.fromSource();
             if (rotation == null) {
                 for (int i = 0; i < 12; i++) row.put(0);
             } else {
@@ -376,6 +390,18 @@ public final class BlissPortalLighting implements AutoCloseable {
                 row.put(minimum.x).put(minimum.y).put(minimum.z).put(0);
                 row.put(maximum.x).put(maximum.y).put(maximum.z).put(0);
                 row.put(phaseOrigin.x).put(phaseOrigin.y).put(phaseOrigin.z).put(0);
+            }
+            if (vapor == null) {
+                for (int i = 0; i < 16; i++) row.put(0);
+            } else {
+                var origin = vapor.origin();
+                var minimum = vapor.minimum();
+                var maximum = vapor.maximum();
+                var phase = vapor.phase();
+                row.put(origin.x).put(origin.y).put(origin.z).put(origin.w);
+                row.put(minimum.x).put(minimum.y).put(minimum.z).put(0);
+                row.put(maximum.x).put(maximum.y).put(maximum.z).put(0);
+                row.put(phase.x).put(phase.y).put(phase.z).put(phase.w);
             }
         }
 
