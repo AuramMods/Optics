@@ -35,6 +35,7 @@ final class PortalViews {
     private final PortalSectionFeed sections = new PortalSectionFeed(channel);
     private final PortalEnvironments environments = new PortalEnvironments();
     private final PortalGraph graph = new PortalGraph();
+    private final VoxyPortalDemand voxy = new VoxyPortalDemand();
 
     PortalViews() {
         channel.messageBuilder(Snapshot.class, 0, NetworkDirection.PLAY_TO_CLIENT)
@@ -83,6 +84,7 @@ final class PortalViews {
         var watched = graph.refresh(player, store, inFront);
         var active = sections.update(player, watched, watched.size() > inFront.size());
         environments.refresh(player, active);
+        voxy.refresh(player, active);
     }
 
     void tick() {
@@ -95,6 +97,7 @@ final class PortalViews {
         graph.forget(player);
         sections.forget(player);
         environments.forget(player);
+        voxy.forget(player);
     }
 
     void clear() {
@@ -102,6 +105,7 @@ final class PortalViews {
         graph.clear();
         sections.clear();
         environments.clear();
+        voxy.clear();
     }
 
     record Root(PortalPair.End source, PortalPair.End target, boolean wispy) {}
