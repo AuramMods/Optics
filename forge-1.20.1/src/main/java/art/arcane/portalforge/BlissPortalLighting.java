@@ -14,13 +14,13 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 11;
+    private static final int COLUMNS = 12;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
     private static final UUID EMPTY_PATH = new UUID(0, 0);
     private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
-        true, EMPTY_PATH, 0, null);
+        true, EMPTY_PATH, 0, null, 0, null);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
@@ -116,7 +116,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
-            candidate.path().key(), sunElevation, shadow);
+            candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane());
     }
 
     void black(BlissPortalMask.View candidate) {
@@ -281,7 +281,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     private record Context(EnvironmentState.Color fog, float fogEnd, EnvironmentState.Color sky, float skyFactor,
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
                            EnvironmentState.Color blockTint, float fogStart, boolean cycle, UUID path,
-                           float sunElevation, PortalShadowAtlas.Sample shadow) {
+                           float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -298,7 +298,12 @@ public final class BlissPortalLighting implements AutoCloseable {
                 row.put(transform.m01()).put(transform.m11()).put(transform.m21()).put(transform.m31());
                 row.put(transform.m02()).put(transform.m12()).put(transform.m22()).put(transform.m32());
             }
-            row.put(shadow == null ? 0 : shadow.tile()).put(sunElevation).put(0).put(0);
+            row.put(shadow == null ? 0 : shadow.tile()).put(sunElevation).put(parent).put(0);
+            if (entryPlane == null) {
+                row.put(0).put(0).put(0).put(0);
+            } else {
+                row.put(entryPlane.x).put(entryPlane.y).put(entryPlane.z).put(entryPlane.w);
+            }
         }
 
         private static void writePathBits(FloatBuffer row, long bits) {

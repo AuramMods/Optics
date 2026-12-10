@@ -8,6 +8,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -95,7 +96,7 @@ public final class BlissPortalMask implements AutoCloseable {
             if (aperture.intersects(frustum)) {
                 var bounds = aperture.bounds(viewProjection, width, height, scale, jitterX, jitterY);
                 if (bounds.width() > 0 && bounds.height() > 0) {
-                    apertures.add(new View(root, aperture, bounds, 0, Path.enter(null, root, eye), null));
+                    apertures.add(new View(root, aperture, bounds, 0, Path.enter(null, root, eye), null, 0));
                 }
             }
         }
@@ -269,7 +270,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 demand.add(source);
                 if (!ready.test(link)) continue;
             }
-            pending.add(new View(link, aperture, bounds, 0, step, path));
+            pending.add(new View(link, aperture, bounds, 0, step, path, parent.id()));
             nextView++;
         }
         if (pending.isEmpty()) return;
@@ -348,7 +349,7 @@ public final class BlissPortalMask implements AutoCloseable {
         glEndQuery(GL_ANY_SAMPLES_PASSED);
         pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
-            candidate.parentScene()));
+            candidate.parentScene(), candidate.parentId()));
     }
 
     static float jitterX(int frame, int width) {
@@ -584,9 +585,18 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query, Path path,
-                BlissPortalTerrain.Destination parentScene) {
+                BlissPortalTerrain.Destination parentScene, int parentId) {
         int id() {
             return aperture.id();
+        }
+
+        Vector4f entryPlane() {
+            if (parentScene == null) return null; // The root aperture's rasterized depth is already available.
+            // An unfolded ray crosses this plane at dot(plane.xyz, ray) * distance = plane.w.
+            var normal = parentScene.sourceRotation().transform(new Vector3f(aperture.alongX() ? 0 : 1,
+                0, aperture.alongX() ? 1 : 0));
+            float offset = aperture.alongX() ? aperture.z() : aperture.x();
+            return new Vector4f(normal, offset / parentScene.sourceToDestinationScale());
         }
     }
 

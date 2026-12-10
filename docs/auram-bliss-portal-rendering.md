@@ -66,7 +66,9 @@ Voxy reuses the translucent indirect list built for each opaque destination view
 
 The [Voxy shoreline replay](../forge-1.20.1/qa/voxy-translucency.txt) floods a marked floor beyond the near mesh stream, adds distant glass, and moves the exit closer to the same water. Run it at native scale with Voxy and the probe from the Auram worktree. Use `--size 1280x720 --near-distance 5 --profile-passes --java-option=-Doptics.portal.terrainProbe=true`. The replay uses `TAA_UPSCALING=false` and `DH_OVERDRAW_PREVENTION=true`. Pass the replay work directory to [verify_voxy_translucency.py](../forge-1.20.1/qa/verify_voxy_translucency.py).
 
-Water boundaries are integrated for the winning path. Fog and translucency along earlier segments between nested openings need the ancestor entry distances.
+Each view supplies its parent ID and entry plane in the player's unfolded coordinates. Bliss computes the intersection on the GPU for the pixel's jittered ray. It shades the final surface from the last entry to the hit, composites the destination's water and glass, then applies fog from the last entry back to the player's camera. A segment uses its own world's fog and its accumulated portal scale. The original entry depth still gates local glass and water. The atmospheric model uses the sampled fog color and range. Translucent surfaces in intermediate worlds still need their own segment depth tests.
+
+The [nested atmosphere replay](../forge-1.20.1/qa/nested-atmosphere.txt) looks at a lantern panel in the Overworld through a 61-block Nether corridor. Use a fresh disposable world and the hidden client at 1280 × 720 with `TAA_UPSCALING=true`, `TAA=true`, `SCALE_FACTOR=0.85` and `-Doptics.portal.terrainProbe=true`. Generate `AuramBliss.zip` with [nested_atmosphere.py](../forge-1.20.1/qa/nested_atmosphere.py) using `--reference <AuramBliss directory> <output zip>`. Pass the zip as `--additional-shader` with `--share-shader-options`. The replay loads the reference and returns to the original shader. Run the same script with `--verify <work directory>` to compare the captures.
 
 ### Destination sun shadows
 
