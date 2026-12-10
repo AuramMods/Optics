@@ -1,5 +1,6 @@
 package art.arcane.portalforge;
 
+import art.arcane.optics.stream.EnvironmentState;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -25,7 +26,8 @@ final class PortalVaporLighting implements AutoCloseable {
     private Method retire;
     private boolean unavailable;
 
-    Sample sample(BlissPortalMask.View view, BlissPortalTerrain.Destination path, PortalTerrainCache cache, int frame) {
+    Sample sample(BlissPortalMask.View view, BlissPortalTerrain.Destination path, PortalTerrainCache cache, int frame,
+                  EnvironmentState environment) {
         if (!open()) return null;
         var opening = view.root().target().opening();
         try {
@@ -35,7 +37,8 @@ final class PortalVaporLighting implements AutoCloseable {
             var key = new PortalSection.Key(dimension, SectionPos.asLong(exit));
             var region = regions.computeIfAbsent(key, Region::new);
             region.frame = frame;
-            var descriptor = (float[]) visible.invoke(volumes, dimension, exit, frame, region.update(cache));
+            var descriptor = (float[]) visible.invoke(volumes, dimension, exit, frame, region.update(cache),
+                environment.world().clockTime(), environment.sky().rain());
             if (descriptor == null) return null;
             var eye = path.eye();
             var origin = new Vector4f((float) (eye.x() - descriptor[0]), (float) (eye.y() - descriptor[1]),
@@ -79,7 +82,8 @@ final class PortalVaporLighting implements AutoCloseable {
             var type = Class.forName("art.arcane.auram.vapor.client.PortalVaporVolumes");
             needsTerrain = type.getMethod("needsTerrain", ResourceLocation.class, BlockPos.class);
             packSection = type.getMethod("packSection", BlockGetter.class, long.class);
-            visible = type.getMethod("visible", ResourceLocation.class, BlockPos.class, int.class, Map.class);
+            visible = type.getMethod("visible", ResourceLocation.class, BlockPos.class, int.class, Map.class,
+                long.class, float.class);
             texture = type.getMethod("texture");
             retire = type.getMethod("retire", int.class);
             volumes = (AutoCloseable) type.getConstructor().newInstance();

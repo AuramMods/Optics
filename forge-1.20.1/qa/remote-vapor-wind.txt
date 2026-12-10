@@ -1,0 +1,38 @@
+server difficulty peaceful
+server gamerule doMobSpawning false
+server gamerule doFireTick false
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server execute in minecraft:overworld run forceload add 27 20 52 55
+wait 6
+server execute in minecraft:overworld run fill 33 91 28 47 104 45 minecraft:air
+server execute in minecraft:overworld run fill 33 74 40 47 93 40 minecraft:black_concrete
+server execute in minecraft:overworld run setblock 39 75 35 minecraft:netherrack
+server execute in minecraft:overworld run setblock 39 76 35 minecraft:fire
+server execute in minecraft:overworld run tp @p 39.5 79 35.5 0 0
+server execute as @p at @s run weather affect reset
+server execute as @p at @s run weather affect precipitation -100 3 300
+server execute as @p at @s run weather affect wind 100 0 4 300
+server execute in minecraft:the_nether run tp @p 0.5 78.5 9.5 180 8
+hide-hud
+freeze-shader-time 1.0
+wait 32
+snapshot dimension=minecraft:the_nether
+capture vapor-eastward
+wait 10
+server execute in minecraft:overworld run tp @p 39.5 79 35.5 0 0
+server execute as @p at @s run weather affect reset
+server execute as @p at @s run weather affect precipitation -100 3 300
+server execute as @p at @s run weather affect wind -100 0 4 300
+server execute in minecraft:the_nether run tp @p 0.5 78.5 9.5 180 8
+wait 32
+snapshot dimension=minecraft:the_nether
+capture vapor-westward
+wait 10
+server execute in minecraft:overworld run fill 36 80 33 42 80 37 minecraft:glass
+wait 20
+snapshot dimension=minecraft:the_nether
+capture vapor-covered
+wait 10

@@ -146,7 +146,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                             ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
                         var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
                         var rf = recentlyVisible ? rfLighting.sample(candidate, path, frame) : null;
-                        var vapor = recentlyVisible ? vaporLighting.sample(candidate, path, cache, frame) : null;
+                        var vapor = recentlyVisible ? vaporLighting.sample(candidate, path, cache, frame, state) : null;
                         var weather = recentlyVisible ? weatherLighting.sample(candidate, path) : null;
                         lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf, vapor, weather);
                     }
