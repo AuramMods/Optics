@@ -8,9 +8,6 @@ import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.inventory.InventoryMenu;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import org.joml.AxisAngle4f;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -19,7 +16,6 @@ import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -29,10 +25,10 @@ import static org.lwjgl.opengl.GL33C.*;
 public final class BlissPortalTerrain implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean PROBE = Boolean.getBoolean("optics.portal.terrainProbe");
-    private static final boolean ROTOR_PROBE = Boolean.getBoolean("optics.portal.createProbe");
     private static final int[] TERRAIN_TARGETS = {1, 8, 15};
 
     private final PortalTerrainCache cache = new PortalTerrainCache();
+    private final PortalCreateGeometry create = new PortalCreateGeometry(cache);
     private final VoxyPortalTerrain voxy = new VoxyPortalTerrain();
     private final BlissPortalTranslucency translucency = new BlissPortalTranslucency();
     private final PortalShadowAtlas shadows = new PortalShadowAtlas();
@@ -43,8 +39,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private int clearView;
     private int clearVao;
     private int probeFrames;
-    private int rotorProbeDraws;
-    private int actorProbeDraws;
     private boolean failed;
 
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
@@ -125,7 +119,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 int nearDepth = renderTargets.getDepthTexture();
                 Set<UUID> demand = new LinkedHashSet<>();
                 int draws = 0;
-                long motionTime = System.nanoTime();
+                create.beginFrame(game.level.getGameTime(), game.getFrameTime(), System.nanoTime());
                 // Resolving a parent appends its children to the queue.
                 for (int index = 0; index < mask.views().size(); index++) {
                     var candidate = mask.views().get(index);
@@ -137,7 +131,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     if (!hasCenter(candidate.root())) continue;
                     var path = Destination.of(candidate, rootEye, projectionView, view);
                     try (var viewStack = MemoryStack.stackPush()) {
-                        draws += drawView(candidate, path, scale, jitterX, jitterY, motionTime, viewStack);
+                        draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack);
                     }
                     var environment = ClientPortalViews.environment(candidate.root().target().id());
                     if (environment != null) {
@@ -154,7 +148,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         link -> hasCenter(link) && ClientPortalViews.environment(link.target().id()) != null);
                 }
                 ClientPortalViews.demand(demand);
-                lighting.shadowAtlas(shadows.render(mask, cache, voxy, frame, stack));
+                lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, frame, stack));
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws, scale);
@@ -202,7 +196,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
-                         long motionTime, MemoryStack stack) {
+                         MemoryStack stack) {
         int draws = 0;
         var frustum = new FrustumIntersection(path.projection());
         glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
@@ -211,9 +205,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
         var dimension = candidate.root().target().opening().dimension();
         var plane = path.clipNormal();
         for (var entry : cache.sections().entrySet()) {
-            var resident = entry.getValue();
-            var mesh = resident.mesh();
-            if ((mesh == null && resident.rotors().isEmpty()) || !entry.getKey().dimension().equals(dimension)) {
+            var mesh = entry.getValue().mesh();
+            if (mesh == null || !entry.getKey().dimension().equals(dimension)) {
                 continue;
             }
             var section = SectionPos.of(entry.getKey().section());
@@ -233,29 +226,16 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 bound = true;
                 bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             }
-            if (mesh != null) {
-                glUniform1i(terrain.rotating(), 0);
-                glUniform3f(terrain.sectionOffset(), x, y, z);
-                glUniform4f(terrain.exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(), distance);
-                draw(mesh);
-                draws++;
-            }
-            if (!resident.rotors().isEmpty()) {
-                var motion = ClientPortalViews.kinetics(entry.getKey());
-                var game = Minecraft.getInstance();
-                long tick = game.level.getGameTime();
-                float partial = game.getFrameTime();
-                glUniform1i(terrain.rotating(), 1);
-                for (var rotor : resident.rotors()) {
-                    if (drawRotor(rotor, motion.get(PortalKinetics.cell(rotor.position())), tick, partial,
-                        x, y, z, plane, distance)) draws++;
-                }
-            }
+            glUniform1i(terrain.geometry().rotating(), 0);
+            glUniform3f(terrain.geometry().sectionOffset(), x, y, z);
+            glUniform4f(terrain.geometry().exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(), distance);
+            draw(mesh);
+            draws++;
         }
-        var actors = ClientPortalActors.in(dimension);
-        if (!actors.isEmpty()) {
+        var machinery = create.in(dimension);
+        if (!machinery.isEmpty()) {
             if (!bound) bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
-            draws += drawActors(actors, path, frustum, motionTime);
+            draws += create.drawView(machinery, terrain.geometry(), path, frustum, dimension);
         }
         glEndConditionalRender();
         return draws;
@@ -270,65 +250,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
         glUniformMatrix4fv(terrain.projection(), false, path.projection().get(stack.mallocFloat(16)));
         glUniformMatrix3fv(terrain.sourceRotation(), false, path.sourceRotation().get(stack.mallocFloat(9)));
         glUniformMatrix3fv(terrain.viewRotation(), false, path.viewRotation().get(stack.mallocFloat(9)));
-    }
-
-    private int drawActors(List<ClientPortalActors.Track> actors, Destination path, FrustumIntersection frustum,
-                           long motionTime) {
-        int draws = 0;
-        var plane = path.clipNormal();
-        var rotation = new AxisAngle4f();
-        for (var track : actors) {
-            var actor = cache.actor(track.shape());
-            if (actor == null || actor.mesh == null) continue;
-            var pose = track.interpolate(motionTime);
-            var origin = pose.origin();
-            float x = (float) (origin.x - path.eye().x());
-            float y = (float) (origin.y - path.eye().y());
-            float z = (float) (origin.z - path.eye().z());
-            float distance = (float) ((origin.x - path.exit().x()) * plane.x()
-                + (origin.y - path.exit().y()) * plane.y() + (origin.z - path.exit().z()) * plane.z());
-            if (distance > actor.radius || !frustum.testSphere(x, y, z, actor.radius)) continue;
-            rotation.set(pose.rotation()).normalize();
-            glUniform1i(terrain.rotating(), actor.animated ? 2 : 1);
-            if (actor.animated) {
-                double radians = Math.toRadians(pose.wheelAngle() % 360.0);
-                glUniform3f(terrain.wheel(), (float) Math.sin(radians), (float) Math.cos(radians) - 1,
-                    PortalBogeyMotion.beltPhase(pose.wheelAngle()));
-            }
-            glUniform4f(terrain.rotor(), rotation.x, rotation.y, rotation.z, rotation.angle);
-            glUniform2f(terrain.rotorLight(), (pose.light() & 15) * 16, (pose.light() >>> 4) * 16);
-            glUniform3f(terrain.sectionOffset(), x, y, z);
-            glUniform4f(terrain.exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(), distance);
-            draw(actor.mesh);
-            draws++;
-            if (ROTOR_PROBE && actorProbeDraws++ % 59 == 0) {
-                LOGGER.info("Optics Create contraption probe entity={} dimension={} origin={} rotation={} animated={} wheel={} uploads={}",
-                    pose.entity(), pose.dimension(), origin, rotation, actor.animated, pose.wheelAngle(), cache.uploads());
-            }
-        }
-        return draws;
-    }
-
-    private boolean drawRotor(PortalTerrainMesh.Rotor rotor, PortalKinetics.Motion motion, long tick, float partial,
-                              float x, float y, float z, Vec3d plane, float distance) {
-        var mesh = cache.rotor(rotor.state());
-        if (mesh == null) return false;
-        boolean sampled = motion != null && motion.state() == Block.getId(rotor.state());
-        float angle = sampled ? motion.angle(tick, partial) : 0;
-        var axis = rotor.state().getValue(BlockStateProperties.AXIS);
-        var pos = rotor.position();
-        float dx = pos.getX() + 0.5F, dy = pos.getY() + 0.5F, dz = pos.getZ() + 0.5F;
-        glUniform4f(terrain.rotor(), axis.choose(1, 0, 0), axis.choose(0, 1, 0), axis.choose(0, 0, 1), angle);
-        glUniform2f(terrain.rotorLight(), (rotor.light() & 15) * 16, (rotor.light() >>> 4) * 16);
-        glUniform3f(terrain.sectionOffset(), x + dx, y + dy, z + dz);
-        glUniform4f(terrain.exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(),
-            (float) (distance + dx * plane.x() + dy * plane.y() + dz * plane.z()));
-        draw(mesh);
-        if (ROTOR_PROBE && rotorProbeDraws++ % 60 == 0) {
-            LOGGER.info("Optics Create probe block={} speed={} angle={} uploads={}", rotor.state().getBlock(),
-                sampled ? motion.speed() : 0.0F, angle, cache.uploads());
-        }
-        return true;
     }
 
     private static void draw(PortalTerrainCache.GpuMesh mesh) {
@@ -369,9 +290,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
             int id = BlissPortalMask.link("terrain.vert", "terrain.frag");
             terrain = new TerrainProgram(id, glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "destinationProjection"),
                 glGetUniformLocation(id, "sourceRotation"), glGetUniformLocation(id, "viewRotation"),
-                glGetUniformLocation(id, "sectionOffset"), glGetUniformLocation(id, "exitPlane"),
-                glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"), glGetUniformLocation(id, "rotating"),
-                glGetUniformLocation(id, "rotor"), glGetUniformLocation(id, "rotorLight"), glGetUniformLocation(id, "wheel"));
+                glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
+                PortalCreateGeometry.Program.of(id));
             glUseProgram(id);
             glUniform1i(glGetUniformLocation(id, "owners"), 1);
             glUniform1i(glGetUniformLocation(id, "blockAtlas"), 0);
@@ -440,8 +360,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private record TerrainProgram(int id, int viewId, int projection, int sourceRotation, int viewRotation,
-                                  int sectionOffset, int exitPlane, int scale, int jitter, int rotating, int rotor, int rotorLight,
-                                  int wheel) {}
+                                  int scale, int jitter, PortalCreateGeometry.Program geometry) {}
 
     record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
                                Matrix3f sourceRotation, Matrix3f viewRotation) {

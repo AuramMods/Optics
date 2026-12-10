@@ -22,6 +22,8 @@ abstract class BlissPortalSamplersMixin {
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::entryDepthTexture, null, "opticsPortalEntryDepth");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::contextTexture, null, "opticsPortalContexts");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::shadowAtlasTexture, null, "opticsPortalShadowAtlas");
+        samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::motionShadowAtlasTexture, null,
+            "opticsPortalMotionShadowAtlas");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::lodDistanceTexture, null, "opticsPortalLodDistances");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::translucentOpticalDepth, null,
             "opticsPortalTranslucentOpticalDepth");

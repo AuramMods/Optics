@@ -36,6 +36,8 @@ public final class BlissPortalLighting implements AutoCloseable {
     private int translucentOpticalDepth;
     private int translucentScattering;
     private int shadowAtlas;
+    private int motionShadowAtlas;
+    private int motionShadowTiles;
 
     public void beginFrame() {
         previous = active == this ? published : null;
@@ -45,6 +47,8 @@ public final class BlissPortalLighting implements AutoCloseable {
         lodDistance = lodStamp = 0;
         translucentOpticalDepth = translucentScattering = 0;
         shadowAtlas = 0;
+        motionShadowAtlas = 0;
+        motionShadowTiles = 0;
     }
 
     public void viewport(int width, int height, float scale, boolean temporal) {
@@ -86,12 +90,22 @@ public final class BlissPortalLighting implements AutoCloseable {
         return translucentOpticalDepth() != 0;
     }
 
-    void shadowAtlas(int texture) {
-        shadowAtlas = texture;
+    void shadowAtlases(PortalShadowAtlas.Frame atlas) {
+        shadowAtlas = atlas.terrain();
+        motionShadowAtlas = atlas.motion();
+        motionShadowTiles = atlas.motionTiles();
     }
 
     public static int shadowAtlasTexture() {
         return active == null ? 0 : active.shadowAtlas;
+    }
+
+    public static int motionShadowAtlasTexture() {
+        return active == null ? 0 : active.motionShadowAtlas;
+    }
+
+    public static int motionShadowTiles() {
+        return active == null ? 0 : active.motionShadowTiles;
     }
 
     void ready(BlissPortalMask.View candidate, BlissPortalTerrain.Destination path, EnvironmentState state,

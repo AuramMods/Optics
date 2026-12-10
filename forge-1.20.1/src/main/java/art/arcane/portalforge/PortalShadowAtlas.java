@@ -12,6 +12,7 @@ import org.lwjgl.system.MemoryStack;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -34,11 +35,13 @@ final class PortalShadowAtlas implements AutoCloseable {
     private long frame;
     private int texture;
     private int framebuffer;
+    private int motionTexture;
+    private int motionFramebuffer;
     private int clearProgram;
     private int clearVao;
     private int casterProgram;
     private int casterProjection;
-    private int casterOffset;
+    private PortalCreateGeometry.Program casterGeometry;
     private long confirmedDraws;
     private long confirmedVoxyDraws;
 
@@ -77,10 +80,11 @@ final class PortalShadowAtlas implements AutoCloseable {
         return new Sample(tile.index + 1, new Matrix4f(tile.projection).mul(toDestination));
     }
 
-    int render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, int gameFrame, MemoryStack stack) {
-        if (regions.isEmpty()) return 0;
+    Frame render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, PortalCreateGeometry create,
+                 int gameFrame, MemoryStack stack) {
         int requested = 0;
         int reused = 0;
+        int motionTiles = 0;
         for (var tile : tiles) {
             if (tile == null || tile.used != frame) continue;
             requested++;
@@ -98,12 +102,15 @@ final class PortalShadowAtlas implements AutoCloseable {
             } else {
                 draw(tile, cache, voxy, gameFrame, stack, visible, revision);
             }
+            if (visible != null && drawMotion(tile, create.in(tile.region.world()), stack, visible)) {
+                motionTiles |= 1 << tile.index;
+            }
         }
         if (PROBE && requested != 0 && frame % 60 == 0) {
-            LogUtils.getLogger().info("Optics shadow probe tiles={} reused={} confirmed={} voxy={}",
-                requested, reused, confirmedDraws, confirmedVoxyDraws);
+            LogUtils.getLogger().info("Optics shadow probe tiles={} reused={} confirmed={} voxy={} moving={}",
+                requested, reused, confirmedDraws, confirmedVoxyDraws, Integer.bitCount(motionTiles));
         }
-        return requested == 0 ? 0 : texture;
+        return new Frame(requested == 0 ? 0 : texture, motionTiles == 0 ? 0 : motionTexture, motionTiles);
     }
 
     private Tile allocate(Region region) {
@@ -142,11 +149,7 @@ final class PortalShadowAtlas implements AutoCloseable {
     private void draw(Tile tile, PortalTerrainCache cache, VoxyPortalTerrain voxy, int gameFrame, MemoryStack stack,
                       Aperture visible, Revision revision) {
         prepare();
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-        int x = tile.index % TILES_PER_ROW * TILE_SIZE;
-        int y = tile.index / TILES_PER_ROW * TILE_SIZE;
-        glViewport(x, y, TILE_SIZE, TILE_SIZE);
-        glScissor(x, y, TILE_SIZE, TILE_SIZE);
+        bindTile(tile, framebuffer);
         glBeginQuery(GL_ANY_SAMPLES_PASSED, tile.query);
         try {
             // A positive aperture is sufficient. If results are in flight, let the GPU decide.
@@ -181,13 +184,8 @@ final class PortalShadowAtlas implements AutoCloseable {
     private void drawCasters(Tile tile, PortalTerrainCache cache, MemoryStack stack, int aperture) {
         glBeginConditionalRender(aperture, GL_QUERY_WAIT);
         try {
-            glDepthFunc(GL_ALWAYS);
-            glUseProgram(clearProgram);
-            glBindVertexArray(clearVao);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            glDepthFunc(GL_LESS);
-            glUseProgram(casterProgram);
-            glUniformMatrix4fv(casterProjection, false, tile.projection.get(stack.mallocFloat(16)));
+            clearAndBindCasters(tile, stack);
+            glUniform1i(casterGeometry.rotating(), 0);
             var anchor = tile.region.anchor();
             for (var entry : cache.sections().entrySet()) {
                 var mesh = entry.getValue().mesh();
@@ -197,7 +195,7 @@ final class PortalShadowAtlas implements AutoCloseable {
                 float y = (float) (section.minBlockY() - anchor.y());
                 float z = (float) (section.minBlockZ() - anchor.z());
                 if (!tile.frustum.testAab(x, y, z, x + 16, y + 16, z + 16)) continue;
-                glUniform3f(casterOffset, x, y, z);
+                glUniform3f(casterGeometry.sectionOffset(), x, y, z);
                 glBindVertexArray(mesh.vao());
                 glDrawElements(GL_TRIANGLES, mesh.indices(), GL_UNSIGNED_INT, 0L);
             }
@@ -206,28 +204,100 @@ final class PortalShadowAtlas implements AutoCloseable {
         }
     }
 
+    private boolean drawMotion(Tile tile, List<PortalCreateGeometry.Instance> instances, MemoryStack stack, Aperture visible) {
+        if (instances.isEmpty()) return false;
+        var anchor = tile.region.anchor();
+        var casters = new ArrayList<MovingCaster>();
+        for (var instance : instances) {
+            var offset = instance.origin().subtract(anchor);
+            if (instance.intersects(tile.frustum, offset)) casters.add(new MovingCaster(instance, offset));
+        }
+        if (casters.isEmpty()) return false;
+
+        prepare();
+        if (motionFramebuffer == 0) {
+            motionTexture = createDepthTexture();
+            motionFramebuffer = createDepthFramebuffer(motionTexture);
+        }
+        bindTile(tile, motionFramebuffer);
+        int query = visible.query();
+        if (glGetQueryObjecti(query, GL_QUERY_RESULT_AVAILABLE) != GL_FALSE
+            && glGetQueryObjecti(query, GL_QUERY_RESULT) != GL_FALSE) {
+            drawMotion(tile, casters, stack, query);
+        } else {
+            // When visibility comes from the previous frame, another aperture may now own the region.
+            for (var aperture : tile.apertures) {
+                int current = aperture.query();
+                if (glGetQueryObjecti(current, GL_QUERY_RESULT_AVAILABLE) == GL_FALSE
+                    || glGetQueryObjecti(current, GL_QUERY_RESULT) != GL_FALSE) {
+                    drawMotion(tile, casters, stack, current);
+                }
+            }
+        }
+        return true;
+    }
+
+    private void drawMotion(Tile tile, List<MovingCaster> casters, MemoryStack stack, int aperture) {
+        glBeginConditionalRender(aperture, GL_QUERY_WAIT);
+        try {
+            clearAndBindCasters(tile, stack);
+            for (var caster : casters) casterGeometry.draw(caster.instance(), caster.offset());
+        } finally {
+            glEndConditionalRender();
+        }
+    }
+
+    private void clearAndBindCasters(Tile tile, MemoryStack stack) {
+        glDepthFunc(GL_ALWAYS);
+        glUseProgram(clearProgram);
+        glBindVertexArray(clearVao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glDepthFunc(GL_LESS);
+        glUseProgram(casterProgram);
+        glUniformMatrix4fv(casterProjection, false, tile.projection.get(stack.mallocFloat(16)));
+    }
+
+    private static void bindTile(Tile tile, int framebuffer) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+        int x = tile.index % TILES_PER_ROW * TILE_SIZE;
+        int y = tile.index / TILES_PER_ROW * TILE_SIZE;
+        glViewport(x, y, TILE_SIZE, TILE_SIZE);
+        glScissor(x, y, TILE_SIZE, TILE_SIZE);
+    }
+
     private void prepare() {
         if (framebuffer != 0) return;
-        int size = TILES_PER_ROW * TILE_SIZE;
-        texture = glCreateTextures(GL_TEXTURE_2D);
-        glTextureStorage2D(texture, 1, GL_DEPTH_COMPONENT32F, size, size);
-        glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        framebuffer = glCreateFramebuffers();
-        glNamedFramebufferTexture(framebuffer, GL_DEPTH_ATTACHMENT, texture, 0);
-        glNamedFramebufferDrawBuffer(framebuffer, GL_NONE);
-        glNamedFramebufferReadBuffer(framebuffer, GL_NONE);
-        if (glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-            throw new IllegalStateException("Incomplete Optics shadow atlas framebuffer");
-        }
+        texture = createDepthTexture();
+        framebuffer = createDepthFramebuffer(texture);
         clearProgram = BlissPortalMask.link("terrain_depth.vert", "shadow_clear.frag");
         clearVao = glGenVertexArrays();
         casterProgram = BlissPortalMask.link("terrain.vert", "shadow_caster.frag");
         casterProjection = glGetUniformLocation(casterProgram, "destinationProjection");
-        casterOffset = glGetUniformLocation(casterProgram, "sectionOffset");
+        casterGeometry = PortalCreateGeometry.Program.of(casterProgram);
         glUseProgram(casterProgram);
         glUniform1i(glGetUniformLocation(casterProgram, "blockAtlas"), 0);
         glUniform1f(glGetUniformLocation(casterProgram, "renderScale"), 1.0F);
+    }
+
+    private static int createDepthTexture() {
+        int size = TILES_PER_ROW * TILE_SIZE;
+        int texture = glCreateTextures(GL_TEXTURE_2D);
+        glTextureStorage2D(texture, 1, GL_DEPTH_COMPONENT32F, size, size);
+        glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        return texture;
+    }
+
+    private static int createDepthFramebuffer(int texture) {
+        int framebuffer = glCreateFramebuffers();
+        glNamedFramebufferTexture(framebuffer, GL_DEPTH_ATTACHMENT, texture, 0);
+        glNamedFramebufferDrawBuffer(framebuffer, GL_NONE);
+        glNamedFramebufferReadBuffer(framebuffer, GL_NONE);
+        if (glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            glDeleteFramebuffers(framebuffer);
+            throw new IllegalStateException("Incomplete Optics shadow atlas framebuffer");
+        }
+        return framebuffer;
     }
 
     private static int cell(double coordinate) {
@@ -246,10 +316,17 @@ final class PortalShadowAtlas implements AutoCloseable {
         glDeleteProgram(casterProgram);
         glDeleteFramebuffers(framebuffer);
         glDeleteTextures(texture);
+        glDeleteFramebuffers(motionFramebuffer);
+        glDeleteTextures(motionTexture);
+        motionFramebuffer = motionTexture = 0;
         clearVao = clearProgram = casterProgram = framebuffer = texture = 0;
     }
 
     record Sample(int tile, Matrix4fc fromSource) {}
+
+    record Frame(int terrain, int motion, int motionTiles) {}
+
+    private record MovingCaster(PortalCreateGeometry.Instance instance, Vec3d offset) {}
 
     private record Aperture(UUID path, int query) {}
 
