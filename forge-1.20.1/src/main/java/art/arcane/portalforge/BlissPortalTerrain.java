@@ -134,16 +134,23 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     try (var viewStack = MemoryStack.stackPush()) {
                         draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack);
                     }
+                    boolean recentlyVisible = mask.recentlyVisible(candidate.path().key());
                     var environment = ClientPortalViews.environment(candidate.root().target().id());
                     if (environment != null) {
                         var state = environment.state();
                         var shadow = state.dimension().hasSkyLight()
                             ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
-                        var region = mask.recentlyVisible(candidate.path().key()) ? lightVolume.request(candidate, frame) : null;
+                        var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
                         lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path));
                     }
-                    int distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
-                        nearDepth, scale, jitterX, jitterY);
+                    int distance = 0;
+                    if (recentlyVisible) {
+                        distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
+                            nearDepth, scale, jitterX, jitterY);
+                    } else {
+                        // Draw queries do not suppress Voxy's compute traversal. Wait for asynchronous coverage.
+                        voxy.keepResident(candidate.path().key(), frame);
+                    }
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
                     translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency());
                     mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand,

@@ -22,6 +22,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private AutoCloseable renderer;
     private Method render;
     private Method renderTranslucent;
+    private Method keepResident;
     private Method prepareShadow;
     private Method renderShadow;
     private Method finish;
@@ -54,6 +55,16 @@ final class VoxyPortalTerrain implements AutoCloseable {
         } catch (ReflectiveOperationException failure) {
             disable(failure);
             return 0;
+        }
+    }
+
+    void keepResident(UUID path, int frame) {
+        if (keepResident == null || renderer == null) return;
+        try {
+            keepResident.invoke(renderer, path, frame);
+        } catch (ReflectiveOperationException failure) {
+            LogUtils.getLogger().error("Could not retain the covered destination's Voxy terrain", failure);
+            keepResident = null;
         }
     }
 
@@ -108,6 +119,11 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 Matrix4fc.class, Matrix4fc.class, double.class, double.class, double.class, Matrix4fc.class, Matrix3fc.class,
                 Vector4fc.class, Vector4ic.class, int.class, int.class, int.class, int.class, int.class, int.class);
             finish = type.getMethod("finish", int.class);
+            try {
+                keepResident = type.getMethod("keepResident", UUID.class, int.class);
+            } catch (NoSuchMethodException olderVersion) {
+                keepResident = null;
+            }
             try {
                 renderTranslucent = type.getMethod("renderTranslucent", UUID.class, int.class, int.class, int.class,
                     int.class, int.class, float.class, long[].class);

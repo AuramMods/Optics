@@ -32,7 +32,7 @@ def verify(work):
                                    for state in states)
     assert "AuramBliss QA disabled AppKit activation" in trace
     assert "OpenAL initialized on device No Output" in trace
-    assert "QA client activations: 0" in (work / "foreground.log").read_text()
+    assert "QA client activations: 0" in (work / "client" / "focus-audit.log").read_text()
     assert "Could not draw destination sunlight casters" not in trace
 
     initial = probes(trace_before_capture(trace, "voxy-shadow"))
@@ -44,9 +44,14 @@ def verify(work):
     blocked = covered.find("passingApertures=0")
     assert blocked >= 0
     covered = covered[blocked:]
+    assert "Optics Voxy portal probe" not in covered, "A covered aperture should skip Voxy traversal and draws"
     hidden = probes(covered)
     assert len(hidden) >= 2 and len({(confirmed, voxy) for _, _, confirmed, voxy in hidden}) == 1
-    revealed = probes(trace_before_capture(trace, "voxy-shadow-revealed"))
+    revealed_trace = trace_before_capture(trace, "voxy-shadow-revealed")
+    revealed_segment = revealed_trace.split("QA_COMMAND capture voxy-shadow-occluded |", 1)[1]
+    assert "Optics Voxy portal probe" in revealed_segment, "Uncovering the aperture must resume Voxy rendering"
+    assert "Voxy render system created" not in revealed_segment, "Uncovering should reuse the resident Voxy renderer"
+    revealed = probes(revealed_trace)
     assert int(revealed[-1][-1]) > int(hidden[-1][-1])
 
     lit = frame(work, "voxy-shadow-open")
