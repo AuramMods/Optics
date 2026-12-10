@@ -123,7 +123,7 @@ final class PortalEnvironments {
         var skybox = effects.equals(BuiltinDimensionTypes.END_EFFECTS) ? EnvironmentState.Skybox.END
             : type.hasSkyLight() ? EnvironmentState.Skybox.OVERWORLD : EnvironmentState.Skybox.NONE;
         float angle = type.timeOfDay(level.getDayTime()) * Mth.TWO_PI;
-        float rain = level.getRainLevel(1.0F);
+        float rain = PortalSceneDemand.precipitation(level, position, level.getRainLevel(1.0F));
         float thunder = level.getThunderLevel(1.0F);
         float daylight = Mth.clamp(Mth.cos(angle) * 2.0F + 0.5F, 0.0F, 1.0F);
         float clearSky = daylight * (1.0F - 0.45F * rain) * (1.0F - 0.25F * thunder);

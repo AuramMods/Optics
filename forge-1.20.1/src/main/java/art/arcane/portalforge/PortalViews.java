@@ -36,7 +36,7 @@ final class PortalViews {
     private final PortalEnvironments environments = new PortalEnvironments();
     private final PortalGraph graph = new PortalGraph();
     private final PortalAppearanceFeed appearances = new PortalAppearanceFeed();
-    private final VoxyPortalDemand voxy = new VoxyPortalDemand();
+    private final PortalSceneDemand sceneDemand = new PortalSceneDemand();
     private final PortalContraptions contraptions = new PortalContraptions();
 
     PortalViews() {
@@ -87,7 +87,7 @@ final class PortalViews {
         appearances.refresh(player, store, roots, watched);
         var active = sections.update(player, watched, watched.size() > inFront.size());
         environments.refresh(player, active);
-        voxy.refresh(player, active);
+        sceneDemand.refresh(player, active);
         contraptions.refresh(player, active);
     }
 
@@ -102,7 +102,7 @@ final class PortalViews {
         appearances.forget(player);
         sections.forget(player);
         environments.forget(player);
-        voxy.forget(player);
+        sceneDemand.forget(player);
         contraptions.forget(player);
     }
 
@@ -112,7 +112,7 @@ final class PortalViews {
         appearances.clear();
         sections.clear();
         environments.clear();
-        voxy.clear();
+        sceneDemand.clear();
         contraptions.clear();
     }
 

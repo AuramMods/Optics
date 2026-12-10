@@ -1,0 +1,28 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server execute in minecraft:the_nether run forceload add -10 -10 10 14
+server execute in minecraft:overworld run forceload add 148 -10 176 20
+wait 12
+server execute in minecraft:the_nether run fill -10 80 -10 10 80 14 minecraft:smooth_quartz
+server execute in minecraft:the_nether run fill -10 81 -10 10 93 14 minecraft:air
+server execute in minecraft:overworld run fill 148 80 -10 176 80 20 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 148 81 -10 176 93 20 minecraft:air
+server execute in minecraft:overworld run fill 157 81 11 164 88 11 minecraft:snow_block
+server execute in minecraft:the_nether run optics create -3 81 0 south 157 81 0 north 7 7 destination minecraft:overworld
+server execute in minecraft:overworld run tp @p 160.5 84 5 0 0
+server execute as @p at @s run weather affect precipitation -100 2 300
+server execute in minecraft:the_nether run tp @p 0.5 84 5 180 -3
+hide-hud
+freeze-shader-time 0
+wait 25
+snapshot
+capture remote-weather-clear
+server execute in minecraft:overworld run tp @p 160.5 84 5 0 0
+server execute as @p at @s run weather affect reset
+server execute as @p at @s run weather affect precipitation 100 2 300
+server execute in minecraft:the_nether run tp @p 0.5 84 5 180 -3
+wait 25
+snapshot
+capture remote-weather-storm
