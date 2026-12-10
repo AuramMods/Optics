@@ -1,5 +1,6 @@
 package art.arcane.portalforge;
 
+import art.arcane.optics.math.Vec3d;
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix3fc;
@@ -21,6 +22,8 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private AutoCloseable renderer;
     private Method render;
     private Method renderTranslucent;
+    private Method prepareShadow;
+    private Method renderShadow;
     private Method finish;
     private boolean unavailable;
 
@@ -70,6 +73,32 @@ final class VoxyPortalTerrain implements AutoCloseable {
         }
     }
 
+    long prepareShadow(UUID path, int frame, int tile, Matrix4fc lightSpace, Vec3d anchor, float radius, int resolution) {
+        if (prepareShadow == null || renderer == null) return 0;
+        try {
+            return (long) prepareShadow.invoke(renderer, path, frame, tile, lightSpace,
+                anchor.x(), anchor.y(), anchor.z(), radius, resolution);
+        } catch (ReflectiveOperationException failure) {
+            disableShadows(failure);
+            return 0;
+        }
+    }
+
+    boolean renderShadow(int frame, int tile, long[] nearSections) {
+        if (renderShadow == null || renderer == null) return false;
+        try {
+            return (boolean) renderShadow.invoke(renderer, frame, tile, nearSections);
+        } catch (ReflectiveOperationException failure) {
+            disableShadows(failure);
+            return false;
+        }
+    }
+
+    private void disableShadows(ReflectiveOperationException failure) {
+        LogUtils.getLogger().error("Voxy could not draw destination sunlight casters", failure);
+        prepareShadow = renderShadow = null;
+    }
+
     private boolean open() {
         if (unavailable) return false;
         if (renderer != null) return true;
@@ -84,6 +113,13 @@ final class VoxyPortalTerrain implements AutoCloseable {
                     int.class, int.class, float.class, long[].class);
             } catch (NoSuchMethodException olderVersion) {
                 renderTranslucent = null;
+            }
+            try {
+                prepareShadow = type.getMethod("prepareShadow", UUID.class, int.class, int.class, Matrix4fc.class,
+                    double.class, double.class, double.class, float.class, int.class);
+                renderShadow = type.getMethod("renderShadow", int.class, int.class, long[].class);
+            } catch (NoSuchMethodException olderVersion) {
+                prepareShadow = renderShadow = null;
             }
             renderer = (AutoCloseable) type.getConstructor().newInstance();
             return true;

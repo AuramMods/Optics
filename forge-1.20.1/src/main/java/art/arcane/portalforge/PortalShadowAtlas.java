@@ -13,6 +13,7 @@ import org.lwjgl.system.MemoryStack;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.lwjgl.opengl.GL45C.*;
 
@@ -23,6 +24,7 @@ final class PortalShadowAtlas implements AutoCloseable {
     private static final int TILE_SIZE = 512;
     private static final float HALF_WIDTH = 48.0F;
     private static final float HALF_DEPTH = 128.0F;
+    private static final float CASTER_RADIUS = (float) Math.sqrt(2 * HALF_WIDTH * HALF_WIDTH + HALF_DEPTH * HALF_DEPTH);
     private static final int SUN_STEPS = 2048;
     private static final double SUN_STEP = 2 * Math.PI / SUN_STEPS;
     private static final int CELL_BLOCKS = 16;
@@ -38,6 +40,7 @@ final class PortalShadowAtlas implements AutoCloseable {
     private int casterProjection;
     private int casterOffset;
     private long confirmedDraws;
+    private long confirmedVoxyDraws;
 
     void beginFrame() {
         frame++;
@@ -49,6 +52,7 @@ final class PortalShadowAtlas implements AutoCloseable {
                 if (glGetQueryObjecti(tile.query, GL_QUERY_RESULT) != GL_FALSE) {
                     tile.drawn = tile.submitted;
                     confirmedDraws++;
+                    if (tile.drawn.voxy() != 0) confirmedVoxyDraws++;
                 }
             }
         }
@@ -66,29 +70,38 @@ final class PortalShadowAtlas implements AutoCloseable {
             if (tile == null) return null;
         }
         tile.used = frame;
-        tile.apertures.add(view.query());
+        tile.apertures.add(new Aperture(view.path().key(), view.query()));
         var eye = path.eye().subtract(region.anchor());
         var toDestination = new Matrix4f(path.sourceRotation()).transpose().scale(path.sourceToDestinationScale())
             .setTranslation((float) eye.x(), (float) eye.y(), (float) eye.z());
         return new Sample(tile.index + 1, new Matrix4f(tile.projection).mul(toDestination));
     }
 
-    int render(PortalTerrainCache cache, MemoryStack stack) {
+    int render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, int gameFrame, MemoryStack stack) {
         if (regions.isEmpty()) return 0;
         int requested = 0;
         int reused = 0;
         for (var tile : tiles) {
             if (tile == null || tile.used != frame) continue;
             requested++;
-            long revision = cache.shadowRevision(tile.region.world());
-            if (tile.drawn == revision) {
+            var visible = visibleAperture(tile, mask);
+            long nearVersion = cache.shadowRevision(tile.region.world());
+            if (visible == null && tile.drawn != null && tile.drawn.near() == nearVersion) {
+                reused++;
+                continue;
+            }
+            long voxyVersion = visible == null ? 0 : voxy.prepareShadow(visible.path(), gameFrame, tile.index,
+                tile.projection, tile.region.anchor(), CASTER_RADIUS, TILE_SIZE);
+            var revision = new Revision(nearVersion, voxyVersion);
+            if (revision.equals(tile.drawn)) {
                 reused++;
             } else {
-                draw(tile, cache, revision, stack);
+                draw(tile, cache, voxy, gameFrame, stack, visible, revision);
             }
         }
         if (PROBE && requested != 0 && frame % 60 == 0) {
-            LogUtils.getLogger().info("Optics shadow probe tiles={} reused={} confirmed={}", requested, reused, confirmedDraws);
+            LogUtils.getLogger().info("Optics shadow probe tiles={} reused={} confirmed={} voxy={}",
+                requested, reused, confirmedDraws, confirmedVoxyDraws);
         }
         return requested == 0 ? 0 : texture;
     }
@@ -113,15 +126,21 @@ final class PortalShadowAtlas implements AutoCloseable {
         return tile;
     }
 
-    private void draw(Tile tile, PortalTerrainCache cache, long revision, MemoryStack stack) {
-        int knownVisible = 0;
-        for (int query : tile.apertures) {
-            if (glGetQueryObjecti(query, GL_QUERY_RESULT_AVAILABLE) != GL_FALSE
-                && glGetQueryObjecti(query, GL_QUERY_RESULT) != GL_FALSE) {
-                knownVisible = query;
-                break;
+    private static Aperture visibleAperture(Tile tile, BlissPortalMask mask) {
+        Aperture recent = null;
+        for (var aperture : tile.apertures) {
+            int query = aperture.query();
+            if (glGetQueryObjecti(query, GL_QUERY_RESULT_AVAILABLE) != GL_FALSE) {
+                if (glGetQueryObjecti(query, GL_QUERY_RESULT) != GL_FALSE) return aperture;
+            } else if (recent == null && mask.recentlyVisible(aperture.path())) {
+                recent = aperture;
             }
         }
+        return recent;
+    }
+
+    private void draw(Tile tile, PortalTerrainCache cache, VoxyPortalTerrain voxy, int gameFrame, MemoryStack stack,
+                      Aperture visible, Revision revision) {
         prepare();
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
         int x = tile.index % TILES_PER_ROW * TILE_SIZE;
@@ -131,10 +150,21 @@ final class PortalShadowAtlas implements AutoCloseable {
         glBeginQuery(GL_ANY_SAMPLES_PASSED, tile.query);
         try {
             // A positive aperture is sufficient. If results are in flight, let the GPU decide.
-            if (knownVisible != 0) {
-                drawCasters(tile, cache, stack, knownVisible);
+            if (visible != null) {
+                drawCasters(tile, cache, stack, visible.query());
+                if (revision.voxy() != 0) {
+                    glBeginConditionalRender(visible.query(), GL_QUERY_WAIT);
+                    try {
+                        if (!voxy.renderShadow(gameFrame, tile.index, cache.nearCoverage(tile.region.world()))) {
+                            revision = new Revision(revision.near(), 0);
+                        }
+                    } finally {
+                        glEndConditionalRender();
+                    }
+                }
             } else {
-                for (int query : tile.apertures) {
+                for (var aperture : tile.apertures) {
+                    int query = aperture.query();
                     if (glGetQueryObjecti(query, GL_QUERY_RESULT_AVAILABLE) == GL_FALSE
                         || glGetQueryObjecti(query, GL_QUERY_RESULT) != GL_FALSE) {
                         drawCasters(tile, cache, stack, query);
@@ -221,6 +251,10 @@ final class PortalShadowAtlas implements AutoCloseable {
 
     record Sample(int tile, Matrix4fc fromSource) {}
 
+    private record Aperture(UUID path, int query) {}
+
+    private record Revision(long near, long voxy) {}
+
     private record Region(ResourceLocation world, int x, int y, int z, int sun) {
         Vec3d anchor() {
             return new Vec3d((x + 0.5) * CELL_BLOCKS, (y + 0.5) * CELL_BLOCKS, (z + 0.5) * CELL_BLOCKS);
@@ -240,10 +274,10 @@ final class PortalShadowAtlas implements AutoCloseable {
         final Region region;
         final Matrix4f projection;
         final FrustumIntersection frustum;
-        final ArrayList<Integer> apertures = new ArrayList<>();
+        final ArrayList<Aperture> apertures = new ArrayList<>();
         long used;
-        long drawn = -1;
-        long submitted;
+        Revision drawn;
+        Revision submitted;
         boolean pending;
 
         Tile(int index, int query, Region region) {

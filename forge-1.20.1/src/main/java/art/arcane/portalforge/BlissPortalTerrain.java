@@ -154,7 +154,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         link -> hasCenter(link) && ClientPortalViews.environment(link.target().id()) != null);
                 }
                 ClientPortalViews.demand(demand);
-                lighting.shadowAtlas(shadows.render(cache, stack));
+                lighting.shadowAtlas(shadows.render(mask, cache, voxy, frame, stack));
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws, scale);

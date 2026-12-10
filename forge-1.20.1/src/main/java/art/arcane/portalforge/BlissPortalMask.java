@@ -18,7 +18,9 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -34,6 +36,7 @@ public final class BlissPortalMask implements AutoCloseable {
     // Clip-space jitter uses the sample pattern in AuramBliss's TAA_jitter.glsl.
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
     private static final int[] TAA_Y = {-3, 3, 1, -5, 5, -1, 7, 7};
+    private static final int QUERY_FRAMES = 3;
 
     private int program;
     private int vao;
@@ -48,6 +51,9 @@ public final class BlissPortalMask implements AutoCloseable {
     private boolean failed;
     private final ArrayList<View> visibleCandidates = new ArrayList<>();
     private final ArrayList<Integer> queries = new ArrayList<>();
+    private final ArrayList<PendingVisibility> pendingVisibility = new ArrayList<>();
+    private final Map<UUID, Visibility> visibility = new HashMap<>();
+    private long queryFrame;
     private final PortalShapeTextures shapes = new PortalShapeTextures();
     private int probeFrames;
     private int nextView;
@@ -59,12 +65,15 @@ public final class BlissPortalMask implements AutoCloseable {
             return true;
         }
         visibleCandidates.clear();
+        pendingVisibility.clear();
+        visibility.clear();
         return false;
     }
 
     public void draw(Matrix4fc view, Matrix4fc projection, int localDepth, int width, int height,
                      float scale, int jitterFrame, float time) {
         var game = Minecraft.getInstance();
+        collectVisibility();
         visibleCandidates.clear();
         nextView = PortalViews.MAX_ROOTS + 1;
         if (game.level == null || failed) {
@@ -188,6 +197,30 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
+    boolean recentlyVisible(UUID path) {
+        var last = visibility.get(path);
+        return last != null && last.visible();
+    }
+
+    private void collectVisibility() {
+        queryFrame++;
+        var iterator = pendingVisibility.iterator();
+        while (iterator.hasNext()) {
+            var pending = iterator.next();
+            if (glGetQueryObjecti(pending.query(), GL_QUERY_RESULT_AVAILABLE) != GL_FALSE) {
+                var previous = visibility.get(pending.path());
+                if (previous == null || previous.frame() < pending.frame()) {
+                    boolean passed = glGetQueryObjecti(pending.query(), GL_QUERY_RESULT) != GL_FALSE;
+                    visibility.put(pending.path(), new Visibility(pending.frame(), passed));
+                }
+                iterator.remove();
+            } else if (queryFrame - pending.frame() >= QUERY_FRAMES) {
+                iterator.remove();
+            }
+        }
+        visibility.values().removeIf(result -> queryFrame - result.frame() > QUERY_FRAMES);
+    }
+
     public int texture() {
         return visibleCandidates.isEmpty() ? 0 : owners;
     }
@@ -307,12 +340,13 @@ public final class BlissPortalMask implements AutoCloseable {
             if (shape == 0) return;
             glBindTextureUnit(3, shape);
         }
-        int index = visibleCandidates.size();
-        if (queries.size() == index) queries.add(glGenQueries());
+        int index = visibleCandidates.size() * QUERY_FRAMES + (int) (queryFrame % QUERY_FRAMES);
+        while (queries.size() <= index) queries.add(glGenQueries());
         int query = queries.get(index);
         glBeginQuery(GL_ANY_SAMPLES_PASSED, query);
         aperture.draw(uniforms, shape != 0);
         glEndQuery(GL_ANY_SAMPLES_PASSED);
+        pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
             candidate.parentScene()));
     }
@@ -461,6 +495,8 @@ public final class BlissPortalMask implements AutoCloseable {
         width = 0;
         height = 0;
         visibleCandidates.clear();
+        pendingVisibility.clear();
+        visibility.clear();
         queries.forEach(query -> glDeleteQueries(query));
         queries.clear();
     }
@@ -553,6 +589,10 @@ public final class BlissPortalMask implements AutoCloseable {
             return aperture.id();
         }
     }
+
+    private record PendingVisibility(UUID path, int query, long frame) {}
+
+    private record Visibility(long frame, boolean visible) {}
 
     private record Aperture(float x, float y, float z, boolean alongX, float halfWidth, float halfHeight,
                             float amplitude, float speed, ShapeDescriptor shape, float seed, int id) {
