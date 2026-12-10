@@ -20,7 +20,7 @@ import java.util.Map;
 // Only the server decides which openings to announce. The client can build view paths from this
 // geometry without making arbitrary requests for world positions.
 final class PortalViews {
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
     private static final int MAX_ROOTS = 64;
     private static final double DISCOVERY_RANGE = 96.0;
 
@@ -31,6 +31,7 @@ final class PortalViews {
         .clientAcceptedVersions(NetworkRegistry.acceptMissingOr(VERSION))
         .serverAcceptedVersions(VERSION::equals)
         .simpleChannel();
+    private final PortalSectionFeed sections = new PortalSectionFeed(channel);
 
     PortalViews() {
         channel.messageBuilder(Snapshot.class, 0, NetworkDirection.PLAY_TO_CLIENT)
@@ -38,6 +39,20 @@ final class PortalViews {
             .decoder(Snapshot::read)
             .consumerMainThread((snapshot, context) -> {
                 ClientPortalViews.replace(snapshot);
+                context.get().setPacketHandled(true);
+            }).add();
+        channel.messageBuilder(PortalSection.class, 1, NetworkDirection.PLAY_TO_CLIENT)
+            .encoder(PortalSection::write)
+            .decoder(PortalSection::read)
+            .consumerMainThread((section, context) -> {
+                ClientPortalViews.update(section);
+                context.get().setPacketHandled(true);
+            }).add();
+        channel.messageBuilder(PortalSectionFeed.Drop.class, 2, NetworkDirection.PLAY_TO_CLIENT)
+            .encoder((drop, buffer) -> drop.key().write(buffer))
+            .decoder(buffer -> new PortalSectionFeed.Drop(PortalSection.Key.read(buffer)))
+            .consumerMainThread((drop, context) -> {
+                ClientPortalViews.drop(drop.key());
                 context.get().setPacketHandled(true);
             }).add();
     }
@@ -63,20 +78,27 @@ final class PortalViews {
             roots.add(first ? new Root(pair.first(), pair.second(), pair.wispy())
                 : new Root(pair.second(), pair.first(), pair.wispy()));
         }
-        roots.sort(Comparator.comparing(root -> root.source().id()));
-        Snapshot snapshot = new Snapshot(dimension, List.copyOf(roots));
+        Snapshot snapshot = new Snapshot(dimension, roots.stream()
+            .sorted(Comparator.comparing(root -> root.source().id())).toList());
         if (!snapshot.equals(sent.get(player))) {
             channel.send(PacketDistributor.PLAYER.with(() -> player), snapshot);
             sent.put(player, snapshot);
         }
+        sections.update(player, roots);
+    }
+
+    void tick() {
+        sections.tick();
     }
 
     void forget(ServerPlayer player) {
         sent.remove(player);
+        sections.forget(player);
     }
 
     void clear() {
         sent.clear();
+        sections.clear();
     }
 
     record Root(PortalPair.End source, PortalPair.End target, boolean wispy) {}

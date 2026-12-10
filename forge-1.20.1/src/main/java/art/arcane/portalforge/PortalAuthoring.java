@@ -33,7 +33,7 @@ import static net.minecraft.commands.Commands.literal;
 final class PortalAuthoring {
     private static final String WAND_HELP = "Right-click opposite corners of opening A, then opening B. Sneak-right-click to reset.";
 
-    private final Map<ServerPlayer, Selection> selections = new HashMap<>();
+    private final Map<UUID, Selection> selections = new HashMap<>();
 
     void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("optics").requires(PortalAuthoring::mayEdit)
@@ -118,11 +118,12 @@ final class PortalAuthoring {
         }
         ResourceLocation dimension = player.serverLevel().dimension().location();
         BlockPos cell = clicked.relative(facing);
-        Selection selection = selections.getOrDefault(player, new Selection(null, null));
+        UUID playerId = player.getUUID();
+        Selection selection = selections.getOrDefault(playerId, new Selection(null, null));
         Corner corner = selection.corner();
         String opening = selection.first() == null ? "A" : "B";
         if (corner == null) {
-            selections.put(player, new Selection(selection.first(), new Corner(dimension, cell, facing)));
+            selections.put(playerId, new Selection(selection.first(), new Corner(dimension, cell, facing)));
             player.displayClientMessage(Component.literal("Opening " + opening + ": click the opposite corner."), true);
             return;
         }
@@ -134,7 +135,7 @@ final class PortalAuthoring {
         try {
             PortalPair.Opening complete = PortalPair.Opening.between(dimension, facing, corner.cell(), cell);
             if (selection.first() == null) {
-                selections.put(player, new Selection(complete, null));
+                selections.put(playerId, new Selection(complete, null));
                 player.displayClientMessage(Component.literal("Opening A selected. Choose both corners of opening B."), true);
             } else if (create(source, selection.first(), complete) != 0) {
                 forget(player);
@@ -150,7 +151,7 @@ final class PortalAuthoring {
     }
 
     void forget(ServerPlayer player) {
-        selections.remove(player);
+        selections.remove(player.getUUID());
     }
 
     void clear() {

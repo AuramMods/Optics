@@ -1,0 +1,10 @@
+server gamemode creative @p
+server fill -10 80 -10 10 80 10 minecraft:stone
+server execute in minecraft:overworld run tp @p 0.5 81 6.5 180 0
+server optics create -1 81 0 south 3 74 0 north 3 4 destination minecraft:the_nether
+wait 14
+server execute in minecraft:the_nether run setblock 3 74 1 minecraft:diamond_block
+server execute in minecraft:the_nether if block 3 74 1 minecraft:diamond_block
+wait 6
+server execute as @p at @s run tp @s ~ ~ ~ 0 0
+wait 6

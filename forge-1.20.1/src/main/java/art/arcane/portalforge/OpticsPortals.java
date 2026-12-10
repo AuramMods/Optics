@@ -8,7 +8,7 @@ import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
@@ -40,13 +40,31 @@ public final class OpticsPortals {
                 views.forget(player);
             }
         });
+        forgeBus.addListener((PlayerEvent.Clone event) -> {
+            if (event.getOriginal() instanceof ServerPlayer original) {
+                if (event.isWasDeath()) {
+                    AUTHORING.forget(original);
+                }
+                views.forget(original);
+            }
+        });
+        forgeBus.addListener((PlayerEvent.PlayerChangedDimensionEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                views.forget(player);
+            }
+        });
         forgeBus.addListener((TickEvent.PlayerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player
                 && player.tickCount % 4 == 0) {
                 views.refresh(player);
             }
         });
-        forgeBus.addListener((ServerStoppedEvent event) -> {
+        forgeBus.addListener((TickEvent.ServerTickEvent event) -> {
+            if (event.phase == TickEvent.Phase.END) {
+                views.tick();
+            }
+        });
+        forgeBus.addListener((ServerStoppingEvent event) -> {
             AUTHORING.clear();
             views.clear();
         });

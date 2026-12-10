@@ -8,11 +8,14 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Mod.EventBusSubscriber(modid = OpticsPortals.ID, value = Dist.CLIENT)
 public final class ClientPortalViews {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Map<PortalSection.Key, PortalSection> SECTIONS = new HashMap<>();
     private static PortalViews.Snapshot snapshot;
 
     private ClientPortalViews() {
@@ -27,8 +30,32 @@ public final class ClientPortalViews {
         return snapshot != null && snapshot.dimension().equals(dimension) ? snapshot.roots() : List.of();
     }
 
+    static void update(PortalSection next) {
+        PortalSection previous = SECTIONS.get(next.key());
+        if (previous == null || next.revision() > previous.revision()) {
+            SECTIONS.put(next.key(), next);
+            LOGGER.debug("Received portal section {} revision {}", next.key(), next.revision());
+        }
+    }
+
+    static void drop(PortalSection.Key key) {
+        if (SECTIONS.remove(key) != null) {
+            LOGGER.debug("Released portal section {}", key);
+        }
+    }
+
     @SubscribeEvent
     public static void onDisconnect(ClientPlayerNetworkEvent.LoggingOut event) {
+        reset();
+    }
+
+    @SubscribeEvent
+    public static void onPlayerReplaced(ClientPlayerNetworkEvent.Clone event) {
+        reset();
+    }
+
+    private static void reset() {
         snapshot = null;
+        SECTIONS.clear();
     }
 }
