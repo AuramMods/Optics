@@ -8,12 +8,14 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.state.BlockState;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -26,6 +28,7 @@ final class PortalTerrainCache implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private final Map<PortalSection.Key, Resident> sections = new HashMap<>();
+    private final Map<BlockState, GpuMesh> rotorMeshes = new HashMap<>();
     private final Set<PortalSection.Key> dirty = new LinkedHashSet<>();
     private long generation = -1;
     private Pending pending;
@@ -69,20 +72,18 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     void updateMeshes() {
-        if (pending != null && pending.vertices().isDone()) {
+        if (pending != null && pending.build().isDone()) {
             var job = pending;
             pending = null;
             if (job.inputs().current(job.key())) {
-                GpuMesh mesh = null;
                 try {
-                    ByteBuffer vertices = job.vertices().join();
-                    if (vertices.hasRemaining()) {
-                        mesh = upload(vertices);
-                    }
+                    var built = job.build().join();
+                    GpuMesh mesh = built.vertices().hasRemaining() ? upload(built.vertices()) : null;
+                    replace(job.key(), new Resident(job.inputs(), mesh, built.rotors()));
                 } catch (CompletionException exception) {
                     LOGGER.error("Could not build portal section {}", job.key(), exception.getCause());
+                    replace(job.key(), new Resident(job.inputs(), null, List.of()));
                 }
-                replace(job.key(), new Resident(job.inputs(), mesh));
             }
         }
         if (pending == null && !dirty.isEmpty()) {
@@ -98,12 +99,20 @@ final class PortalTerrainCache implements AutoCloseable {
                 : biomes.getOptional(ResourceKey.create(Registries.BIOME, environment.biome())).orElseGet(() -> biomes.getOrThrow(biomeKey));
             var inputs = new PortalTerrainMesh(key, biome, environment);
             if (inputs.empty()) {
-                replace(key, new Resident(inputs, null));
+                replace(key, new Resident(inputs, null, List.of()));
             } else {
                 var renderer = game.getBlockRenderer();
                 pending = new Pending(key, inputs, CompletableFuture.supplyAsync(() -> inputs.build(renderer), Util.backgroundExecutor()));
             }
         }
+    }
+
+    GpuMesh rotor(BlockState state) {
+        if (!rotorMeshes.containsKey(state)) {
+            var data = PortalTerrainMesh.buildRotor(state);
+            rotorMeshes.put(state, data.hasRemaining() ? upload(data) : null);
+        }
+        return rotorMeshes.get(state);
     }
 
     private void replace(PortalSection.Key key, Resident resident) {
@@ -172,10 +181,14 @@ final class PortalTerrainCache implements AutoCloseable {
     public void close() {
         sections.values().forEach(Resident::release);
         sections.clear();
+        rotorMeshes.values().forEach(mesh -> {
+            if (mesh != null) mesh.release();
+        });
+        rotorMeshes.clear();
         dirty.clear();
         generation = -1;
         if (pending != null) {
-            pending.vertices().cancel(false);
+            pending.build().cancel(false);
             pending = null;
         }
         glDeleteBuffers(indices);
@@ -183,16 +196,18 @@ final class PortalTerrainCache implements AutoCloseable {
         indexQuads = 0;
     }
 
-    record GpuMesh(int vao, int vbo, int indices) {}
-
-    record Resident(PortalTerrainMesh inputs, GpuMesh mesh) {
+    record GpuMesh(int vao, int vbo, int indices) {
         void release() {
-            if (mesh != null) {
-                glDeleteVertexArrays(mesh.vao());
-                glDeleteBuffers(mesh.vbo());
-            }
+            glDeleteVertexArrays(vao);
+            glDeleteBuffers(vbo);
         }
     }
 
-    private record Pending(PortalSection.Key key, PortalTerrainMesh inputs, CompletableFuture<ByteBuffer> vertices) {}
+    record Resident(PortalTerrainMesh inputs, GpuMesh mesh, List<PortalTerrainMesh.Rotor> rotors) {
+        void release() {
+            if (mesh != null) mesh.release();
+        }
+    }
+
+    private record Pending(PortalSection.Key key, PortalTerrainMesh inputs, CompletableFuture<PortalTerrainMesh.Built> build) {}
 }

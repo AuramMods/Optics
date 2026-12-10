@@ -13,6 +13,9 @@ uniform vec3 sectionOffset;
 uniform vec4 exitPlane;
 uniform float renderScale;
 uniform vec2 jitter;
+uniform bool rotating;
+uniform vec4 rotor;
+uniform vec2 rotorLight;
 
 out vec4 vertexTint;
 out vec2 textureUv;
@@ -21,13 +24,21 @@ out vec3 worldNormal;
 out vec3 viewNormal;
 out float distanceToExit;
 
+vec3 rotate(vec3 v) {
+    float sine = sin(rotor.w);
+    float cosine = cos(rotor.w);
+    return cosine * v + sine * cross(rotor.xyz, v) + (1.0 - cosine) * rotor.xyz * dot(rotor.xyz, v);
+}
+
 void main() {
-    gl_Position = destinationProjection * vec4(position + sectionOffset, 1.0);
+    vec3 modelPosition = rotating ? rotate(position) : position;
+    vec3 modelNormal = rotating ? rotate(normal) : normal;
+    gl_Position = destinationProjection * vec4(modelPosition + sectionOffset, 1.0);
     gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0 + jitter) * gl_Position.w;
     vertexTint = tint;
     textureUv = uv;
-    lightmap = (light + 8.0) / 256.0;
-    worldNormal = sourceRotation * normal;
-    viewNormal = viewRotation * normal;
-    distanceToExit = dot(position, exitPlane.xyz) + exitPlane.w;
+    lightmap = ((rotating ? rotorLight : light) + 8.0) / 256.0;
+    worldNormal = sourceRotation * modelNormal;
+    viewNormal = viewRotation * modelNormal;
+    distanceToExit = dot(modelPosition, exitPlane.xyz) + exitPlane.w;
 }

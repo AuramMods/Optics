@@ -1,0 +1,27 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server forceload add 0 0 15 15
+server forceload add 216 0 238 28
+wait 9
+server fill 1 80 0 15 80 15 minecraft:quartz_block
+server fill 216 80 1 238 80 22 minecraft:quartz_block
+server fill 218 81 18 231 89 18 minecraft:quartz_block
+server setblock 226 82 13 create:cogwheel[axis=z]
+server tp @p 8.5 81 12.5 180 0
+server optics create 5 81 8 south 221 81 8 north 7 6
+server execute as @p at @s run optics edge plain
+freeze-shader-time 0
+wait 10
+capture cog-stopped
+server setblock 226 82 14 create:creative_motor[facing=north]
+wait 9
+capture cog-moving-a
+wait 1.3
+capture cog-moving-b
+wait 1.2
+capture cog-moving-c
+server setblock 226 82 14 minecraft:air
+wait 7
+capture cog-stopped-again

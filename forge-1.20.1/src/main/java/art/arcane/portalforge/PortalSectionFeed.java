@@ -34,6 +34,7 @@ final class PortalSectionFeed {
     private final LinkedHashSet<PortalSection.Key> firstCenters = new LinkedHashSet<>();
     private final Map<Lease, Integer> leases = new HashMap<>();
     private final SimpleChannel channel;
+    private final PortalKinetics kinetics = new PortalKinetics();
     private long revision;
 
     PortalSectionFeed(SimpleChannel channel) {
@@ -144,6 +145,12 @@ final class PortalSectionFeed {
                 send(player, watch.section);
             }
         }
+        var motion = kinetics.capture(chunk, position);
+        if (!motion.equals(watch.motion)) {
+            watch.motion = motion;
+            var frame = new PortalKinetics.Frame(key, motion);
+            watch.observers.forEach(player -> kinetics.send(player, frame));
+        }
         return true;
     }
 
@@ -177,6 +184,7 @@ final class PortalSectionFeed {
         watch.observers.add(player);
         if (watch.section != null) {
             send(player, watch.section);
+            if (!watch.motion.isEmpty()) kinetics.send(player, new PortalKinetics.Frame(key, watch.motion));
         }
     }
 
@@ -205,6 +213,7 @@ final class PortalSectionFeed {
         private final Lease lease;
         private final Set<ServerPlayer> observers = new HashSet<>();
         private PortalSection section;
+        private Map<Integer, PortalKinetics.Motion> motion = Map.of();
 
         private Watch(Lease lease) {
             this.lease = lease;

@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 public final class ClientPortalViews {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<PortalSection.Key, PortalSection> SECTIONS = new HashMap<>();
+    private static final Map<PortalSection.Key, Map<Integer, PortalKinetics.Motion>> KINETICS = new HashMap<>();
     private static final Map<UUID, PortalEnvironments.Sample> ENVIRONMENTS = new HashMap<>();
     private static PortalViews.Snapshot snapshot;
     private static PortalGraph.Snapshot graph;
@@ -90,6 +91,15 @@ public final class ClientPortalViews {
         return SECTIONS.get(key);
     }
 
+    static Map<Integer, PortalKinetics.Motion> kinetics(PortalSection.Key key) {
+        return KINETICS.getOrDefault(key, Map.of());
+    }
+
+    static void updateKinetics(PortalKinetics.Frame frame) {
+        if (frame.motion().isEmpty()) KINETICS.remove(frame.key());
+        else if (SECTIONS.containsKey(frame.key())) KINETICS.put(frame.key(), frame.motion());
+    }
+
     static PortalEnvironments.Sample environment(UUID target) {
         return ENVIRONMENTS.get(target);
     }
@@ -153,6 +163,7 @@ public final class ClientPortalViews {
     }
 
     static void drop(PortalSection.Key key) {
+        KINETICS.remove(key);
         if (SECTIONS.remove(key) != null) {
             sectionGeneration++;
             LOGGER.debug("Released portal section {}", key);
@@ -177,6 +188,7 @@ public final class ClientPortalViews {
         lastDemand = Set.of();
         lastDemandRevision = 0;
         SECTIONS.clear();
+        KINETICS.clear();
         ENVIRONMENTS.clear();
         sectionGeneration++;
     }

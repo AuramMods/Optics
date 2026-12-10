@@ -3,13 +3,16 @@ package art.arcane.portalforge;
 import art.arcane.optics.stream.ViewStreamLimits;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.BlockGetter;
@@ -21,14 +24,18 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LightChunk;
 import net.minecraft.world.level.chunk.LightChunkGetter;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraftforge.client.model.data.ModelData;
 
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /** Immutable inputs for the asynchronous build of a single section and its one-block halo. */
@@ -88,8 +95,13 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
         return inputs[index(0, 0, 0)].brick().isEmpty();
     }
 
-    ByteBuffer build(BlockRenderDispatcher renderer) {
+    record Rotor(BlockState state, BlockPos position, int light) {}
+
+    record Built(ByteBuffer vertices, List<Rotor> rotors) {}
+
+    Built build(BlockRenderDispatcher renderer) {
         var vertices = new Vertices();
+        var rotors = new ArrayList<Rotor>();
         var pose = new PoseStack();
         var position = new BlockPos.MutableBlockPos();
         var random = RandomSource.create(0);
@@ -100,6 +112,11 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                     for (int x = 0; x < 16; x++) {
                         position.set(center.minBlockX() + x, center.minBlockY() + y, center.minBlockZ() + z);
                         BlockState state = getBlockState(position);
+                        if (PortalKinetics.rotor(state)) {
+                            int light = getBrightness(LightLayer.BLOCK, position) | getBrightness(LightLayer.SKY, position) << 4;
+                            rotors.add(new Rotor(state, new BlockPos(x, y, z), light));
+                            continue;
+                        }
                         if (state.getRenderShape() != RenderShape.MODEL) {
                             continue;
                         }
@@ -117,9 +134,65 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                     }
                 }
             }
-            return vertices.buffer.flip();
+            return new Built(vertices.buffer.flip(), List.copyOf(rotors));
         } finally {
             ModelBlockRenderer.clearCache();
+        }
+    }
+
+    static ByteBuffer buildRotor(BlockState state) {
+        var vertices = new Vertices();
+        var pose = new PoseStack();
+        switch (state.getValue(BlockStateProperties.AXIS)) {
+            case X -> pose.mulPose(Axis.ZN.rotationDegrees(90));
+            case Z -> pose.mulPose(Axis.XP.rotationDegrees(90));
+            case Y -> { }
+        }
+        pose.translate(-0.5F, -0.5F, -0.5F);
+        var random = RandomSource.create(0);
+        for (var model : RotorModels.models(state)) {
+            for (var face : Direction.values()) {
+                random.setSeed(0);
+                for (var quad : model.getQuads(null, face, random)) {
+                    vertices.putBulkData(pose.last(), quad, 1, 1, 1, 0, 0);
+                }
+            }
+            random.setSeed(0);
+            for (var quad : model.getQuads(null, null, random)) {
+                vertices.putBulkData(pose.last(), quad, 1, 1, 1, 0, 0);
+            }
+        }
+        return vertices.buffer.flip();
+    }
+
+    private static final class RotorModels {
+        private static final Class<?> CREATE;
+        private static final Method BAKED;
+
+        static {
+            try {
+                CREATE = Class.forName("com.simibubi.create.AllPartialModels");
+                BAKED = CREATE.getField("SHAFT").getType().getMethod("get");
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("Could not resolve Create's baked rotor models", failure);
+            }
+        }
+
+        private static List<BakedModel> models(BlockState state) {
+            return switch (BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath()) {
+                case "shaft" -> List.of(model("SHAFT"));
+                case "cogwheel" -> List.of(model("COGWHEEL"));
+                case "large_cogwheel" -> List.of(model("SHAFTLESS_LARGE_COGWHEEL"), model("COGWHEEL_SHAFT"));
+                default -> throw new IllegalArgumentException("No Create rotor model for " + state);
+            };
+        }
+
+        private static BakedModel model(String field) {
+            try {
+                return (BakedModel) BAKED.invoke(CREATE.getField(field).get(null));
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("Could not read Create model " + field, failure);
+            }
         }
     }
 
