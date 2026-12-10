@@ -1,0 +1,21 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server weather clear
+server execute in midnight:the_midnight run forceload add 184 0 219 32
+wait 10
+server execute in minecraft:overworld run fill -6 160 -2 23 160 25 minecraft:smooth_quartz
+server execute in midnight:the_midnight run fill 185 160 0 216 160 31 minecraft:polished_deepslate
+server execute in midnight:the_midnight run fill 185 161 0 216 180 31 minecraft:air
+server execute in minecraft:overworld run optics create 4 161 8 south 196 161 8 north 9 9 destination midnight:the_midnight
+server execute in minecraft:overworld run tp @p 8.50 161 16.50 180 -10
+hide-hud
+freeze-shader-time 0
+wait 22
+snapshot
+capture midnight-portal
+server execute in midnight:the_midnight run tp @p 200.5 161 0.5 0 -10
+wait 22
+snapshot
+capture midnight-direct

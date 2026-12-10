@@ -1,12 +1,18 @@
 package art.arcane.portalforge;
 
 import art.arcane.optics.stream.EnvironmentState;
+import art.arcane.portalforge.mixin.BlissShaderPackDimensions;
+import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
+import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -16,16 +22,18 @@ import static org.lwjgl.opengl.GL33C.*;
 public final class BlissPortalLighting implements AutoCloseable {
     private static final int COLUMNS = 12;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
+    private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
     private static final UUID EMPTY_PATH = new UUID(0, 0);
     private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
-        true, EMPTY_PATH, 0, null, 0, null);
+        true, EMPTY_PATH, 0, null, 0, null, 0);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
     private final Context[] current = new Context[ROWS];
     private final ContextTable[] tables = {new ContextTable(), new ContextTable()};
+    private final Map<ResourceLocation, Integer> atmospheres = new HashMap<>();
     private Frame published;
     private Frame previous;
     private Layout layout;
@@ -116,7 +124,19 @@ public final class BlissPortalLighting implements AutoCloseable {
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
-            candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane());
+            candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
+            atmospheres.computeIfAbsent(candidate.root().target().opening().dimension(), BlissPortalLighting::atmosphere));
+    }
+
+    private static int atmosphere(ResourceLocation dimension) {
+        var pack = Iris.getCurrentPack().orElseThrow();
+        if ((Object) pack instanceof BlissShaderPackDimensions access) {
+            var overrides = access.optics$dimensionMap();
+            var id = new NamespacedId(dimension.getNamespace(), dimension.getPath());
+            var family = overrides.getOrDefault(id, overrides.get(new NamespacedId("*", "*")));
+            if ("world_midnight".equals(family)) return MIDNIGHT_ATMOSPHERE;
+        }
+        return 0;
     }
 
     void black(BlissPortalMask.View candidate) {
@@ -281,7 +301,8 @@ public final class BlissPortalLighting implements AutoCloseable {
     private record Context(EnvironmentState.Color fog, float fogEnd, EnvironmentState.Color sky, float skyFactor,
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
                            EnvironmentState.Color blockTint, float fogStart, boolean cycle, UUID path,
-                           float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane) {
+                           float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
+                           int atmosphere) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -298,7 +319,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                 row.put(transform.m01()).put(transform.m11()).put(transform.m21()).put(transform.m31());
                 row.put(transform.m02()).put(transform.m12()).put(transform.m22()).put(transform.m32());
             }
-            row.put(shadow == null ? 0 : shadow.tile()).put(sunElevation).put(parent).put(0);
+            row.put(shadow == null ? 0 : shadow.tile()).put(sunElevation).put(parent).put(atmosphere);
             if (entryPlane == null) {
                 row.put(0).put(0).put(0).put(0);
             } else {
