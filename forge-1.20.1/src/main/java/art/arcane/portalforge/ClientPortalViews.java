@@ -55,6 +55,10 @@ public final class ClientPortalViews {
         return SECTIONS.get(key);
     }
 
+    static PortalEnvironments.Sample environment(UUID target) {
+        return ENVIRONMENTS.get(target);
+    }
+
     static void updateEnvironment(PortalEnvironments.Sample sample) {
         if (snapshot == null || snapshot.roots().stream().noneMatch(root -> root.target().id().equals(sample.target())
             && root.target().opening().dimension().toString().equals(sample.state().world().dimensionKey()))) {

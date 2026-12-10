@@ -21,7 +21,7 @@ import java.util.Map;
 // geometry without making arbitrary requests for world positions.
 final class PortalViews {
     private static final String VERSION = "2";
-    private static final int MAX_ROOTS = 64;
+    static final int MAX_ROOTS = 64;
     private static final double DISCOVERY_RANGE = 96.0;
 
     private final Map<ServerPlayer, Snapshot> sent = new IdentityHashMap<>();

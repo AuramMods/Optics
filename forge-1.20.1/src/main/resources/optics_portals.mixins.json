@@ -3,7 +3,12 @@
   "minVersion": "0.8",
   "package": "art.arcane.portalforge.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["BlissPortalFrameMixin"],
+  "client": [
+    "BlissPortalFrameMixin",
+    "BlissPortalSamplersMixin",
+    "BlissPortalUniformsMixin",
+    "PortalShaderMacroMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

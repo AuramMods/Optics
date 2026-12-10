@@ -1,0 +1,21 @@
+package art.arcane.portalforge.mixin;
+
+import art.arcane.portalforge.BlissPortalLighting;
+import net.irisshaders.iris.gl.state.FogMode;
+import net.irisshaders.iris.gl.uniform.DynamicUniformHolder;
+import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
+import net.irisshaders.iris.uniforms.CommonUniforms;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Pseudo
+@Mixin(value = CommonUniforms.class, remap = false)
+abstract class BlissPortalUniformsMixin {
+    @Inject(method = "addDynamicUniforms", at = @At("HEAD"))
+    private static void optics$addPortalUniforms(DynamicUniformHolder uniforms, FogMode mode, CallbackInfo callback) {
+        uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "opticsPortalDataReady", BlissPortalLighting::available);
+    }
+}

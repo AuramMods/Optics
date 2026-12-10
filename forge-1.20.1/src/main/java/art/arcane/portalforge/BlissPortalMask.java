@@ -89,7 +89,6 @@ public final class BlissPortalMask implements AutoCloseable {
             int previousRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
             int previousVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
             int previousProgram = glGetInteger(GL_CURRENT_PROGRAM);
-            int previousRenderbuffer = glGetInteger(GL_RENDERBUFFER_BINDING);
             int previousUnpackBuffer = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
             int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
             int depthFunc = glGetInteger(GL_DEPTH_FUNC);
@@ -145,7 +144,6 @@ public final class BlissPortalMask implements AutoCloseable {
                 glActiveTexture(activeTexture);
                 glUseProgram(previousProgram);
                 glBindVertexArray(previousVao);
-                glBindRenderbuffer(GL_RENDERBUFFER, previousRenderbuffer);
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, previousUnpackBuffer);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousDraw);
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, previousRead);
@@ -170,6 +168,10 @@ public final class BlissPortalMask implements AutoCloseable {
 
     public int texture() {
         return visibleCandidates.isEmpty() ? 0 : owners;
+    }
+
+    int entryDepth() {
+        return entryDepth;
     }
 
     List<View> views() {
@@ -230,7 +232,7 @@ public final class BlissPortalMask implements AutoCloseable {
             vao = glGenVertexArrays();
             framebuffer = glGenFramebuffers();
             owners = glGenTextures();
-            entryDepth = glGenRenderbuffers();
+            entryDepth = glGenTextures();
         }
         if (this.width == width && this.height == height) {
             return;
@@ -240,11 +242,13 @@ public final class BlissPortalMask implements AutoCloseable {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, width, height, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, 0L);
-        glBindRenderbuffer(GL_RENDERBUFFER, entryDepth);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+        glBindTexture(GL_TEXTURE_2D, entryDepth);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, width, height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, 0L);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, owners, 0);
-        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, entryDepth);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, entryDepth, 0);
         int status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             throw new IllegalStateException("Portal aperture framebuffer status 0x" + Integer.toHexString(status));
@@ -269,7 +273,7 @@ public final class BlissPortalMask implements AutoCloseable {
     @Override
     public void close() {
         if (program != 0) {
-            glDeleteRenderbuffers(entryDepth);
+            glDeleteTextures(entryDepth);
             glDeleteTextures(owners);
             glDeleteFramebuffers(framebuffer);
             glDeleteVertexArrays(vao);

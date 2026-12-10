@@ -1,6 +1,7 @@
 package art.arcane.portalforge.mixin;
 
 import art.arcane.portalforge.BlissPortalMask;
+import art.arcane.portalforge.BlissPortalLighting;
 import art.arcane.portalforge.BlissPortalTerrain;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
@@ -22,6 +23,12 @@ abstract class BlissPortalFrameMixin {
     @Shadow @Final private RenderTargets renderTargets;
     @Unique private final BlissPortalMask optics$mask = new BlissPortalMask();
     @Unique private final BlissPortalTerrain optics$terrain = new BlissPortalTerrain();
+    @Unique private final BlissPortalLighting optics$lighting = new BlissPortalLighting();
+
+    @Inject(method = "beginLevelRendering", at = @At("HEAD"))
+    private void optics$clearPortalBindings(CallbackInfo ci) {
+        optics$lighting.beginFrame();
+    }
 
     @Inject(method = "beginTranslucents", at = @At("HEAD"))
     private void optics$resolveApertures(CallbackInfo ci) {
@@ -44,11 +51,12 @@ abstract class BlissPortalFrameMixin {
                 jitter, SystemTimeUniforms.TIMER.getFrameTimeCounter());
         }
         optics$terrain.render(optics$mask, view, projection, scale, jitter, renderTargets,
-            ((IrisRenderingPipeline) (Object) this).getFlippedAfterPrepare());
+            ((IrisRenderingPipeline) (Object) this).getFlippedAfterPrepare(), optics$lighting);
     }
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void optics$releaseApertures(CallbackInfo ci) {
+        optics$lighting.close();
         optics$terrain.close();
         optics$mask.close();
     }

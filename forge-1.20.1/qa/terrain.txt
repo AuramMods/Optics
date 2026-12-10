@@ -33,5 +33,13 @@ server optics create -1 81 0 south 3 74 0 north 3 4 destination minecraft:the_ne
 server execute as @p at @s run optics edge plain
 wait 12
 capture cross-dimension
+server fill -1 81 -2 1 85 -2 minecraft:red_stained_glass
+wait 3
+capture glass-behind
+server fill -1 81 -2 1 85 -2 minecraft:air
+server fill -1 81 3 1 85 3 minecraft:red_stained_glass
+wait 3
+capture glass-front
+server fill -1 81 3 1 85 3 minecraft:air
 server execute as @p at @s run tp @s ~ ~ ~ 0 0
 wait 6

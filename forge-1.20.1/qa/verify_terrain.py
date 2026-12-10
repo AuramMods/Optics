@@ -55,7 +55,7 @@ def verify(console):
     assert all(draws > 0 and passing == 1 and 0 < depth < 1 for draws, passing, _, depth in terrain(log)[-3:])
 
     captures = console.parent / "minecraft" / "bliss-frames"
-    for name in ("before", "same-dimension", "fence", "occluded", "edited", "cross-dimension"):
+    for name in ("before", "same-dimension", "fence", "occluded", "edited", "cross-dimension", "glass-behind", "glass-front"):
         assert (captures / f"{name}.png").is_file(), f"Missing capture {name}"
     print(f"Covered samples: open {open_pixels}, fence {fence_pixels}, hidden {hidden_pixels}, Nether {cross_pixels}")
     print(f"Mesh uploads: {warm[-1][2]} after opening, unchanged while static, {edit_uploads} after edit")

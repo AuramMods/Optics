@@ -34,7 +34,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private boolean failed;
 
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame,
-                       RenderTargets renderTargets, ImmutableSet<Integer> flipped) {
+                       RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
         cache.collectChanges();
         if (failed || mask.texture() == 0 || ClientPortalViews.sectionKeys().isEmpty()) {
             return;
@@ -103,9 +103,14 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 int draws = 0;
                 for (var candidate : mask.views()) {
                     var path = Destination.of(candidate.root(), new Vec3d(eye.x, eye.y, eye.z), projectionView, view);
-                    draws += drawView(candidate, path, scale, BlissPortalMask.jitterX(jitterFrame, width),
+                    int submitted = drawView(candidate, path, scale, BlissPortalMask.jitterX(jitterFrame, width),
                         BlissPortalMask.jitterY(jitterFrame, height), stack);
+                    if (submitted > 0) {
+                        lighting.ready(candidate, path.sourceRotation(), path.sourceToDestinationScale());
+                    }
+                    draws += submitted;
                 }
+                lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws);
                 }
@@ -274,7 +279,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private record TerrainProgram(int id, int viewId, int projection, int sourceRotation, int viewRotation,
                                   int sectionOffset, int exitPlane, int scale, int jitter) {}
 
-    private record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, Matrix4f projection,
+    private record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
                                Matrix3f sourceRotation, Matrix3f viewRotation) {
         static Destination of(PortalViews.Root root, Vec3d eye, Matrix4fc projectionView, Matrix4fc view) {
             var source = root.source().opening().definition(root.source().id(), root.target().id());
@@ -291,7 +296,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var targetDirection = root.target().opening().facing();
             int sign = front ? 1 : -1;
             var clip = new Vec3d(sign * targetDirection.getStepX(), 0, sign * targetDirection.getStepZ());
-            return new Destination(toward.point(eye), target.origin(), clip,
+            return new Destination(toward.point(eye), target.origin(), clip, (float) toward.scale(),
                 new Matrix4f(projectionView).mul(new Matrix4f(rotation)).scale((float) inverse.scale()),
                 rotation, new Matrix3f(view).mul(rotation));
         }

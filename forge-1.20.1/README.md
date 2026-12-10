@@ -23,7 +23,9 @@ The command below creates two openings in the current dimension. Each coordinate
 
 Aim at either opening within block interaction reach to change the edge without a UUID. The server saves the edge setting with the pair.
 
-Optics resolves the visible opening on the GPU and draws streamed opaque and cutout destination terrain into AuramBliss's main G-buffer. Views share resident section meshes. The server also supplies time, weather, and dimension metadata on an optional channel. Near meshes use the biome sampled at the destination opening for tint. Lighting uses destination block and sky light in the current Bliss lighting context. Destination atmosphere, translucent terrain, Voxy, entities, nested views, and traversal are pending.
+Optics resolves the visible opening on the GPU and draws streamed opaque and cutout destination terrain into AuramBliss's main G-buffer. Views share resident section meshes. The server supplies time, weather, and dimension metadata on an optional channel. Near meshes use the biome sampled at the destination opening for tint.
+
+The matching AuramBliss sources use the destination's block light, skylight, sun direction, and biome fog for portal pixels in the main opaque lighting pass. They use the original entry depth to clip source-world translucency behind the opening. This implementation has basic destination sky and fog. Destination shadows, volumetric fields, translucent terrain, Voxy, entities, nested views, and traversal are pending.
 
 ## Dedicated-server smoke test
 
@@ -37,4 +39,4 @@ Use Auram's hidden `tools/aurambliss-qa/run.py` with a disposable flat save, the
 
 With the same runner use `--lifecycle forge-1.20.1/qa/sections.txt` to exercise destination block and light delivery. Run `python3 forge-1.20.1/qa/verify_sections.py /path/to/replay/minecraft/logs/debug.log`. The player stays in the Overworld while the client receives and updates Nether sections. Turning away releases the sections from the client cache.
 
-Use `--lifecycle forge-1.20.1/qa/terrain.txt` with both `--java-option=-Doptics.portal.maskProbe=true` and `--java-option=-Doptics.portal.terrainProbe=true`. The replay uses a flat disposable save and builds recognizable structures in remote Overworld chunks and in the Nether. Run `python3 forge-1.20.1/qa/verify_terrain.py /path/to/replay/console.log` to check occlusion, destination depth, and uploads. Inspect the final frames in `minecraft/bliss-frames` for the foreground fence and the change from red to blue wool after the edit.
+Use `--lifecycle forge-1.20.1/qa/terrain.txt` with both `--java-option=-Doptics.portal.maskProbe=true` and `--java-option=-Doptics.portal.terrainProbe=true`. The replay uses a flat disposable save and builds recognizable structures in remote Overworld chunks and in the Nether. Run `python3 forge-1.20.1/qa/verify_terrain.py /path/to/replay/console.log` to check occlusion, destination depth, and uploads. Inspect the final frames in `minecraft/bliss-frames` for the foreground fence, the wool edit, and the effect of source-world glass in front of and behind the entry plane.
