@@ -9,6 +9,8 @@ Build from the Optics root with `./gradlew -p forge-1.20.1 build`. The productio
 3. Select another opening the same way. It can be in another dimension. The wand links the pair after the fourth click.
 4. Use `/optics inspect` or `/optics remove` while aiming at either opening. Both commands accept either endpoint's UUID. Sneak and right-click or run `/optics reset` to clear an unfinished selection.
 
+For a walk-through pair, leave enough clearance on both sides of each opening. The server uses the fitted portal shape and checks the destination for collisions before moving the player.
+
 The command below creates two openings in the current dimension. Each coordinate names the lowest world-coordinate cell of the opening. The example creates a pair of vertical openings two blocks wide and three blocks tall.
 
 ```text
@@ -31,7 +33,7 @@ The matching AuramBliss sources use the destination's block light, skylight, sun
 
 Nested openings use the same ownership mask and G-buffer. A child first tests against its parent's near and Voxy depth, then updates ownership only inside that parent's winning samples. A repeated endpoint on the same side closes that branch in black. The optional graph channel discovers links as the client demands scenes, within the existing 96-block discovery neighborhood around an exit. It caps the number of active paths and sections, independently of path depth. The original version 2 root-view channel stays available.
 
-Near Create shafts and cogs use Flywheel's baked models with speed and angle offset from the destination server. Loaded Create contraptions stream their block mesh and interpolated pose separately. Their geometry stays on the GPU while they move. Unloaded train carriages, articulated bogeys, translucent destination terrain, destination shadows, volumetric fields, other entities, and traversal are pending.
+Near Create shafts and cogs use Flywheel's baked models with speed and angle offset from the destination server. Loaded Create contraptions stream their block mesh and interpolated pose separately. Their geometry stays on the GPU while they move. Unloaded train carriages, articulated bogeys, translucent destination terrain, destination shadows, volumetric fields, and other entities are pending.
 
 ## Dedicated-server smoke test
 
@@ -58,3 +60,5 @@ Generate the nested scene with `python3 forge-1.20.1/qa/nested_portals.py --gene
 With Create 6.0.8 installed, run `--lifecycle forge-1.20.1/qa/create-rotation.txt` at `--size 1280x720 --near-distance 5` with `--java-option=-Doptics.portal.createProbe=true`. A creative motor turns a cog outside the main camera's chunk range. Run `python3 forge-1.20.1/qa/verify_create_rotation.py /path/to/replay/console.log` with Pillow installed to check the captured motion and geometry uploads.
 
 Use `--lifecycle forge-1.20.1/qa/create-bearing.txt` with the same options to power and remove a Create bearing beyond the player's chunk range. Run `python3 forge-1.20.1/qa/verify_create_bearing.py /path/to/replay/console.log` to check the moving wool tip and resident mesh.
+
+Use `--lifecycle forge-1.20.1/qa/traversal.txt` with the Auram QA probe to move a Survival player through portal pairs. The replay checks that an obstructed exit sends the player back to the entry, that a rotated exit changes the player's position and facing, and that a Nether exit changes the player's dimension and position.

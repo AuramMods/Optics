@@ -1,0 +1,26 @@
+server gamemode survival @p
+server fill -4 80 -3 13 80 7 minecraft:quartz_block
+server forceload add 216 -5 228 8
+server execute in minecraft:the_nether run forceload add -5 8 5 18
+wait 5
+server fill 216 80 -5 228 80 8 minecraft:quartz_block
+server execute in minecraft:the_nether run fill -5 79 8 5 84 18 minecraft:air
+server execute in minecraft:the_nether run fill -5 78 8 5 78 18 minecraft:quartz_block
+server optics create -1 81 0 south 220 81 -1 west 3 4
+server fill 220 81 -1 221 84 1 minecraft:stone
+server tp @p 0.5 81 1.1 180 0
+wait 4
+move-player 0.5 81 0.25
+wait 3
+server execute if entity @p[x=0.5,y=81,z=1.1,distance=..0.25] run say OPTICS_BLOCKED_EXIT_STAYED_AT_ENTRY
+server fill 220 81 -1 221 84 1 minecraft:air
+wait 3
+move-player 0.5 81 0.25
+wait 4
+server execute if entity @p[x=220.75,y=81,z=0.5,distance=..0.15,y_rotation=-95..-85] run say OPTICS_ROTATED_TRAVERSAL
+server optics create 7 81 0 south -1 79 12 north 3 4 destination minecraft:the_nether
+server tp @p 8.5 81 1.1 180 0
+wait 5
+move-player 8.5 81 0.25
+wait 6
+server execute in minecraft:the_nether if entity @p[x=0.5,y=79,z=12.75,distance=..0.15] run say OPTICS_DIMENSION_TRAVERSAL
