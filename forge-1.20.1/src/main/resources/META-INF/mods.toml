@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="GPL-3.0"
+
+[[mods]]
+modId="optics_portals"
+version="${version}"
+displayName="Optics Portals"
+description="Linked portals for Minecraft Forge."
+
+[[dependencies.optics_portals]]
+modId="forge"
+mandatory=true
+versionRange="[47.4.10,48)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.optics_portals]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"

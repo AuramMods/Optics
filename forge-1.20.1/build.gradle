@@ -1,0 +1,67 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.149'
+    id 'com.gradleup.shadow' version '9.5.1'
+    id 'xyz.wagyourtail.jvmdowngrader' version '2.0.1'
+}
+
+group = 'art.arcane'
+version = providers.gradleProperty('modVersion').get()
+base.archivesName = 'OpticsPortals'
+
+repositories {
+    mavenCentral()
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+legacyForge.version = '1.20.1-47.4.10'
+
+// Compile the same Optics sources as the standalone library. The Forge archive embeds them
+// privately and targets Java 17 with Minecraft's fastutil, so it can coexist with other mods embedding Optics.
+sourceSets.main.java.srcDir('../src/main/java')
+dependencies {
+    compileOnly 'it.unimi.dsi:fastutil:8.5.9'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release.set(22)
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('processResources') {
+    inputs.property('version', project.version)
+    filesMatching('META-INF/mods.toml') {
+        expand(version: project.version)
+    }
+}
+
+tasks.named('shadowJar') {
+    configurations = []
+    archiveClassifier.set('dev')
+    relocate('art.arcane.optics', 'art.arcane.portalforge.internal.optics')
+    from('../LICENSE')
+}
+
+jvmdg.downgradeTo = JavaVersion.VERSION_17
+tasks.named('downgradeJar') {
+    inputFile.set(tasks.named('shadowJar', Jar).flatMap { it.archiveFile })
+    archiveClassifier.set('dev-downgraded')
+}
+
+def java17Jar = tasks.named('shadeDowngradedApi', Jar) {
+    inputFile.set(tasks.named('downgradeJar', Jar).flatMap { it.archiveFile })
+    shadePath.set('art/arcane/portalforge/internal/jvmdg/')
+    archiveClassifier.set('dev-java17')
+}
+
+def runtimeJar = obfuscation.reobfuscate(java17Jar, sourceSets.main) {
+    archiveFileName.set("OpticsPortals-${project.version}.jar")
+}
+
+tasks.named('reobfJar') {
+    enabled = false
+}
+
+tasks.named('assemble') {
+    dependsOn(runtimeJar)
+}
