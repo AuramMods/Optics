@@ -7,7 +7,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
@@ -28,9 +27,11 @@ final class PortalSectionFeed {
         TicketType.create("optics_portal_section", Comparator.comparingLong(ChunkPos::toLong));
     private static final int SECTION_BUDGET = 4;
     private static final int SECTIONS_PER_OBSERVER = 108;
+    private static final int GRAPH_SECTIONS_PER_OBSERVER = 432;
 
     private final Map<ServerPlayer, Set<PortalSection.Key>> demand = new IdentityHashMap<>();
     private final LinkedHashMap<PortalSection.Key, Watch> watches = new LinkedHashMap<>();
+    private final LinkedHashSet<PortalSection.Key> firstCenters = new LinkedHashSet<>();
     private final Map<Lease, Integer> leases = new HashMap<>();
     private final SimpleChannel channel;
     private long revision;
@@ -39,34 +40,32 @@ final class PortalSectionFeed {
         this.channel = channel;
     }
 
-    List<PortalViews.Root> update(ServerPlayer player, List<PortalViews.Root> roots) {
+    List<PortalViews.Root> update(ServerPlayer player, List<PortalViews.Root> roots, boolean nested) {
         if (roots.isEmpty() && !demand.containsKey(player)) {
             return List.of();
         }
         Set<PortalSection.Key> wanted = new LinkedHashSet<>();
-        List<PortalViews.Root> active = new ArrayList<>();
-        Vec3 eye = player.getEyePosition();
-        Vec3 looking = player.getLookAngle();
+        var active = new ArrayList<PortalViews.Root>();
+        var destinations = new LinkedHashMap<PortalSection.Key, ServerLevel>();
         var server = player.serverLevel().getServer();
         for (PortalViews.Root root : roots) {
-            var source = root.source().opening();
-            Vec3 toward = Vec3.atCenterOf(source.origin()).subtract(eye);
-            double slack = Math.max(source.width(), source.height());
-            if (toward.dot(looking) < -slack) {
-                continue;
-            }
             var target = root.target().opening();
             ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, target.dimension()));
             if (level == null) {
                 continue;
             }
-            var center = SectionPos.of(target.origin());
-            addViewSections(wanted, level, center);
+            destinations.putIfAbsent(new PortalSection.Key(target.dimension(), SectionPos.asLong(target.origin())), level);
             active.add(root);
-            if (wanted.size() >= SECTIONS_PER_OBSERVER) {
-                break;
-            }
         }
+        // Centers are necessary to start a nested view and have priority over another view's outer ring.
+        if (nested) wanted.addAll(destinations.keySet());
+        int limit = nested ? GRAPH_SECTIONS_PER_OBSERVER : SECTIONS_PER_OBSERVER;
+        for (var entry : destinations.entrySet()) {
+            if (wanted.size() >= limit) break;
+            addViewSections(wanted, entry.getValue(), SectionPos.of(entry.getKey().section()), limit);
+        }
+        active.removeIf(root -> !wanted.contains(new PortalSection.Key(root.target().opening().dimension(),
+            SectionPos.asLong(root.target().opening().origin()))));
         Set<PortalSection.Key> previous = demand.getOrDefault(player, Set.of());
         if (wanted.equals(previous)) {
             return active;
@@ -83,6 +82,10 @@ final class PortalSectionFeed {
                 attach(player, key, level);
             }
         }
+        for (var key : destinations.keySet()) {
+            var watch = watches.get(key);
+            if (watch != null && watch.section == null) firstCenters.add(key);
+        }
         if (wanted.isEmpty()) {
             demand.remove(player);
         } else {
@@ -91,13 +94,13 @@ final class PortalSectionFeed {
         return active;
     }
 
-    private static void addViewSections(Set<PortalSection.Key> out, ServerLevel level, SectionPos center) {
+    private static void addViewSections(Set<PortalSection.Key> out, ServerLevel level, SectionPos center, int limit) {
         int lowest = Math.max(level.getMinSection(), center.y() - 1);
         int highest = Math.min(level.getMaxSection() - 1, center.y() + 1);
         for (int dy = lowest; dy <= highest; dy++) {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
-                    if (out.size() == SECTIONS_PER_OBSERVER) {
+                    if (out.size() >= limit) {
                         return;
                     }
                     out.add(new PortalSection.Key(level.dimension().location(),
@@ -109,27 +112,39 @@ final class PortalSectionFeed {
 
     void tick() {
         int remaining = Math.min(SECTION_BUDGET, watches.size());
-        for (int i = 0; i < remaining; i++) {
+        int first = Math.min(Math.min(remaining, SECTION_BUDGET / 2), firstCenters.size());
+        for (int i = 0; i < first; i++) {
+            var iterator = firstCenters.iterator();
+            var key = iterator.next();
+            iterator.remove();
+            var watch = watches.remove(key);
+            watches.put(key, watch);
+            if (!capture(key, watch)) firstCenters.add(key);
+        }
+        for (int i = first; i < remaining; i++) {
             var iterator = watches.entrySet().iterator();
             var entry = iterator.next();
             var key = entry.getKey();
             var watch = entry.getValue();
             iterator.remove();
             watches.put(key, watch);
-            var position = SectionPos.of(key.section());
-            ServerLevel level = watch.lease.level();
-            var chunk = level.getChunkSource().getChunkNow(position.x(), position.z());
-            if (chunk == null) {
-                continue;
-            }
-            var brick = PortalSection.capture(level, chunk, position);
-            if (watch.section == null || !watch.section.brick().equals(brick)) {
-                watch.section = new PortalSection(key, ++revision, brick);
-                for (ServerPlayer player : watch.observers) {
-                    send(player, watch.section);
-                }
+            if (capture(key, watch)) firstCenters.remove(key);
+        }
+    }
+
+    private boolean capture(PortalSection.Key key, Watch watch) {
+        var position = SectionPos.of(key.section());
+        ServerLevel level = watch.lease.level();
+        var chunk = level.getChunkSource().getChunkNow(position.x(), position.z());
+        if (chunk == null) return false;
+        var brick = PortalSection.capture(level, chunk, position);
+        if (watch.section == null || !watch.section.brick().equals(brick)) {
+            watch.section = new PortalSection(key, ++revision, brick);
+            for (ServerPlayer player : watch.observers) {
+                send(player, watch.section);
             }
         }
+        return true;
     }
 
     void forget(ServerPlayer player) {
@@ -147,6 +162,7 @@ final class PortalSectionFeed {
         }
         demand.clear();
         watches.clear();
+        firstCenters.clear();
         leases.clear();
     }
 
@@ -169,6 +185,7 @@ final class PortalSectionFeed {
         watch.observers.remove(player);
         if (watch.observers.isEmpty()) {
             watches.remove(key);
+            firstCenters.remove(key);
             Lease lease = watch.lease;
             if (leases.compute(lease, (ignored, count) -> count == 1 ? null : count - 1) == null) {
                 lease.level().getChunkSource().removeRegionTicket(TICKET, lease.pos(), 0, lease.pos());

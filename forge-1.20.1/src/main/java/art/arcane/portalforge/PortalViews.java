@@ -6,6 +6,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
@@ -33,6 +34,7 @@ final class PortalViews {
         .simpleChannel();
     private final PortalSectionFeed sections = new PortalSectionFeed(channel);
     private final PortalEnvironments environments = new PortalEnvironments();
+    private final PortalGraph graph = new PortalGraph();
 
     PortalViews() {
         channel.messageBuilder(Snapshot.class, 0, NetworkDirection.PLAY_TO_CLIENT)
@@ -59,33 +61,27 @@ final class PortalViews {
     }
 
     void refresh(ServerPlayer player) {
+        if (!channel.isRemotePresent(player.connection.connection)) {
+            return;
+        }
         ResourceLocation dimension = player.serverLevel().dimension().location();
         PortalStore store = PortalStore.get(player.serverLevel().getServer());
         var eye = player.getEyePosition();
-        List<PortalDefinition> nearby = new ArrayList<>();
-        store.registry().intersecting(dimension, new Box(
-            eye.x - DISCOVERY_RANGE, eye.x + DISCOVERY_RANGE,
-            eye.y - DISCOVERY_RANGE, eye.y + DISCOVERY_RANGE,
-            eye.z - DISCOVERY_RANGE, eye.z + DISCOVERY_RANGE), nearby);
-        nearby.sort(Comparator.comparingDouble(portal ->
-            eye.distanceToSqr(portal.origin().x(), portal.origin().y(), portal.origin().z())));
-        List<Root> roots = new ArrayList<>(Math.min(nearby.size(), MAX_ROOTS));
-        for (PortalDefinition portal : nearby) {
-            if (roots.size() == MAX_ROOTS) {
-                break;
-            }
-            PortalPair pair = store.find(portal.id());
-            boolean first = pair.first().id().equals(portal.id());
-            roots.add(first ? new Root(pair.first(), pair.second(), pair.wispy())
-                : new Root(pair.second(), pair.first(), pair.wispy()));
-        }
+        var roots = nearby(store, dimension, eye, MAX_ROOTS);
         Snapshot snapshot = new Snapshot(dimension, roots.stream()
             .sorted(Comparator.comparing(root -> root.source().id())).toList());
         if (!snapshot.equals(sent.get(player))) {
             channel.send(PacketDistributor.PLAYER.with(() -> player), snapshot);
             sent.put(player, snapshot);
         }
-        var active = sections.update(player, roots);
+        var looking = player.getLookAngle();
+        var inFront = roots.stream().filter(root -> {
+            var source = root.source().opening();
+            var toward = Vec3.atCenterOf(source.origin()).subtract(eye);
+            return toward.dot(looking) >= -Math.max(source.width(), source.height());
+        }).toList();
+        var watched = graph.refresh(player, store, inFront);
+        var active = sections.update(player, watched, watched.size() > inFront.size());
         environments.refresh(player, active);
     }
 
@@ -96,26 +92,47 @@ final class PortalViews {
 
     void forget(ServerPlayer player) {
         sent.remove(player);
+        graph.forget(player);
         sections.forget(player);
         environments.forget(player);
     }
 
     void clear() {
         sent.clear();
+        graph.clear();
         sections.clear();
         environments.clear();
     }
 
     record Root(PortalPair.End source, PortalPair.End target, boolean wispy) {}
 
+    static boolean nearExit(PortalPair.Opening exit, PortalPair.Opening source) {
+        var origin = source.origin();
+        var far = source.farCorner();
+        var center = exit.origin();
+        return origin.getX() - center.getX() <= DISCOVERY_RANGE && center.getX() - far.getX() <= DISCOVERY_RANGE
+            && origin.getY() - center.getY() <= DISCOVERY_RANGE && center.getY() - far.getY() <= DISCOVERY_RANGE
+            && origin.getZ() - center.getZ() <= DISCOVERY_RANGE && center.getZ() - far.getZ() <= DISCOVERY_RANGE;
+    }
+
+    static List<Root> nearby(PortalStore store, ResourceLocation dimension, Vec3 eye, int max) {
+        List<PortalDefinition> nearby = new ArrayList<>();
+        store.registry().intersecting(dimension, new Box(
+            eye.x - DISCOVERY_RANGE, eye.x + DISCOVERY_RANGE,
+            eye.y - DISCOVERY_RANGE, eye.y + DISCOVERY_RANGE,
+            eye.z - DISCOVERY_RANGE, eye.z + DISCOVERY_RANGE), nearby);
+        nearby.sort(Comparator.<PortalDefinition>comparingDouble(portal ->
+            eye.distanceToSqr(portal.origin().x(), portal.origin().y(), portal.origin().z()))
+            .thenComparing(PortalDefinition::id));
+        return nearby.stream().limit(max).map(portal -> store.link(portal.id())).toList();
+    }
+
     record Snapshot(ResourceLocation dimension, List<Root> roots) {
         private void write(FriendlyByteBuf buffer) {
             buffer.writeResourceLocation(dimension);
             buffer.writeVarInt(roots.size());
             for (Root root : roots) {
-                writeEnd(buffer, root.source());
-                writeEnd(buffer, root.target());
-                buffer.writeBoolean(root.wispy());
+                writeLink(buffer, root);
             }
         }
 
@@ -127,14 +144,28 @@ final class PortalViews {
             }
             List<Root> roots = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
-                var source = readEnd(buffer);
-                var target = readEnd(buffer);
-                if (!source.opening().dimension().equals(dimension) || source.id().equals(target.id())) {
+                var link = readLink(buffer);
+                if (!link.source().opening().dimension().equals(dimension)) {
                     throw new IllegalArgumentException("Invalid portal view link");
                 }
-                roots.add(new Root(source, target, buffer.readBoolean()));
+                roots.add(link);
             }
             return new Snapshot(dimension, List.copyOf(roots));
+        }
+
+        static void writeLink(FriendlyByteBuf buffer, Root root) {
+            writeEnd(buffer, root.source());
+            writeEnd(buffer, root.target());
+            buffer.writeBoolean(root.wispy());
+        }
+
+        static Root readLink(FriendlyByteBuf buffer) {
+            var source = readEnd(buffer);
+            var target = readEnd(buffer);
+            if (source.id().equals(target.id())) {
+                throw new IllegalArgumentException("Invalid portal view link");
+            }
+            return new Root(source, target, buffer.readBoolean());
         }
 
         private static void writeEnd(FriendlyByteBuf buffer, PortalPair.End end) {

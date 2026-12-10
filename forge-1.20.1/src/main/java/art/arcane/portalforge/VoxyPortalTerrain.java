@@ -43,7 +43,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
         float distance = (float) path.eye().subtract(path.exit()).dot(normal);
         var plane = new Vector4f((float) normal.x(), (float) normal.y(), (float) normal.z(), distance);
         try {
-            return (int) render.invoke(renderer, candidate.root().source().id(), target.opening().dimension(),
+            return (int) render.invoke(renderer, candidate.path().key(), target.opening().dimension(),
                 dimension.minY(), dimension.minY() + dimension.height(), frame, stamp, projection, destinationView,
                 path.eye().x(), path.eye().y(), path.eye().z(), path.projection(), path.sourceRotation(), plane, viewport,
                 width, height, mask.texture(), nearDepth, candidate.id(), candidate.query());

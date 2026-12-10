@@ -10,11 +10,12 @@ import net.minecraftforge.fml.common.Mod;
 import org.slf4j.Logger;
 
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Mod.EventBusSubscriber(modid = OpticsPortals.ID, value = Dist.CLIENT)
 public final class ClientPortalViews {
@@ -22,6 +23,11 @@ public final class ClientPortalViews {
     private static final Map<PortalSection.Key, PortalSection> SECTIONS = new HashMap<>();
     private static final Map<UUID, PortalEnvironments.Sample> ENVIRONMENTS = new HashMap<>();
     private static PortalViews.Snapshot snapshot;
+    private static PortalGraph.Snapshot graph;
+    private static Map<UUID, PortalPair.Opening> targets = Map.of();
+    private static Map<ResourceLocation, List<PortalViews.Root>> links = Map.of();
+    private static Set<UUID> lastDemand = Set.of();
+    private static long lastDemandRevision;
     private static long sectionGeneration;
 
     private ClientPortalViews() {
@@ -29,18 +35,47 @@ public final class ClientPortalViews {
 
     static void replace(PortalViews.Snapshot next) {
         snapshot = next;
-        var targets = new HashSet<UUID>();
-        for (var root : next.roots()) {
-            targets.add(root.target().id());
+        rebuildTargets();
+        LOGGER.debug("Received {} portal views in {}", next.roots().size(), next.dimension());
+    }
+
+    static void replaceGraph(PortalGraph.Snapshot next) {
+        graph = next;
+        links = next.links().stream().collect(Collectors.groupingBy(link -> link.source().opening().dimension()));
+        rebuildTargets();
+    }
+
+    private static void rebuildTargets() {
+        var known = new LinkedHashMap<UUID, PortalPair.Opening>();
+        if (snapshot != null) {
+            snapshot.roots().forEach(root -> known.put(root.target().id(), root.target().opening()));
+            if (graph != null && graph.dimension().equals(snapshot.dimension())) {
+                graph.links().forEach(link -> known.put(link.target().id(), link.target().opening()));
+            }
         }
-        if (ENVIRONMENTS.keySet().retainAll(targets)) {
+        if (!known.equals(targets)) {
+            targets = known;
+            ENVIRONMENTS.keySet().retainAll(targets.keySet());
             sectionGeneration++;
         }
-        LOGGER.debug("Received {} portal views in {}", next.roots().size(), next.dimension());
     }
 
     static List<PortalViews.Root> roots(ResourceLocation dimension) {
         return snapshot != null && snapshot.dimension().equals(dimension) ? snapshot.roots() : List.of();
+    }
+
+    static List<PortalViews.Root> links(ResourceLocation dimension) {
+        return graph == null || snapshot == null || !graph.dimension().equals(snapshot.dimension())
+            ? List.of() : links.getOrDefault(dimension, List.of());
+    }
+
+    static void demand(Set<UUID> sources) {
+        if (sources.isEmpty() && lastDemand.isEmpty()) return;
+        if (graph != null && (graph.revision() != lastDemandRevision || !lastDemand.equals(sources))) {
+            lastDemand = Set.copyOf(sources);
+            lastDemandRevision = graph.revision();
+            PortalGraph.request(lastDemandRevision, lastDemand);
+        }
     }
 
     static long sectionGeneration() {
@@ -60,8 +95,8 @@ public final class ClientPortalViews {
     }
 
     static void updateEnvironment(PortalEnvironments.Sample sample) {
-        if (snapshot == null || snapshot.roots().stream().noneMatch(root -> root.target().id().equals(sample.target())
-            && root.target().opening().dimension().toString().equals(sample.state().world().dimensionKey()))) {
+        var target = targets.get(sample.target());
+        if (target == null || !target.dimension().toString().equals(sample.state().world().dimensionKey())) {
             return;
         }
         var previous = ENVIRONMENTS.get(sample.target());
@@ -78,29 +113,24 @@ public final class ClientPortalViews {
     }
 
     static MeshEnvironment meshEnvironment(PortalSection.Key key) {
-        if (snapshot == null) {
-            return null;
-        }
         var section = SectionPos.of(key.section());
         PortalEnvironments.Sample nearest = null;
         int distance = Integer.MAX_VALUE;
-        for (var root : snapshot.roots()) {
-            var target = root.target();
-            if (!target.opening().dimension().equals(key.dimension())) {
+        for (var entry : targets.entrySet()) {
+            var opening = entry.getValue();
+            var sample = ENVIRONMENTS.get(entry.getKey());
+            if (sample == null || !opening.dimension().equals(key.dimension())) {
                 continue;
             }
-            var center = SectionPos.of(target.opening().origin());
+            var center = SectionPos.of(opening.origin());
             int dx = Math.abs(section.x() - center.x());
             int dy = Math.abs(section.y() - center.y());
             int dz = Math.abs(section.z() - center.z());
             if (Math.max(dx, Math.max(dy, dz)) > 1 || dx + dy + dz >= distance) {
                 continue;
             }
-            var sample = ENVIRONMENTS.get(target.id());
-            if (sample != null) {
-                nearest = sample;
-                distance = dx + dy + dz;
-            }
+            nearest = sample;
+            distance = dx + dy + dz;
         }
         return nearest == null ? null : MeshEnvironment.from(nearest);
     }
@@ -141,6 +171,11 @@ public final class ClientPortalViews {
 
     private static void reset() {
         snapshot = null;
+        graph = null;
+        targets = Map.of();
+        links = Map.of();
+        lastDemand = Set.of();
+        lastDemandRevision = 0;
         SECTIONS.clear();
         ENVIRONMENTS.clear();
         sectionGeneration++;

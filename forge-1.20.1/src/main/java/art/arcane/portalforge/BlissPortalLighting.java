@@ -14,7 +14,9 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
     private static final int COLUMNS = 5;
-    private static final int ROWS = PortalViews.MAX_ROOTS + 1;
+    private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
+    private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
+    private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0, true);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
@@ -56,7 +58,11 @@ public final class BlissPortalLighting implements AutoCloseable {
         var sun = toSource.transform(new Vector3f(-(float) Math.sin(angle), (float) Math.cos(angle), 0.0F));
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(), scale,
-            state.sky().rain(), state.lighting().blockTint(), state.fog().start());
+            state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false);
+    }
+
+    void black(BlissPortalMask.View candidate) {
+        current[candidate.id()] = CYCLE;
     }
 
     void publish(BlissPortalMask mask) {
@@ -172,12 +178,12 @@ public final class BlissPortalLighting implements AutoCloseable {
 
     private record Context(EnvironmentState.Color fog, float fogEnd, EnvironmentState.Color sky, float skyFactor,
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
-                           EnvironmentState.Color blockTint, float fogStart) {
+                           EnvironmentState.Color blockTint, float fogStart, boolean cycle) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
             row.put(sun.x).put(sun.y).put(sun.z).put(skylight ? 1.0F : 0.0F);
-            row.put(ambient).put(scale).put(rain).put(1.0F);
+            row.put(ambient).put(scale).put(rain).put(cycle ? 2.0F : 1.0F);
             row.put(blockTint.red()).put(blockTint.green()).put(blockTint.blue()).put(fogStart);
         }
     }

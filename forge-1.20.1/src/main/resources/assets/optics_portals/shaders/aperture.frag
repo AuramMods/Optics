@@ -1,6 +1,11 @@
 #version 330 core
 
 uniform sampler2D localDepth;
+uniform usampler2D parentOwners;
+uniform sampler2D lodDistances;
+uniform uint parentView;
+uniform vec4 exitPlane;
+uniform int lodStamp;
 uniform vec2 halfSize;
 uniform float amplitude;
 uniform float time;
@@ -8,6 +13,7 @@ uniform float seed;
 uniform uint viewId;
 
 in vec2 aperturePosition;
+in vec3 apertureLocation;
 layout(location = 0) out uint owner;
 
 float gradient(vec3 vertex, vec3 displacement) {
@@ -31,7 +37,15 @@ float perlin(vec3 point) {
 }
 
 void main() {
-    if (gl_FragCoord.z >= texelFetch(localDepth, ivec2(gl_FragCoord.xy), 0).r) discard;
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    if (parentView != 0u) {
+        if (texelFetch(parentOwners, pixel, 0).r != parentView || dot(exitPlane, vec4(apertureLocation, 1.0)) >= -0.001) discard;
+        if (lodStamp != 0) {
+            vec2 farSurface = texelFetch(lodDistances, pixel, 0).rg;
+            if (farSurface.y == float(lodStamp) && farSurface.x <= length(apertureLocation)) discard;
+        }
+    }
+    if (gl_FragCoord.z >= texelFetch(localDepth, pixel, 0).r) discard;
     vec2 delta = abs(aperturePosition) - halfSize;
     float distanceToEdge = length(max(delta, 0.0)) + min(max(delta.x, delta.y), 0.0);
     if (distanceToEdge > amplitude) discard;

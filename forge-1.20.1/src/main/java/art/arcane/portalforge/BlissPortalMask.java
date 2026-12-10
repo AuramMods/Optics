@@ -1,5 +1,6 @@
 package art.arcane.portalforge;
 
+import art.arcane.optics.math.Vec3d;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -13,16 +14,22 @@ import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
 
 import static org.lwjgl.opengl.GL33C.*;
+import static org.lwjgl.opengl.GL45C.*;
 
 /** The nearest visible aperture in the main view at each internal render pixel. Zero is the local scene. */
 public final class BlissPortalMask implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean READBACK_PROBE = Boolean.getBoolean("optics.portal.maskProbe");
+    static final int MAX_VIEWS = 256;
     private static final float WISP_BLOCKS = 0.16F;
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
     private static final int[] TAA_Y = {-3, 3, -5, 1, 5, -1, 7, 7};
@@ -39,6 +46,8 @@ public final class BlissPortalMask implements AutoCloseable {
     private final ArrayList<View> visibleCandidates = new ArrayList<>();
     private final ArrayList<Integer> queries = new ArrayList<>();
     private int probeFrames;
+    private int nextView;
+    private ChildTargets children;
 
     public boolean pending() {
         var level = Minecraft.getInstance().level;
@@ -53,6 +62,7 @@ public final class BlissPortalMask implements AutoCloseable {
                      float scale, int jitterFrame, float time) {
         var game = Minecraft.getInstance();
         visibleCandidates.clear();
+        nextView = PortalViews.MAX_ROOTS + 1;
         if (game.level == null || failed) {
             return;
         }
@@ -72,7 +82,7 @@ public final class BlissPortalMask implements AutoCloseable {
             if (aperture.intersects(frustum)) {
                 var bounds = aperture.bounds(viewProjection, width, height, scale, jitterX, jitterY);
                 if (bounds.width() > 0 && bounds.height() > 0) {
-                    apertures.add(new View(root, aperture, bounds, 0));
+                    apertures.add(new View(root, aperture, bounds, 0, Path.enter(null, root, eye), null));
                 }
             }
         }
@@ -119,21 +129,15 @@ public final class BlissPortalMask implements AutoCloseable {
                 glBindSampler(0, 0);
                 glBindTexture(GL_TEXTURE_2D, localDepth);
                 glUseProgram(program);
-                glUniform1i(uniforms.localDepth(), 0);
+                glUniform1ui(uniforms.parentView(), 0);
+                glUniform1i(uniforms.lodStamp(), 0);
                 glUniformMatrix4fv(uniforms.viewProjection(), false, viewProjection.get(stack.mallocFloat(16)));
                 glUniform1f(uniforms.scale(), scale);
                 glUniform1f(uniforms.time(), time);
                 glUniform2f(uniforms.jitter(), jitterX, jitterY);
                 for (int i = 0; i < apertures.size(); i++) {
-                    if (queries.size() == i) {
-                        queries.add(glGenQueries());
-                    }
-                    int query = queries.get(i);
                     View candidate = apertures.get(i);
-                    glBeginQuery(GL_ANY_SAMPLES_PASSED, query);
-                    candidate.aperture().draw(uniforms);
-                    glEndQuery(GL_ANY_SAMPLES_PASSED);
-                    visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query));
+                    drawCandidate(candidate);
                 }
                 if (READBACK_PROBE && probeFrames++ % 60 == 0) {
                     inspectMask(width, height);
@@ -176,6 +180,113 @@ public final class BlissPortalMask implements AutoCloseable {
 
     List<View> views() {
         return visibleCandidates;
+    }
+
+    View probeViewAt(int x, int y, MemoryStack stack) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+        var owner = stack.mallocInt(1);
+        glReadPixels(x, y, 1, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, owner);
+        int id = owner.get(0);
+        return visibleCandidates.stream().filter(view -> view.id() == id).findFirst().orElse(null);
+    }
+
+    void refine(View parent, BlissPortalTerrain.Destination path, int nearDepth, int farDistance, int stamp,
+                float scale, float jitterX, float jitterY, float time, Set<UUID> demand,
+                Predicate<PortalViews.Root> ready) {
+        var exit = parent.root().target();
+        var links = ClientPortalViews.links(exit.opening().dimension());
+        if (links.isEmpty() || nextView > MAX_VIEWS) return;
+        var frustum = new FrustumIntersection(path.projection());
+        Vec3 eye = new Vec3(path.eye().x(), path.eye().y(), path.eye().z());
+        List<View> pending = new ArrayList<>();
+        for (var link : links) {
+            if (nextView > MAX_VIEWS) break;
+            UUID source = link.source().id();
+            if (source.equals(exit.id()) || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
+            var aperture = Aperture.of(link, eye, nextView);
+            double clipDistance = path.eye().subtract(path.exit()).dot(path.clipNormal());
+            if (!aperture.intersects(frustum) || aperture.behindExit(path.clipNormal(), clipDistance)) continue;
+            var bounds = aperture.bounds(path.projection(), width, height, scale, jitterX, jitterY).intersect(parent.bounds());
+            if (bounds.width() <= 0 || bounds.height() <= 0) continue;
+            var step = Path.enter(parent.path(), link, eye);
+            if (!step.repeated()) {
+                if (demand.size() >= PortalGraph.MAX_DEMAND && !demand.contains(source)) continue;
+                demand.add(source);
+                if (!ready.test(link)) continue;
+            }
+            pending.add(new View(link, aperture, bounds, 0, step, path));
+            nextView++;
+        }
+        if (pending.isEmpty()) return;
+        resolveChildren(parent, path, pending, nearDepth, farDistance, stamp, scale, jitterX, jitterY, time);
+    }
+
+    private void resolveChildren(View parent, BlissPortalTerrain.Destination path, List<View> pending, int nearDepth,
+                                 int farDistance, int stamp, float scale, float jitterX, float jitterY, float time) {
+        int previousFramebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
+        try (var stack = MemoryStack.stackPush()) {
+            var textures = stack.mallocInt(3);
+            var samplers = stack.mallocInt(3);
+            for (int i = 0; i < 3; i++) {
+                glActiveTexture(GL_TEXTURE0 + i);
+                textures.put(i, glGetInteger(GL_TEXTURE_BINDING_2D));
+                samplers.put(i, glGetInteger(GL_SAMPLER_BINDING));
+                glBindSampler(i, 0);
+            }
+            try {
+                if (children == null) children = new ChildTargets(width, height, owners);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.mask);
+                var bounds = parent.bounds();
+                glScissor(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+                glDepthFunc(GL_LESS);
+                glClearBufferuiv(GL_COLOR, 0, stack.ints(0, 0, 0, 0));
+                glClearBufferfv(GL_DEPTH, 0, stack.floats(1));
+                glBindTextureUnit(0, nearDepth);
+                glBindTextureUnit(1, owners);
+                glBindTextureUnit(2, farDistance);
+                glBindVertexArray(vao);
+                glUseProgram(program);
+                glUniform1ui(uniforms.parentView(), parent.id());
+                glUniform1i(uniforms.lodStamp(), farDistance == 0 ? 0 : stamp);
+                var normal = path.clipNormal();
+                glUniform4f(uniforms.exitPlane(), (float) normal.x(), (float) normal.y(), (float) normal.z(),
+                    (float) path.eye().subtract(path.exit()).dot(normal));
+                glUniformMatrix4fv(uniforms.viewProjection(), false, path.projection().get(stack.mallocFloat(16)));
+                glUniform1f(uniforms.scale(), scale);
+                glUniform1f(uniforms.time(), time);
+                glUniform2f(uniforms.jitter(), jitterX, jitterY);
+                for (var candidate : pending) drawCandidate(candidate);
+
+                // Only winning child pixels change owner. Keep the original entry plane for source translucency.
+                children.merge(farDistance);
+                glDisable(GL_DEPTH_TEST);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.resolve);
+                glBindTextureUnit(0, children.owners);
+                glUseProgram(children.program);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glEnable(GL_DEPTH_TEST);
+            } finally {
+                for (int i = 0; i < 3; i++) {
+                    glActiveTexture(GL_TEXTURE0 + i);
+                    glBindTexture(GL_TEXTURE_2D, textures.get(i));
+                    glBindSampler(i, samplers.get(i));
+                }
+                glActiveTexture(activeTexture);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousFramebuffer);
+            }
+        }
+    }
+
+    private void drawCandidate(View candidate) {
+        int index = visibleCandidates.size();
+        if (queries.size() == index) queries.add(glGenQueries());
+        int query = queries.get(index);
+        glBeginQuery(GL_ANY_SAMPLES_PASSED, query);
+        candidate.aperture().draw(uniforms);
+        glEndQuery(GL_ANY_SAMPLES_PASSED);
+        visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
+            candidate.parentScene()));
     }
 
     static float jitterX(int frame, int width) {
@@ -228,7 +339,12 @@ public final class BlissPortalMask implements AutoCloseable {
             program = link("aperture.vert", "aperture.frag");
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
                 location("tangent"), location("halfSize"), location("amplitude"), location("renderScale"),
-                location("jitter"), location("time"), location("seed"), location("viewId"));
+                location("jitter"), location("time"), location("seed"), location("viewId"),
+                location("parentView"), location("exitPlane"), location("lodStamp"));
+            glUseProgram(program);
+            glUniform1i(uniforms.localDepth(), 0);
+            glUniform1i(location("parentOwners"), 1);
+            glUniform1i(location("lodDistances"), 2);
             vao = glGenVertexArrays();
             framebuffer = glGenFramebuffers();
             owners = glGenTextures();
@@ -236,6 +352,10 @@ public final class BlissPortalMask implements AutoCloseable {
         }
         if (this.width == width && this.height == height) {
             return;
+        }
+        if (children != null) {
+            children.close();
+            children = null;
         }
         glBindTexture(GL_TEXTURE_2D, owners);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -272,6 +392,10 @@ public final class BlissPortalMask implements AutoCloseable {
 
     @Override
     public void close() {
+        if (children != null) {
+            children.close();
+            children = null;
+        }
         if (program != 0) {
             glDeleteTextures(entryDepth);
             glDeleteTextures(owners);
@@ -335,11 +459,41 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     private record Uniforms(int localDepth, int viewProjection, int center, int tangent, int halfSize,
-                            int amplitude, int scale, int jitter, int time, int seed, int viewId) {}
+                            int amplitude, int scale, int jitter, int time, int seed, int viewId,
+                            int parentView, int exitPlane, int lodStamp) {}
 
-    record Bounds(int x, int y, int width, int height) {}
+    record Bounds(int x, int y, int width, int height) {
+        Bounds intersect(Bounds other) {
+            int left = Math.max(x, other.x);
+            int bottom = Math.max(y, other.y);
+            return new Bounds(left, bottom, Math.min(x + width, other.x + other.width) - left,
+                Math.min(y + height, other.y + other.height) - bottom);
+        }
+    }
 
-    record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query) {
+    record Path(UUID key, UUID endpoint, boolean front, Path parent, boolean repeated, int depth) {
+        static Path enter(Path parent, PortalViews.Root link, Vec3 eye) {
+            var source = link.source();
+            var normal = source.opening().facing();
+            var center = Vec3.atCenterOf(source.opening().origin());
+            boolean front = (eye.x - center.x) * normal.getStepX() + (eye.z - center.z) * normal.getStepZ() >= 0;
+            for (Path step = parent; step != null; step = step.parent) {
+                if (step.endpoint.equals(source.id()) && step.front == front) {
+                    return new Path(step.key, source.id(), front, parent, true, parent.depth + 1);
+                }
+            }
+            var key = ByteBuffer.allocate(33);
+            if (parent != null) key.putLong(parent.key.getMostSignificantBits()).putLong(parent.key.getLeastSignificantBits());
+            else key.position(16);
+            key.putLong(source.id().getMostSignificantBits()).putLong(source.id().getLeastSignificantBits());
+            key.put((byte) (front ? 1 : 0));
+            return new Path(UUID.nameUUIDFromBytes(key.array()), source.id(), front, parent, false,
+                parent == null ? 1 : parent.depth + 1);
+        }
+    }
+
+    record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query, Path path,
+                BlissPortalTerrain.Destination parentScene) {
         int id() {
             return aperture.id();
         }
@@ -366,6 +520,11 @@ public final class BlissPortalMask implements AutoCloseable {
             float dy = halfHeight + padding;
             float dz = (alongX ? 0.0F : halfWidth) + padding;
             return frustum.testAab(x - dx, y - dy, z - dz, x + dx, y + dy, z + dz);
+        }
+
+        boolean behindExit(Vec3d normal, double eyeDistance) {
+            double horizontal = alongX ? normal.x() : normal.z();
+            return x * normal.x() + z * normal.z() + eyeDistance - Math.abs(horizontal) * (halfWidth + amplitude) >= -0.001;
         }
 
         Bounds bounds(Matrix4fc transform, int width, int height, float scale, float jitterX, float jitterY) {
@@ -403,6 +562,56 @@ public final class BlissPortalMask implements AutoCloseable {
             glUniform1f(uniforms.seed(), seed);
             glUniform1ui(uniforms.viewId(), id);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+    }
+
+    private static final class ChildTargets implements AutoCloseable {
+        private final int program;
+        private final int mask;
+        private final int owners;
+        private final int depth;
+        private final int resolve;
+        private int previousFar = -1;
+
+        private ChildTargets(int width, int height, int frameOwners) {
+            program = link("resolve_child.vert", "resolve_child.frag");
+            owners = texture(GL_R32UI, width, height);
+            depth = texture(GL_DEPTH_COMPONENT32F, width, height);
+            mask = glCreateFramebuffers();
+            resolve = glCreateFramebuffers();
+            glNamedFramebufferTexture(mask, GL_COLOR_ATTACHMENT0, owners, 0);
+            glNamedFramebufferTexture(mask, GL_DEPTH_ATTACHMENT, depth, 0);
+            glNamedFramebufferTexture(resolve, GL_COLOR_ATTACHMENT0, frameOwners, 0);
+            if (glCheckNamedFramebufferStatus(mask, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
+                || glCheckNamedFramebufferStatus(resolve, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                close();
+                throw new IllegalStateException("Incomplete nested aperture framebuffer");
+            }
+            glProgramUniform1i(program, glGetUniformLocation(program, "children"), 0);
+        }
+
+        private void merge(int farDistance) {
+            if (previousFar == farDistance) return;
+            previousFar = farDistance;
+            glNamedFramebufferTexture(resolve, GL_COLOR_ATTACHMENT1, farDistance, 0);
+            glNamedFramebufferDrawBuffers(resolve, new int[]{GL_COLOR_ATTACHMENT0, farDistance == 0 ? GL_NONE : GL_COLOR_ATTACHMENT1});
+        }
+
+        private static int texture(int format, int width, int height) {
+            int image = glCreateTextures(GL_TEXTURE_2D);
+            glTextureStorage2D(image, 1, format, width, height);
+            glTextureParameteri(image, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTextureParameteri(image, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            return image;
+        }
+
+        @Override
+        public void close() {
+            glDeleteFramebuffers(mask);
+            glDeleteFramebuffers(resolve);
+            glDeleteTextures(owners);
+            glDeleteTextures(depth);
+            glDeleteProgram(program);
         }
     }
 }

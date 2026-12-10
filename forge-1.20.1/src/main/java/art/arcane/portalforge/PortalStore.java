@@ -19,6 +19,7 @@ final class PortalStore extends SavedData {
     private final Map<UUID, PortalPair> pairs = new LinkedHashMap<>();
     private final Map<UUID, UUID> firstBySecond = new LinkedHashMap<>();
     private final PortalRegistry<ResourceLocation> registry = new PortalRegistry<>();
+    private long revision;
 
     static PortalStore get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(PortalStore::load, PortalStore::new,
@@ -31,6 +32,16 @@ final class PortalStore extends SavedData {
 
     int pairCount() {
         return pairs.size();
+    }
+
+    long revision() {
+        return revision;
+    }
+
+    PortalViews.Root link(UUID id) {
+        PortalPair pair = find(id);
+        return pair.first().id().equals(id) ? new PortalViews.Root(pair.first(), pair.second(), pair.wispy())
+            : new PortalViews.Root(pair.second(), pair.first(), pair.wispy());
     }
 
     PortalPair find(UUID id) {
@@ -67,11 +78,13 @@ final class PortalStore extends SavedData {
         registry.add(second.opening().dimension(), b);
         pairs.put(first.id(), pair);
         firstBySecond.put(second.id(), first.id());
+        revision++;
     }
 
     void setWispy(PortalPair pair, boolean wispy) {
         if (pair.wispy() != wispy) {
             pairs.put(pair.first().id(), new PortalPair(pair.first(), pair.second(), wispy));
+            revision++;
             setDirty();
         }
     }
@@ -81,6 +94,7 @@ final class PortalStore extends SavedData {
         registry.remove(pair.second().id());
         pairs.remove(pair.first().id());
         firstBySecond.remove(pair.second().id());
+        revision++;
         setDirty();
     }
 
