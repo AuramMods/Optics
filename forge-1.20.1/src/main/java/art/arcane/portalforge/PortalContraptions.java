@@ -55,6 +55,13 @@ final class PortalContraptions {
         .serverAcceptedVersions(NetworkRegistry.acceptMissingOr(VERSION))
         .simpleChannel();
 
+    private static final SimpleChannel ANIMATION = NetworkRegistry.ChannelBuilder
+        .named(ResourceLocation.tryParse(OpticsPortals.ID + ":actor_animation"))
+        .networkProtocolVersion(() -> VERSION)
+        .clientAcceptedVersions(NetworkRegistry.acceptMissingOr(VERSION))
+        .serverAcceptedVersions(NetworkRegistry.acceptMissingOr(VERSION))
+        .simpleChannel();
+
     private final PortalCreateCarriages trains = new PortalCreateCarriages();
     private final Map<Entity, Captured> shapes = new WeakHashMap<>();
     private final Map<ServerPlayer, Observer> observers = new IdentityHashMap<>();
@@ -82,6 +89,13 @@ final class PortalContraptions {
                 ClientPortalActors.frame(frame);
                 context.get().setPacketHandled(true);
             }).add();
+        ANIMATION.messageBuilder(AnimatedFrame.class, 0, NetworkDirection.PLAY_TO_CLIENT)
+            .encoder(AnimatedFrame::write)
+            .decoder(AnimatedFrame::read)
+            .consumerMainThread((frame, context) -> {
+                ClientPortalActors.frame(frame.frame());
+                context.get().setPacketHandled(true);
+            }).add();
     }
 
     void refresh(ServerPlayer observer, List<PortalViews.Root> watched) {
@@ -107,8 +121,9 @@ final class PortalContraptions {
         }
         var actors = new LinkedHashMap<UUID, PortalCreateCarriages.Actor>();
         boolean bogeys = BOGEYS.isRemotePresent(observer.connection.connection);
+        boolean animation = ANIMATION.isRemotePresent(observer.connection.connection);
         for (var area : areas.entrySet()) {
-            for (var actor : trains.sample(area.getKey(), area.getValue(), MAX_ACTORS - actors.size(), bogeys)) {
+            for (var actor : trains.sample(area.getKey(), area.getValue(), MAX_ACTORS - actors.size(), bogeys, animation)) {
                 actors.put(actor.shape().entity(), actor);
                 if (actor.liveActor() != null) loaded.remove(actor.liveActor());
             }
@@ -140,7 +155,7 @@ final class PortalContraptions {
         state.shapes.keySet().retainAll(actors.keySet());
         if (!state.poses.equals(poses)) {
             state.poses = List.copyOf(poses);
-            send(observer, new Frame(server.getTickCount(), state.poses));
+            sendFrame(observer, new Frame(server.getTickCount(), state.poses), animation);
         }
         if (actors.isEmpty() && poses.isEmpty()) observers.remove(observer);
     }
@@ -148,7 +163,16 @@ final class PortalContraptions {
     void forget(ServerPlayer observer) {
         var state = observers.remove(observer);
         if (state != null && !state.poses.isEmpty() && CHANNEL.isRemotePresent(observer.connection.connection)) {
-            send(observer, new Frame(observer.serverLevel().getServer().getTickCount(), List.of()));
+            sendFrame(observer, new Frame(observer.serverLevel().getServer().getTickCount(), List.of()),
+                ANIMATION.isRemotePresent(observer.connection.connection));
+        }
+    }
+
+    private static void sendFrame(ServerPlayer observer, Frame frame, boolean animation) {
+        if (animation) {
+            ANIMATION.send(PacketDistributor.PLAYER.with(() -> observer), new AnimatedFrame(frame));
+        } else {
+            send(observer, frame);
         }
     }
 
@@ -254,39 +278,65 @@ final class PortalContraptions {
         }
     }
 
-    record Pose(UUID entity, ResourceLocation dimension, long revision, Vec3 origin, Quaternionf rotation, int light) {
-        void write(FriendlyByteBuf buffer) {
+    record Pose(UUID entity, ResourceLocation dimension, long revision, Vec3 origin, Quaternionf rotation, int light,
+                double wheelAngle) {
+        Pose(UUID entity, ResourceLocation dimension, long revision, Vec3 origin, Quaternionf rotation, int light) {
+            this(entity, dimension, revision, origin, rotation, light, 0);
+        }
+
+        void write(FriendlyByteBuf buffer, boolean animation) {
             buffer.writeUUID(entity).writeResourceLocation(dimension).writeVarLong(revision);
             buffer.writeDouble(origin.x).writeDouble(origin.y).writeDouble(origin.z);
             buffer.writeFloat(rotation.x).writeFloat(rotation.y).writeFloat(rotation.z).writeFloat(rotation.w);
             buffer.writeByte(light);
+            if (animation) buffer.writeDouble(wheelAngle);
         }
 
-        static Pose read(FriendlyByteBuf buffer) {
+        static Pose read(FriendlyByteBuf buffer, boolean animation) {
             var id = buffer.readUUID();
             var dimension = buffer.readResourceLocation();
             long revision = buffer.readVarLong();
             var position = new Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble());
             var rotation = new Quaternionf(buffer.readFloat(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
-            if (!rotation.isFinite() || !Double.isFinite(position.lengthSqr())) {
+            int light = buffer.readUnsignedByte();
+            double wheelAngle = animation ? buffer.readDouble() : 0;
+            if (!rotation.isFinite() || !Double.isFinite(position.lengthSqr()) || !Double.isFinite(wheelAngle)) {
                 throw new IllegalArgumentException("Invalid portal contraption pose");
             }
-            return new Pose(id, dimension, revision, position, rotation, buffer.readUnsignedByte());
+            return new Pose(id, dimension, revision, position, rotation, light, wheelAngle);
         }
     }
 
     record Frame(int tick, List<Pose> poses) {
         void write(FriendlyByteBuf buffer) {
+            write(buffer, false);
+        }
+
+        private void write(FriendlyByteBuf buffer, boolean animation) {
             buffer.writeVarInt(tick).writeVarInt(poses.size());
-            poses.forEach(pose -> pose.write(buffer));
+            poses.forEach(pose -> pose.write(buffer, animation));
         }
 
         static Frame read(FriendlyByteBuf buffer) {
+            return read(buffer, false);
+        }
+
+        private static Frame read(FriendlyByteBuf buffer, boolean animation) {
             int tick = buffer.readVarInt();
             int size = count(buffer, MAX_ACTORS);
             var poses = new ArrayList<Pose>(size);
-            for (int i = 0; i < size; i++) poses.add(Pose.read(buffer));
+            for (int i = 0; i < size; i++) poses.add(Pose.read(buffer, animation));
             return new Frame(tick, List.copyOf(poses));
+        }
+    }
+
+    private record AnimatedFrame(Frame frame) {
+        void write(FriendlyByteBuf buffer) {
+            frame.write(buffer, true);
+        }
+
+        static AnimatedFrame read(FriendlyByteBuf buffer) {
+            return new AnimatedFrame(Frame.read(buffer, true));
         }
     }
 

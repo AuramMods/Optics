@@ -9,4 +9,6 @@ wait 25
 snapshot
 capture train-near
 wait 8
+capture train-spun
+wait 8
 capture train-removed

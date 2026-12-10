@@ -80,8 +80,9 @@ final class ClientPortalActors {
             float fraction = Math.clamp((now - received) / (float) interval, 0.0F, 1.0F);
             var origin = previous.origin().lerp(current.origin(), fraction);
             var rotation = new Quaternionf(previous.rotation()).slerp(current.rotation(), fraction);
+            double wheelAngle = previous.wheelAngle() + fraction * (current.wheelAngle() - previous.wheelAngle());
             return new PortalContraptions.Pose(current.entity(), current.dimension(), current.revision(),
-                origin, rotation, current.light());
+                origin, rotation, current.light(), wheelAngle);
         }
     }
 }

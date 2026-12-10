@@ -189,7 +189,8 @@ final class PortalTerrainCache implements AutoCloseable {
         try {
             var built = PortalTerrainMesh.buildBogey(style);
             actor.radius = built.radius();
-            if (built.vertices().hasRemaining()) actor.mesh = upload(built.vertices());
+            actor.animated = built.animated();
+            if (built.vertices().hasRemaining()) actor.mesh = upload(built.vertices(), actor.animated);
         } catch (RuntimeException | LinkageError failure) {
             LOGGER.error("Could not bake portal bogey {}", style.style(), failure);
         }
@@ -213,10 +214,15 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     private GpuMesh upload(ByteBuffer source) {
-        if (source.remaining() % (PortalTerrainMesh.STRIDE * 4) != 0) {
+        return upload(source, false);
+    }
+
+    private GpuMesh upload(ByteBuffer source, boolean animated) {
+        int stride = animated ? PortalBogeyMotion.STRIDE : PortalTerrainMesh.STRIDE;
+        if (source.remaining() % (stride * 4) != 0) {
             throw new IllegalStateException("Portal block geometry must contain complete quads");
         }
-        int quads = source.remaining() / (PortalTerrainMesh.STRIDE * 4);
+        int quads = source.remaining() / (stride * 4);
         int vao = glGenVertexArrays();
         int vbo = glGenBuffers();
         glBindVertexArray(vao);
@@ -231,13 +237,17 @@ final class PortalTerrainCache implements AutoCloseable {
             MemoryUtil.memFree(nativeVertices);
         }
         bindIndices(quads);
-        attribute(0, 3, GL_FLOAT, false, 0);
-        attribute(1, 4, GL_UNSIGNED_BYTE, true, 12);
-        attribute(2, 2, GL_FLOAT, false, 16);
-        attribute(3, 2, GL_UNSIGNED_SHORT, false, 24);
-        attribute(4, 3, GL_BYTE, true, 28);
-        glVertexAttribIPointer(5, 1, GL_UNSIGNED_BYTE, PortalTerrainMesh.STRIDE, 31);
+        attribute(0, 3, GL_FLOAT, false, stride, 0);
+        attribute(1, 4, GL_UNSIGNED_BYTE, true, stride, 12);
+        attribute(2, 2, GL_FLOAT, false, stride, 16);
+        attribute(3, 2, GL_UNSIGNED_SHORT, false, stride, 24);
+        attribute(4, 3, GL_BYTE, true, stride, 28);
+        glVertexAttribIPointer(5, 1, GL_UNSIGNED_BYTE, stride, 31);
         glEnableVertexAttribArray(5);
+        if (animated) {
+            for (int i = 0; i < 4; i++) attribute(6 + i, 3, GL_FLOAT, false, stride, 32 + i * 12);
+            attribute(10, 2, GL_FLOAT, false, stride, 80);
+        }
         return new GpuMesh(vao, vbo, quads * 6);
     }
 
@@ -263,8 +273,8 @@ final class PortalTerrainCache implements AutoCloseable {
         }
     }
 
-    private static void attribute(int index, int size, int type, boolean normalize, long offset) {
-        glVertexAttribPointer(index, size, type, normalize, PortalTerrainMesh.STRIDE, offset);
+    private static void attribute(int index, int size, int type, boolean normalize, int stride, long offset) {
+        glVertexAttribPointer(index, size, type, normalize, stride, offset);
         glEnableVertexAttribArray(index);
     }
 
@@ -313,6 +323,7 @@ final class PortalTerrainCache implements AutoCloseable {
         private CompletableFuture<PortalTerrainMesh.BuiltActor> build;
         GpuMesh mesh;
         float radius;
+        boolean animated;
 
         private ActorMesh(PortalContraptions.Shape shape, CompletableFuture<PortalTerrainMesh.BuiltActor> build) {
             this.shape = shape;

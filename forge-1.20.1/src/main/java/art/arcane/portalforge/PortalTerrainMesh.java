@@ -105,6 +105,8 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     record BuiltActor(ByteBuffer vertices, float radius) {}
 
+    record BuiltBogey(ByteBuffer vertices, float radius, boolean animated) {}
+
     Built build(BlockRenderDispatcher renderer) {
         var vertices = new Vertices();
         var translucents = new Vertices();
@@ -200,27 +202,41 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
         return new BuiltActor(vertices.buffer.flip(), (float) Math.sqrt(radiusSquared));
     }
 
-    static BuiltActor buildBogey(PortalContraptions.BogeyStyle style) {
+    static BuiltBogey buildBogey(PortalContraptions.BogeyStyle style) {
+        var rest = captureBogey(style, 0);
+        if (rest.hasRemaining() && BogeyModels.ANIMATED != null) {
+            var animated = PortalBogeyMotion.fit(rest, captureBogey(style, 90), captureBogey(style, 180),
+                captureBogey(style, 45), captureBogey(style, 225));
+            if (animated != null) return animated;
+        }
+        float radiusSquared = 0;
+        for (int offset = 0; offset < rest.limit(); offset += STRIDE) {
+            float x = rest.getFloat(offset);
+            float y = rest.getFloat(offset + 4);
+            float z = rest.getFloat(offset + 8);
+            radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
+        }
+        return new BuiltBogey(rest, (float) Math.sqrt(radiusSquared), false);
+    }
+
+    private static ByteBuffer captureBogey(PortalContraptions.BogeyStyle style, float angle) {
         var vertices = new Vertices();
         MultiBufferSource collector = layer -> vertices;
         try {
-            BogeyModels.CAPTURE.invoke(null, style.style(), style.size(), style.data(), collector);
+            if (BogeyModels.ANIMATED == null) {
+                BogeyModels.CAPTURE.invoke(null, style.style(), style.size(), style.data(), collector);
+            } else {
+                BogeyModels.ANIMATED.invoke(null, style.style(), style.size(), style.data(), angle, collector);
+            }
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("Could not capture Create bogey " + style.style(), failure);
         }
-        var data = vertices.buffer.flip();
-        float radiusSquared = 0;
-        for (int offset = 0; offset < data.limit(); offset += STRIDE) {
-            float x = data.getFloat(offset);
-            float y = data.getFloat(offset + 4);
-            float z = data.getFloat(offset + 8);
-            radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
-        }
-        return new BuiltActor(data, (float) Math.sqrt(radiusSquared));
+        return vertices.buffer.flip();
     }
 
     private static final class BogeyModels {
         private static final Method CAPTURE = capture();
+        private static final Method ANIMATED = animated();
 
         private static Method capture() {
             try {
@@ -228,6 +244,15 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                     .getMethod("capture", ResourceLocation.class, ResourceLocation.class, CompoundTag.class, MultiBufferSource.class);
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalStateException("Could not resolve Voxy's Create bogey capture", failure);
+            }
+        }
+
+        private static Method animated() {
+            try {
+                return CAPTURE.getDeclaringClass().getMethod("capture", ResourceLocation.class, ResourceLocation.class,
+                    CompoundTag.class, float.class, MultiBufferSource.class);
+            } catch (NoSuchMethodException olderVoxy) {
+                return null;
             }
         }
     }

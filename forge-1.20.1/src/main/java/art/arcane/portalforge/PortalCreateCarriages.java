@@ -27,7 +27,7 @@ final class PortalCreateCarriages {
     private boolean unavailable;
     private long revision;
 
-    List<Actor> sample(ServerLevel world, List<AABB> regions, int limit, boolean bogeys) {
+    List<Actor> sample(ServerLevel world, List<AABB> regions, int limit, boolean bogeys, boolean animation) {
         if (limit <= 0 || unavailable) return List.of();
         try {
             if (api == null) api = new Api();
@@ -44,7 +44,7 @@ final class PortalCreateCarriages {
                 result.add(new Actor(shape, new PortalContraptions.Pose(id, dimension, shape.revision(),
                     origin, rotation, light), live));
                 if (bogeys && result.size() < limit) {
-                    addBogeys(result, dimension, id, sample, light, limit);
+                    addBogeys(result, dimension, id, sample, light, limit, animation);
                 }
                 if (result.size() == limit) break;
             }
@@ -73,7 +73,7 @@ final class PortalCreateCarriages {
     }
 
     private void addBogeys(List<Actor> result, ResourceLocation dimension, UUID carriage, Object sample, int light,
-                           int limit) throws ReflectiveOperationException {
+                           int limit, boolean animation) throws ReflectiveOperationException {
         var styles = (List<?>) api.bogeys.invoke(sample);
         var poses = (List<?>) api.bogeyPoses.invoke(sample);
         for (int i = 0; i < Math.min(styles.size(), poses.size()) && result.size() < limit; i++) {
@@ -92,8 +92,9 @@ final class PortalCreateCarriages {
             var pose = poses.get(i);
             var origin = (Vec3) api.bogeyOrigin.invoke(pose);
             var rotation = (Quaternionf) api.bogeyRotation.invoke(pose);
+            double angle = animation && api.bogeyWheelAngle != null ? (double) api.bogeyWheelAngle.invoke(pose) : 0;
             result.add(new Actor(shape, new PortalContraptions.Pose(id, dimension, shape.revision(),
-                origin, rotation, light), null));
+                origin, rotation, light, angle), null));
         }
     }
 
@@ -114,7 +115,7 @@ final class PortalCreateCarriages {
     private static final class Api {
         final Object source;
         final Method sample, actor, liveActor, geometry, origin, rotation, light, shapeRevision, blocks;
-        final Method bogeys, bogeyPoses, styleId, sizeId, styleData, bogeyOrigin, bogeyRotation;
+        final Method bogeys, bogeyPoses, styleId, sizeId, styleData, bogeyOrigin, bogeyRotation, bogeyWheelAngle;
 
         Api() throws ReflectiveOperationException {
             var provider = Class.forName(VOXY + "CreatePortalCarriages");
@@ -139,6 +140,15 @@ final class PortalCreateCarriages {
             styleData = info.getMethod("data");
             bogeyOrigin = pose.getMethod("origin");
             bogeyRotation = pose.getMethod("rotation");
+            bogeyWheelAngle = wheelAngle(pose);
+        }
+
+        private static Method wheelAngle(Class<?> pose) {
+            try {
+                return pose.getMethod("wheelAngle");
+            } catch (NoSuchMethodException olderVoxy) {
+                return null;
+            }
         }
     }
 }

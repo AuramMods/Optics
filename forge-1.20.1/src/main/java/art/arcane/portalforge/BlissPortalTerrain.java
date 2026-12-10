@@ -268,7 +268,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
         int draws = 0;
         var plane = path.clipNormal();
         var rotation = new AxisAngle4f();
-        glUniform1i(terrain.rotating(), 1);
         for (var track : actors) {
             var actor = cache.actor(track.shape());
             if (actor == null || actor.mesh == null) continue;
@@ -281,15 +280,21 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 + (origin.y - path.exit().y()) * plane.y() + (origin.z - path.exit().z()) * plane.z());
             if (distance > actor.radius || !frustum.testSphere(x, y, z, actor.radius)) continue;
             rotation.set(pose.rotation()).normalize();
+            glUniform1i(terrain.rotating(), actor.animated ? 2 : 1);
+            if (actor.animated) {
+                double radians = Math.toRadians(pose.wheelAngle() % 360.0);
+                glUniform3f(terrain.wheel(), (float) Math.sin(radians), (float) Math.cos(radians) - 1,
+                    PortalBogeyMotion.beltPhase(pose.wheelAngle()));
+            }
             glUniform4f(terrain.rotor(), rotation.x, rotation.y, rotation.z, rotation.angle);
             glUniform2f(terrain.rotorLight(), (pose.light() & 15) * 16, (pose.light() >>> 4) * 16);
             glUniform3f(terrain.sectionOffset(), x, y, z);
             glUniform4f(terrain.exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(), distance);
             draw(actor.mesh);
             draws++;
-            if (ROTOR_PROBE && actorProbeDraws++ % 60 == 0) {
-                LOGGER.info("Optics Create contraption probe entity={} dimension={} origin={} rotation={} uploads={}",
-                    pose.entity(), pose.dimension(), origin, rotation, cache.uploads());
+            if (ROTOR_PROBE && actorProbeDraws++ % 59 == 0) {
+                LOGGER.info("Optics Create contraption probe entity={} dimension={} origin={} rotation={} animated={} wheel={} uploads={}",
+                    pose.entity(), pose.dimension(), origin, rotation, actor.animated, pose.wheelAngle(), cache.uploads());
             }
         }
         return draws;
@@ -357,7 +362,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 glGetUniformLocation(id, "sourceRotation"), glGetUniformLocation(id, "viewRotation"),
                 glGetUniformLocation(id, "sectionOffset"), glGetUniformLocation(id, "exitPlane"),
                 glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"), glGetUniformLocation(id, "rotating"),
-                glGetUniformLocation(id, "rotor"), glGetUniformLocation(id, "rotorLight"));
+                glGetUniformLocation(id, "rotor"), glGetUniformLocation(id, "rotorLight"), glGetUniformLocation(id, "wheel"));
             glUseProgram(id);
             glUniform1i(glGetUniformLocation(id, "owners"), 1);
             glUniform1i(glGetUniformLocation(id, "blockAtlas"), 0);
@@ -425,7 +430,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private record TerrainProgram(int id, int viewId, int projection, int sourceRotation, int viewRotation,
-                                  int sectionOffset, int exitPlane, int scale, int jitter, int rotating, int rotor, int rotorLight) {}
+                                  int sectionOffset, int exitPlane, int scale, int jitter, int rotating, int rotor, int rotorLight,
+                                  int wheel) {}
 
     record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
                                Matrix3f sourceRotation, Matrix3f viewRotation) {

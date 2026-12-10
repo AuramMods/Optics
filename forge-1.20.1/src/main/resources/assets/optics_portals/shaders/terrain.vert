@@ -5,6 +5,11 @@ layout(location = 1) in vec4 tint;
 layout(location = 2) in vec2 uv;
 layout(location = 3) in vec2 light;
 layout(location = 4) in vec3 normal;
+layout(location = 6) in vec3 positionSine;
+layout(location = 7) in vec3 positionCosine;
+layout(location = 8) in vec3 normalSine;
+layout(location = 9) in vec3 normalCosine;
+layout(location = 10) in vec2 beltScroll;
 
 uniform mat4 destinationProjection;
 uniform mat3 sourceRotation;
@@ -13,9 +18,10 @@ uniform vec3 sectionOffset;
 uniform vec4 exitPlane;
 uniform float renderScale;
 uniform vec2 jitter;
-uniform bool rotating;
+uniform int rotating;
 uniform vec4 rotor;
 uniform vec2 rotorLight;
+uniform vec3 wheel;
 
 out vec4 vertexTint;
 out vec2 textureUv;
@@ -31,13 +37,22 @@ vec3 rotate(vec3 v) {
 }
 
 void main() {
-    vec3 modelPosition = rotating ? rotate(position) : position;
-    vec3 modelNormal = rotating ? rotate(normal) : normal;
+    vec3 modelPosition = position;
+    vec3 modelNormal = normal;
+    textureUv = uv;
+    if (rotating == 2) {
+        modelPosition += positionSine * wheel.x + positionCosine * wheel.y;
+        modelNormal += normalSine * wheel.x + normalCosine * wheel.y;
+        textureUv += beltScroll * wheel.z;
+    }
+    if (rotating != 0) {
+        modelPosition = rotate(modelPosition);
+        modelNormal = rotate(modelNormal);
+    }
     gl_Position = destinationProjection * vec4(modelPosition + sectionOffset, 1.0);
     gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0 + jitter) * gl_Position.w;
     vertexTint = tint;
-    textureUv = uv;
-    lightmap = ((rotating ? rotorLight : light) + 8.0) / 256.0;
+    lightmap = ((rotating != 0 ? rotorLight : light) + 8.0) / 256.0;
     worldNormal = sourceRotation * modelNormal;
     viewNormal = viewRotation * modelNormal;
     distanceToExit = dot(modelPosition, exitPlane.xyz) + exitPlane.w;

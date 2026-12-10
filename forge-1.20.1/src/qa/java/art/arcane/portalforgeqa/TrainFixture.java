@@ -27,6 +27,7 @@ final class TrainFixture {
     private Object train;
     private Object carriage;
     private Object graph;
+    private List<Object> wheelPoints = List.of();
     private boolean drive;
 
     void register(RegisterCommandsEvent event) {
@@ -40,6 +41,7 @@ final class TrainFixture {
                 return 1;
             }))
             .then(Commands.literal("park").executes(context -> run(context.getSource(), this::park)))
+            .then(Commands.literal("spin").executes(context -> run(context.getSource(), this::spin)))
             .then(Commands.literal("stop").executes(context -> run(context.getSource(), this::stop))));
     }
 
@@ -104,14 +106,16 @@ final class TrainFixture {
         var point = type("entity.TravellingPoint");
         var bogey = type("entity.CarriageBogey");
         var bogeyBlock = type("bogey.AbstractBogeyBlock");
-        var bogeyEntry = Class.forName("com.simibubi.create.AllBlocks").getField("SMALL_BOGEY").get(null);
-        var standardBogey = invoke(bogeyEntry, "get", new Class<?>[0]);
+        var blocksRegistry = Class.forName("com.simibubi.create.AllBlocks");
+        var smallBogey = invoke(blocksRegistry.getField("SMALL_BOGEY").get(null), "get", new Class<?>[0]);
+        var largeBogey = invoke(blocksRegistry.getField("LARGE_BOGEY").get(null), "get", new Class<?>[0]);
         var points = point.getConstructor(node, node, edge, double.class, boolean.class);
         var bogeys = bogey.getConstructor(bogeyBlock, boolean.class, CompoundTag.class, point, point);
-        var front = bogeys.newInstance(standardBogey, false, new CompoundTag(),
-            points.newInstance(first, last, outbound, 63.5, false), points.newInstance(first, last, outbound, 62.5, false));
-        var back = bogeys.newInstance(standardBogey, false, new CompoundTag(),
-            points.newInstance(first, last, outbound, 57.5, false), points.newInstance(first, last, outbound, 56.5, false));
+        wheelPoints = List.of(points.newInstance(first, last, outbound, 64.0, false),
+            points.newInstance(first, last, outbound, 62.0, false), points.newInstance(first, last, outbound, 58.0, false),
+            points.newInstance(first, last, outbound, 56.0, false));
+        var front = bogeys.newInstance(smallBogey, false, new CompoundTag(), wheelPoints.get(0), wheelPoints.get(1));
+        var back = bogeys.newInstance(largeBogey, false, new CompoundTag(), wheelPoints.get(2), wheelPoints.get(3));
         var carriageType = type("entity.Carriage");
         carriage = carriageType.getConstructor(bogey, bogey, int.class).newInstance(front, back, 6);
         var trainType = type("entity.Train");
@@ -156,11 +160,29 @@ final class TrainFixture {
         train.getClass().getField("targetSpeed").setDouble(train, 0);
     }
 
+    private void spin() throws ReflectiveOperationException {
+        if (train == null) return;
+        park();
+        // Exercise normal wheel travel while keeping the parked carriage at the same pixel location.
+        var selector = type("entity.TravellingPoint$ITrackSelector");
+        for (var point : wheelPoints) {
+            var position = point.getClass().getField("position");
+            double parkedAt = position.getDouble(point);
+            try {
+                invoke(point, "travel", new Class<?>[]{graph.getClass(), double.class, selector}, graph, 0.32, null);
+            } finally {
+                position.setDouble(point, parkedAt);
+            }
+        }
+        System.out.println("OPTICS_TRAIN_QA spun bogeys without translating the carriage");
+    }
+
     private void stop() throws ReflectiveOperationException {
         if (train == null) return;
         invoke(manager, "removeTrain", new Class<?>[]{UUID.class}, train.getClass().getField("id").get(train));
         invoke(manager, "removeGraphAndGroup", new Class<?>[]{type("graph.TrackGraph")}, graph);
         train = null;
+        wheelPoints = List.of();
         drive = false;
         System.out.println("OPTICS_TRAIN_QA removed");
     }

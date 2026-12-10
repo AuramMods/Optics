@@ -72,13 +72,13 @@ Water boundaries are integrated for the winning path. Fog and translucency along
 
 The server samples Create's registered trains in the authorized destination regions. Voxy supplies the carriage anchors, rotations, saved block geometry, and bogey poses. A carriage keeps the same destination actor ID when its live entity loads or unloads. Optics sends the body when its geometry revision changes and interpolates each pose along with the other portal actors.
 
-Bogey styles travel on an optional channel. Optics captures each active style into a shared mesh and draws it with the carriage through the destination mask. The bogeys follow their rail anchors, yaw, and pitch. Wheel rotation still uses the style's fixed captured angle.
+Voxy records signed rail travel on Create's travelling points, including for unloaded carriages. The server converts travel to wheel angle using each bogey's wheel radius. Optics negotiates animated poses on an optional channel. The destination terrain shader applies each angle to the shared bogey mesh. Optics fits the wheel, pin, piston and belt from Create's captured poses and checks the fit against two intermediate angles. Styles whose samples do not fit keep their stationary model.
 
 Build the dedicated train fixture with `./gradlew -p forge-1.20.1 reobfAuthoringQaJar`. Add the QA jar to a disposable Forge server with Create, Optics, and Voxy. Join from the Nether at `0.5 83 4.5` facing north and run [create-train-client.txt](../forge-1.20.1/qa/create-train-client.txt) with the hidden client, a five-chunk near distance, and `-Doptics.portal.createProbe=true`.
 
 - Before the replay, create the distant pair with `execute in minecraft:the_nether run optics create -4 80 0 south 156 80 0 north 9 10 destination minecraft:overworld`. Use `execute in minecraft:overworld run opticsqa_train create 114` to register the test carriage.
 - After `train-still.png`, run `opticsqa_train drive`. After `train-moving.png`, run `opticsqa_train park`, remove the first pair, and create `execute in minecraft:overworld run optics create -4 80 0 south 188 80 98 north 9 10`. Move the observer to `0.5 83 4.5` facing north in the Overworld.
-- After `train-near.png`, run `opticsqa_train stop`. Run [verify_create_train.py](../forge-1.20.1/qa/verify_create_train.py) against the directory containing `server` and `client`. It checks the unloaded carriage's movement, mesh reuse, and removal from the nearby view.
+- After `train-near.png`, run `opticsqa_train spin` to advance both wheel angles while the carriage stays parked. After `train-spun.png`, run `opticsqa_train stop`. Run [verify_create_train.py](../forge-1.20.1/qa/verify_create_train.py) against the directory containing `server` and `client`. It checks travel, both wheel radii, the parked wheel images, mesh reuse, and carriage removal.
 
 ## Implementation and measurement order
 
