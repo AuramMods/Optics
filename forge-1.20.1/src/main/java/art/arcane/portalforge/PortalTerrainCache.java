@@ -35,6 +35,7 @@ final class PortalTerrainCache implements AutoCloseable {
     private final Map<ResourceLocation, long[]> nearCoverage = new HashMap<>();
     private final Map<BlockState, GpuMesh> rotorMeshes = new HashMap<>();
     private final Map<UUID, ActorMesh> actors = new HashMap<>();
+    private final Map<PortalContraptions.BogeyStyle, ActorMesh> bogeyMeshes = new HashMap<>();
     private final Set<PortalSection.Key> dirty = new LinkedHashSet<>();
     private long generation = -1;
     private long actorGeneration = -1;
@@ -77,6 +78,11 @@ final class PortalTerrainCache implements AutoCloseable {
                 var actor = entry.getValue();
                 if (actor.shape == ClientPortalActors.shape(entry.getKey())) return false;
                 actor.release();
+                return true;
+            });
+            bogeyMeshes.entrySet().removeIf(entry -> {
+                if (ClientPortalActors.usesBogey(entry.getKey())) return false;
+                entry.getValue().release();
                 return true;
             });
         }
@@ -153,6 +159,7 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     ActorMesh actor(PortalContraptions.Shape shape) {
+        if (shape.bogey() != null) return bogeyMeshes.computeIfAbsent(shape.bogey(), this::buildBogey);
         ActorMesh actor = actors.get(shape.entity());
         if (actor == null) {
             long builds = actors.values().stream().filter(value -> value.build != null).count();
@@ -173,6 +180,18 @@ final class PortalTerrainCache implements AutoCloseable {
             } finally {
                 actor.build = null;
             }
+        }
+        return actor;
+    }
+
+    private ActorMesh buildBogey(PortalContraptions.BogeyStyle style) {
+        var actor = new ActorMesh(null, null);
+        try {
+            var built = PortalTerrainMesh.buildBogey(style);
+            actor.radius = built.radius();
+            if (built.vertices().hasRemaining()) actor.mesh = upload(built.vertices());
+        } catch (RuntimeException | LinkageError failure) {
+            LOGGER.error("Could not bake portal bogey {}", style.style(), failure);
         }
         return actor;
     }
@@ -262,6 +281,8 @@ final class PortalTerrainCache implements AutoCloseable {
         rotorMeshes.clear();
         actors.values().forEach(ActorMesh::release);
         actors.clear();
+        bogeyMeshes.values().forEach(ActorMesh::release);
+        bogeyMeshes.clear();
         actorGeneration = -1;
         dirty.clear();
         generation = -1;

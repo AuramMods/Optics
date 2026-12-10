@@ -58,6 +58,10 @@ final class ClientPortalActors {
         return SHAPES.get(id);
     }
 
+    static boolean usesBogey(PortalContraptions.BogeyStyle style) {
+        return SHAPES.values().stream().anyMatch(shape -> style.equals(shape.bogey()));
+    }
+
     static long generation() {
         return generation;
     }

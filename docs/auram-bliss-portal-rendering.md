@@ -68,6 +68,18 @@ The [Voxy shoreline replay](../forge-1.20.1/qa/voxy-translucency.txt) floods a m
 
 Water boundaries are integrated for the winning path. Fog and translucency along earlier segments between nested openings need the ancestor entry distances.
 
+### Moving Create carriages
+
+The server samples Create's registered trains in the authorized destination regions. Voxy supplies the carriage anchors, rotations, saved block geometry, and bogey poses. A carriage keeps the same destination actor ID when its live entity loads or unloads. Optics sends the body when its geometry revision changes and interpolates each pose along with the other portal actors.
+
+Bogey styles travel on an optional channel. Optics captures each active style into a shared mesh and draws it with the carriage through the destination mask. The bogeys follow their rail anchors, yaw, and pitch. Wheel rotation still uses the style's fixed captured angle.
+
+Build the dedicated train fixture with `./gradlew -p forge-1.20.1 reobfAuthoringQaJar`. Add the QA jar to a disposable Forge server with Create, Optics, and Voxy. Join from the Nether at `0.5 83 4.5` facing north and run [create-train-client.txt](../forge-1.20.1/qa/create-train-client.txt) with the hidden client, a five-chunk near distance, and `-Doptics.portal.createProbe=true`.
+
+- Before the replay, create the distant pair with `execute in minecraft:the_nether run optics create -4 80 0 south 156 80 0 north 9 10 destination minecraft:overworld`. Use `execute in minecraft:overworld run opticsqa_train create 114` to register the test carriage.
+- After `train-still.png`, run `opticsqa_train drive`. After `train-moving.png`, run `opticsqa_train park`, remove the first pair, and create `execute in minecraft:overworld run optics create -4 80 0 south 188 80 98 north 9 10`. Move the observer to `0.5 83 4.5` facing north in the Overworld.
+- After `train-near.png`, run `opticsqa_train stop`. Run [verify_create_train.py](../forge-1.20.1/qa/verify_create_train.py) against the directory containing `server` and `client`. It checks the unloaded carriage's movement, mesh reuse, and removal from the nearby view.
+
 ## Implementation and measurement order
 
 | Milestone | Demonstration and measurement |

@@ -1,0 +1,12 @@
+hide-hud
+freeze-shader-time 0
+snapshot
+wait 35
+capture train-still
+wait 14
+capture train-moving
+wait 25
+snapshot
+capture train-near
+wait 8
+capture train-removed

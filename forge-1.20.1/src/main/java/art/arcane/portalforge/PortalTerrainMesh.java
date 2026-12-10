@@ -4,6 +4,7 @@ import art.arcane.optics.stream.ViewStreamLimits;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
@@ -13,6 +14,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
@@ -195,6 +198,38 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
             poses.popPose();
         }
         return new BuiltActor(vertices.buffer.flip(), (float) Math.sqrt(radiusSquared));
+    }
+
+    static BuiltActor buildBogey(PortalContraptions.BogeyStyle style) {
+        var vertices = new Vertices();
+        MultiBufferSource collector = layer -> vertices;
+        try {
+            BogeyModels.CAPTURE.invoke(null, style.style(), style.size(), style.data(), collector);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not capture Create bogey " + style.style(), failure);
+        }
+        var data = vertices.buffer.flip();
+        float radiusSquared = 0;
+        for (int offset = 0; offset < data.limit(); offset += STRIDE) {
+            float x = data.getFloat(offset);
+            float y = data.getFloat(offset + 4);
+            float z = data.getFloat(offset + 8);
+            radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
+        }
+        return new BuiltActor(data, (float) Math.sqrt(radiusSquared));
+    }
+
+    private static final class BogeyModels {
+        private static final Method CAPTURE = capture();
+
+        private static Method capture() {
+            try {
+                return Class.forName("me.cortex.voxy.client.compat.create.DistantBogeyMeshes")
+                    .getMethod("capture", ResourceLocation.class, ResourceLocation.class, CompoundTag.class, MultiBufferSource.class);
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("Could not resolve Voxy's Create bogey capture", failure);
+            }
+        }
     }
 
     private static void appendModel(Vertices vertices, BakedModel model, BlockState state, PoseStack pose,

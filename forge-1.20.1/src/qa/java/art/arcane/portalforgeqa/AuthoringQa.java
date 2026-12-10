@@ -24,6 +24,9 @@ import java.util.UUID;
 public final class AuthoringQa {
     public AuthoringQa() {
         MinecraftForge.EVENT_BUS.addListener(this::exerciseWand);
+        var train = new TrainFixture();
+        MinecraftForge.EVENT_BUS.addListener(train::register);
+        MinecraftForge.EVENT_BUS.addListener(train::tick);
     }
 
     private void exerciseWand(ServerStartedEvent event) {

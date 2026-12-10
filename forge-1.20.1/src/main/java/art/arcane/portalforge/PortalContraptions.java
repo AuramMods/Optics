@@ -3,6 +3,7 @@ package art.arcane.portalforge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -47,6 +48,14 @@ final class PortalContraptions {
         .serverAcceptedVersions(NetworkRegistry.acceptMissingOr(VERSION))
         .simpleChannel();
 
+    private static final SimpleChannel BOGEYS = NetworkRegistry.ChannelBuilder
+        .named(ResourceLocation.tryParse(OpticsPortals.ID + ":train_bogeys"))
+        .networkProtocolVersion(() -> VERSION)
+        .clientAcceptedVersions(NetworkRegistry.acceptMissingOr(VERSION))
+        .serverAcceptedVersions(NetworkRegistry.acceptMissingOr(VERSION))
+        .simpleChannel();
+
+    private final PortalCreateCarriages trains = new PortalCreateCarriages();
     private final Map<Entity, Captured> shapes = new WeakHashMap<>();
     private final Map<ServerPlayer, Observer> observers = new IdentityHashMap<>();
     private long revision;
@@ -57,6 +66,13 @@ final class PortalContraptions {
             .decoder(Shape::read)
             .consumerMainThread((shape, context) -> {
                 ClientPortalActors.shape(shape);
+                context.get().setPacketHandled(true);
+            }).add();
+        BOGEYS.messageBuilder(BogeyShape.class, 0, NetworkDirection.PLAY_TO_CLIENT)
+            .encoder(BogeyShape::write)
+            .decoder(BogeyShape::read)
+            .consumerMainThread((bogey, context) -> {
+                ClientPortalActors.shape(bogey.shape());
                 context.get().setPacketHandled(true);
             }).add();
         CHANNEL.messageBuilder(Frame.class, 1, NetworkDirection.PLAY_TO_CLIENT)
@@ -73,7 +89,8 @@ final class PortalContraptions {
             || watched.isEmpty() && !observers.containsKey(observer)) return;
         var state = observers.computeIfAbsent(observer, ignored -> new Observer());
         var regions = new HashSet<Region>();
-        var actors = new LinkedHashMap<UUID, Entity>();
+        var loaded = new LinkedHashMap<UUID, Entity>();
+        var areas = new LinkedHashMap<ServerLevel, List<AABB>>();
         var server = observer.serverLevel().getServer();
         for (var view : watched) {
             var opening = view.target().opening();
@@ -82,23 +99,43 @@ final class PortalContraptions {
             if (level == null || !regions.add(new Region(level, opening.origin()))) continue;
             var center = Vec3.atCenterOf(opening.origin());
             var region = new AABB(center, center).inflate(RANGE, 64, RANGE);
+            areas.computeIfAbsent(level, ignored -> new ArrayList<>()).add(region);
             level.getEntitiesOfClass(Api.CREATE.type(), region, Entity::isAlive).stream()
                 .sorted(Comparator.comparingDouble(entity -> entity.distanceToSqr(center)))
-                .limit(MAX_ACTORS - actors.size()).forEach(entity -> actors.putIfAbsent(entity.getUUID(), entity));
-            if (actors.size() == MAX_ACTORS || regions.size() == MAX_REGIONS) break;
+                .limit(MAX_ACTORS - loaded.size()).forEach(entity -> loaded.putIfAbsent(entity.getUUID(), entity));
+            if (regions.size() == MAX_REGIONS) break;
         }
+        var actors = new LinkedHashMap<UUID, PortalCreateCarriages.Actor>();
+        boolean bogeys = BOGEYS.isRemotePresent(observer.connection.connection);
+        for (var area : areas.entrySet()) {
+            for (var actor : trains.sample(area.getKey(), area.getValue(), MAX_ACTORS - actors.size(), bogeys)) {
+                actors.put(actor.shape().entity(), actor);
+                if (actor.liveActor() != null) loaded.remove(actor.liveActor());
+            }
+        }
+        for (var entity : loaded.values()) {
+            if (actors.size() == MAX_ACTORS) break;
+            var shape = shape(entity, server.getTickCount());
+            if (shape != null) {
+                actors.put(shape.entity(), new PortalCreateCarriages.Actor(shape, pose(entity, shape.revision()), null));
+            }
+        }
+
         var poses = new ArrayList<Pose>();
         int newShapes = 2;
-        for (var entity : actors.values()) {
-            var shape = shape(entity, server.getTickCount());
-            if (shape == null) continue;
+        for (var actor : actors.values()) {
+            var shape = actor.shape();
             if (state.shapes.getOrDefault(shape.entity(), -1L) != shape.revision()) {
                 if (newShapes == 0) continue;
-                send(observer, shape);
+                if (shape.bogey() != null) {
+                    BOGEYS.send(PacketDistributor.PLAYER.with(() -> observer), new BogeyShape(shape));
+                } else {
+                    send(observer, shape);
+                }
                 state.shapes.put(shape.entity(), shape.revision());
                 newShapes--;
             }
-            poses.add(pose(entity, shape.revision()));
+            poses.add(actor.pose());
         }
         state.shapes.keySet().retainAll(actors.keySet());
         if (!state.poses.equals(poses)) {
@@ -118,6 +155,7 @@ final class PortalContraptions {
     void clear() {
         observers.clear();
         shapes.clear();
+        trains.clear();
     }
 
     private Shape shape(Entity entity, int tick) {
@@ -179,7 +217,11 @@ final class PortalContraptions {
 
     record Part(BlockPos position, int state) {}
 
-    record Shape(UUID entity, long revision, List<Part> parts) {
+    record Shape(UUID entity, long revision, List<Part> parts, BogeyStyle bogey) {
+        Shape(UUID entity, long revision, List<Part> parts) {
+            this(entity, revision, parts, null);
+        }
+
         void write(FriendlyByteBuf buffer) {
             buffer.writeUUID(entity).writeVarLong(revision).writeVarInt(parts.size());
             parts.forEach(part -> buffer.writeBlockPos(part.position()).writeVarInt(part.state()));
@@ -192,6 +234,23 @@ final class PortalContraptions {
             var parts = new ArrayList<Part>(size);
             for (int i = 0; i < size; i++) parts.add(new Part(buffer.readBlockPos(), buffer.readVarInt()));
             return new Shape(id, revision, List.copyOf(parts));
+        }
+    }
+
+    record BogeyStyle(ResourceLocation style, ResourceLocation size, CompoundTag data) {}
+
+    private record BogeyShape(Shape shape) {
+        void write(FriendlyByteBuf buffer) {
+            var bogey = shape.bogey();
+            buffer.writeUUID(shape.entity()).writeVarLong(shape.revision());
+            buffer.writeResourceLocation(bogey.style()).writeResourceLocation(bogey.size()).writeNbt(bogey.data());
+        }
+
+        static BogeyShape read(FriendlyByteBuf buffer) {
+            var id = buffer.readUUID();
+            long revision = buffer.readVarLong();
+            var bogey = new BogeyStyle(buffer.readResourceLocation(), buffer.readResourceLocation(), buffer.readNbt());
+            return new BogeyShape(new Shape(id, revision, List.of(), bogey));
         }
     }
 
