@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -90,10 +91,12 @@ final class PortalTerrainCache implements AutoCloseable {
             iterator.remove();
             var game = Minecraft.getInstance();
             var biomes = game.level.registryAccess().registryOrThrow(Registries.BIOME);
+            var environment = ClientPortalViews.meshEnvironment(key);
             var biomeKey = key.dimension().equals(Level.NETHER.location()) ? Biomes.NETHER_WASTES
                 : key.dimension().equals(Level.END.location()) ? Biomes.THE_END : Biomes.PLAINS;
-            Biome fallback = biomes.getOrThrow(biomeKey);
-            var inputs = new PortalTerrainMesh(key, fallback);
+            Biome biome = environment == null ? biomes.getOrThrow(biomeKey)
+                : biomes.getOptional(ResourceKey.create(Registries.BIOME, environment.biome())).orElseGet(() -> biomes.getOrThrow(biomeKey));
+            var inputs = new PortalTerrainMesh(key, biome, environment);
             if (inputs.empty()) {
                 replace(key, new Resident(inputs, null));
             } else {

@@ -23,7 +23,7 @@ The command below creates two openings in the current dimension. Each coordinate
 
 Aim at either opening within block interaction reach to change the edge without a UUID. The server saves the edge setting with the pair.
 
-Optics resolves the visible opening on the GPU and draws streamed opaque and cutout destination terrain into AuramBliss's main G-buffer. Each view shares resident section meshes with other views of the same destination. This slice uses destination block and sky light with the current Bliss lighting context and default biome tints. Destination atmosphere, translucent terrain, Voxy, entities, nested views, and traversal are pending.
+Optics resolves the visible opening on the GPU and draws streamed opaque and cutout destination terrain into AuramBliss's main G-buffer. Views share resident section meshes. The server also supplies time, weather, and dimension metadata on an optional channel. Near meshes use the biome sampled at the destination opening for tint. Lighting uses destination block and sky light in the current Bliss lighting context. Destination atmosphere, translucent terrain, Voxy, entities, nested views, and traversal are pending.
 
 ## Dedicated-server smoke test
 

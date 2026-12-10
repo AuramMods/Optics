@@ -11,6 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,11 +39,12 @@ final class PortalSectionFeed {
         this.channel = channel;
     }
 
-    void update(ServerPlayer player, List<PortalViews.Root> roots) {
+    List<PortalViews.Root> update(ServerPlayer player, List<PortalViews.Root> roots) {
         if (roots.isEmpty() && !demand.containsKey(player)) {
-            return;
+            return List.of();
         }
         Set<PortalSection.Key> wanted = new LinkedHashSet<>();
+        List<PortalViews.Root> active = new ArrayList<>();
         Vec3 eye = player.getEyePosition();
         Vec3 looking = player.getLookAngle();
         var server = player.serverLevel().getServer();
@@ -60,13 +62,14 @@ final class PortalSectionFeed {
             }
             var center = SectionPos.of(target.origin());
             addViewSections(wanted, level, center);
+            active.add(root);
             if (wanted.size() >= SECTIONS_PER_OBSERVER) {
                 break;
             }
         }
         Set<PortalSection.Key> previous = demand.getOrDefault(player, Set.of());
         if (wanted.equals(previous)) {
-            return;
+            return active;
         }
         for (PortalSection.Key key : previous) {
             if (!wanted.contains(key)) {
@@ -85,6 +88,7 @@ final class PortalSectionFeed {
         } else {
             demand.put(player, wanted);
         }
+        return active;
     }
 
     private static void addViewSections(Set<PortalSection.Key> out, ServerLevel level, SectionPos center) {

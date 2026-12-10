@@ -32,6 +32,7 @@ final class PortalViews {
         .serverAcceptedVersions(VERSION::equals)
         .simpleChannel();
     private final PortalSectionFeed sections = new PortalSectionFeed(channel);
+    private final PortalEnvironments environments = new PortalEnvironments();
 
     PortalViews() {
         channel.messageBuilder(Snapshot.class, 0, NetworkDirection.PLAY_TO_CLIENT)
@@ -84,21 +85,25 @@ final class PortalViews {
             channel.send(PacketDistributor.PLAYER.with(() -> player), snapshot);
             sent.put(player, snapshot);
         }
-        sections.update(player, roots);
+        var active = sections.update(player, roots);
+        environments.refresh(player, active);
     }
 
     void tick() {
         sections.tick();
+        environments.tick();
     }
 
     void forget(ServerPlayer player) {
         sent.remove(player);
         sections.forget(player);
+        environments.forget(player);
     }
 
     void clear() {
         sent.clear();
         sections.clear();
+        environments.clear();
     }
 
     record Root(PortalPair.End source, PortalPair.End target, boolean wispy) {}

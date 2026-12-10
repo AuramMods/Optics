@@ -29,6 +29,7 @@ import net.minecraftforge.client.model.data.ModelData;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Objects;
 
 /** Immutable inputs for the asynchronous build of a single section and its one-block halo. */
 final class PortalTerrainMesh implements BlockAndTintGetter {
@@ -49,10 +50,12 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
     private final SectionPos center;
     private final PortalSection[] inputs;
     private final Biome fallbackBiome;
+    private final ClientPortalViews.MeshEnvironment environment;
 
-    PortalTerrainMesh(PortalSection.Key key, Biome fallbackBiome) {
+    PortalTerrainMesh(PortalSection.Key key, Biome biome, ClientPortalViews.MeshEnvironment environment) {
         this.center = SectionPos.of(key.section());
-        this.fallbackBiome = fallbackBiome;
+        this.fallbackBiome = biome;
+        this.environment = environment;
         this.inputs = new PortalSection[27];
         for (int y = -1; y <= 1; y++) {
             for (int z = -1; z <= 1; z++) {
@@ -65,6 +68,9 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
     }
 
     boolean current(PortalSection.Key key) {
+        if (!Objects.equals(environment, ClientPortalViews.meshEnvironment(key))) {
+            return false;
+        }
         for (int y = -1; y <= 1; y++) {
             for (int z = -1; z <= 1; z++) {
                 for (int x = -1; x <= 1; x++) {
@@ -186,12 +192,12 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     @Override
     public int getHeight() {
-        return 48;
+        return environment == null ? 48 : environment.height();
     }
 
     @Override
     public int getMinBuildHeight() {
-        return center.minBlockY() - 16;
+        return environment == null ? center.minBlockY() - 16 : environment.minY();
     }
 
     // Keep this layout independent of Oculus' extended BufferBuilder formats.
