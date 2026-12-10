@@ -1,0 +1,26 @@
+server difficulty peaceful
+server gamerule doMobSpawning false
+server gamerule doFireTick false
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set midnight
+server execute in minecraft:the_nether run tp @p 0.5 78.5 9.5 180 8
+server execute in minecraft:overworld run setblock 39 75 35 minecraft:netherrack
+server execute in minecraft:overworld run setblock 39 76 35 minecraft:fire
+server execute in minecraft:overworld run fill 35 75 34 43 75 38 minecraft:quartz_block replace minecraft:air
+server execute in minecraft:overworld run fill 35 76 37 43 76 38 minecraft:blue_candle[candles=4,lit=true]
+server execute in minecraft:overworld run fill 37 77 32 41 77 32 minecraft:black_stained_glass
+hide-hud
+freeze-shader-time 1.0
+wait 29
+snapshot dimension=minecraft:the_nether
+capture vapor-blue
+server execute in minecraft:overworld run fill 35 76 37 43 76 38 minecraft:red_candle[candles=4,lit=true]
+wait 24
+snapshot dimension=minecraft:the_nether
+capture vapor-red
+server execute in minecraft:overworld run fill 35 76 37 43 76 38 minecraft:air
+wait 24
+snapshot dimension=minecraft:the_nether
+capture vapor-neutral
