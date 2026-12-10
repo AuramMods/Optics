@@ -49,7 +49,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
         cache.collectChanges();
-        translucency.beginFrame();
+        translucency.beginFrame(frame);
         voxy.finish(frame);
         if (failed || mask.texture() == 0 || ClientPortalViews.sectionKeys().isEmpty()) {
             ClientPortalViews.demand(Set.of());
@@ -138,10 +138,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         draws += drawView(candidate, path, scale, jitterX, jitterY, motionTime, viewStack);
                     }
                     lighting.ready(candidate, path.sourceRotation(), path.sourceToDestinationScale());
-                    translucency.add(candidate, path);
                     int distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
                         nearDepth, scale, jitterX, jitterY);
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
+                    translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency());
                     mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand,
                         link -> hasCenter(link) && ClientPortalViews.environment(link.target().id()) != null);
                 }
@@ -189,7 +189,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     public void renderTranslucents(BlissPortalMask mask, Matrix4fc projection, float scale, int jitterFrame,
                                     RenderTargets targets, BlissPortalLighting lighting) {
-        translucency.render(mask, cache.translucents(), projection, scale, jitterFrame, targets, lighting);
+        translucency.render(mask, cache, voxy, projection, scale, jitterFrame, targets, lighting);
     }
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,

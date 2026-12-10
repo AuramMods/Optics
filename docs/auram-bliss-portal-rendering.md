@@ -62,7 +62,11 @@ Active roots share two accumulation textures. Their visibility queries gate the 
 
 The near-terrain replay in [translucency.txt](../forge-1.20.1/qa/translucency.txt) exercises a dry and flooded pool, destination and source glass, an opaque blocker, and a direct destination view. Run it with Auram's hidden-window runner and probe, `--size 1280x720 --profile-passes --java-option=-Doptics.portal.terrainProbe=true`. Pass the replay work directory to [verify_translucency.py](../forge-1.20.1/qa/verify_translucency.py).
 
-Voxy's translucent indirect lists can feed the same accumulation textures. The handoff needs destination near-section coverage so a water surface contributes once. The current near pass integrates water boundaries for the winning path. Fog and translucent layers between nested openings need the ancestor entry distances.
+Voxy reuses the translucent indirect list built for each opaque destination viewport. It writes into the same accumulation textures after the final ownership mask is available. The destination's resident near sections supply the coverage table. Voxy skips the covered fragments and keeps coarse geometry available beyond them. Near and Voxy fragments both use the copied near opaque depth and the stamped Voxy opaque distance. The main Voxy pass still owns `colortex16`.
+
+The [Voxy shoreline replay](../forge-1.20.1/qa/voxy-translucency.txt) floods a marked floor beyond the near mesh stream, adds distant glass, and moves the exit closer to the same water. Run it at native scale with Voxy and the probe from the Auram worktree. Use `--size 1280x720 --near-distance 5 --profile-passes --java-option=-Doptics.portal.terrainProbe=true`. The replay uses `TAA_UPSCALING=false` and `DH_OVERDRAW_PREVENTION=true`. Pass the replay work directory to [verify_voxy_translucency.py](../forge-1.20.1/qa/verify_voxy_translucency.py).
+
+Water boundaries are integrated for the winning path. Fog and translucency along earlier segments between nested openings need the ancestor entry distances.
 
 ## Implementation and measurement order
 

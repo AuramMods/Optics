@@ -5,6 +5,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -27,9 +28,11 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Shares one GPU mesh per streamed section with every view of that section. */
 final class PortalTerrainCache implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final long[] NO_SECTIONS = {};
 
     private final Map<PortalSection.Key, Resident> sections = new HashMap<>();
     private final Map<PortalSection.Key, GpuMesh> translucents = new HashMap<>();
+    private final Map<ResourceLocation, long[]> nearCoverage = new HashMap<>();
     private final Map<BlockState, GpuMesh> rotorMeshes = new HashMap<>();
     private final Map<UUID, ActorMesh> actors = new HashMap<>();
     private final Set<PortalSection.Key> dirty = new LinkedHashSet<>();
@@ -47,6 +50,15 @@ final class PortalTerrainCache implements AutoCloseable {
 
     Map<PortalSection.Key, GpuMesh> translucents() {
         return translucents;
+    }
+
+    long[] nearCoverage(ResourceLocation dimension) {
+        return nearCoverage.computeIfAbsent(dimension, world -> {
+            var sectionsInWorld = sections.entrySet().stream()
+                .filter(entry -> entry.getValue().drawable() && entry.getKey().dimension().equals(world))
+                .mapToLong(entry -> entry.getKey().section()).toArray();
+            return sectionsInWorld.length == 0 ? NO_SECTIONS : sectionsInWorld;
+        });
     }
 
     long uploads() {
@@ -79,6 +91,7 @@ final class PortalTerrainCache implements AutoCloseable {
                 return false;
             }
             entry.getValue().release();
+            if (entry.getValue().drawable()) nearCoverage.remove(entry.getKey().dimension());
             removeTranslucent(entry.getKey());
             return true;
         });
@@ -101,11 +114,11 @@ final class PortalTerrainCache implements AutoCloseable {
                     GpuMesh translucent = built.translucents().hasRemaining() ? upload(built.translucents()) : null;
                     removeTranslucent(job.key());
                     if (translucent != null) translucents.put(job.key(), translucent);
-                    replace(job.key(), new Resident(job.inputs(), mesh, built.rotors()));
+                    replace(job.key(), new Resident(job.inputs(), mesh, built.rotors(), true));
                 } catch (CompletionException exception) {
                     LOGGER.error("Could not build portal section {}", job.key(), exception.getCause());
                     removeTranslucent(job.key());
-                    replace(job.key(), new Resident(job.inputs(), null, List.of()));
+                    replace(job.key(), new Resident(job.inputs(), null, List.of(), false));
                 }
             }
         }
@@ -123,7 +136,7 @@ final class PortalTerrainCache implements AutoCloseable {
             var inputs = new PortalTerrainMesh(key, biome, environment);
             if (inputs.empty()) {
                 removeTranslucent(key);
-                replace(key, new Resident(inputs, null, List.of()));
+                replace(key, new Resident(inputs, null, List.of(), true));
             } else {
                 var renderer = game.getBlockRenderer();
                 pending = new Pending(key, inputs, CompletableFuture.supplyAsync(() -> inputs.build(renderer), Util.backgroundExecutor()));
@@ -167,6 +180,9 @@ final class PortalTerrainCache implements AutoCloseable {
     private void replace(PortalSection.Key key, Resident resident) {
         dirty.remove(key);
         Resident previous = sections.put(key, resident);
+        if ((previous != null && previous.drawable()) != resident.drawable()) {
+            nearCoverage.remove(key.dimension());
+        }
         if (previous != null) {
             previous.release();
         }
@@ -239,6 +255,7 @@ final class PortalTerrainCache implements AutoCloseable {
         sections.clear();
         translucents.values().forEach(GpuMesh::release);
         translucents.clear();
+        nearCoverage.clear();
         rotorMeshes.values().forEach(mesh -> {
             if (mesh != null) mesh.release();
         });
@@ -264,7 +281,7 @@ final class PortalTerrainCache implements AutoCloseable {
         }
     }
 
-    record Resident(PortalTerrainMesh inputs, GpuMesh mesh, List<PortalTerrainMesh.Rotor> rotors) {
+    record Resident(PortalTerrainMesh inputs, GpuMesh mesh, List<PortalTerrainMesh.Rotor> rotors, boolean drawable) {
         void release() {
             if (mesh != null) mesh.release();
         }

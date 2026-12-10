@@ -26,26 +26,29 @@ final class BlissPortalTranslucency implements AutoCloseable {
     private int opticalDepth;
     private int scattering;
     private int clearVao;
+    private int frame;
     private int width;
     private int height;
     private Program program;
     private boolean failed;
 
-    void beginFrame() {
+    void beginFrame(int frame) {
+        this.frame = frame;
         views.clear();
     }
 
-    void add(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination) {
-        views.add(new View(aperture, destination));
+    void add(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod) {
+        views.add(new View(aperture, destination, hasLod));
     }
 
-    void render(BlissPortalMask mask, Map<PortalSection.Key, PortalTerrainCache.GpuMesh> meshes,
-                Matrix4fc projection, float scale, int jitterFrame, RenderTargets targets, BlissPortalLighting lighting) {
-        if (failed || meshes.isEmpty() || views.isEmpty()) return;
+    void render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, Matrix4fc projection,
+                float scale, int jitterFrame, RenderTargets targets, BlissPortalLighting lighting) {
+        if (failed || views.isEmpty()) return;
+        var meshes = cache.translucents();
         var batches = new ArrayList<Batch>();
         for (var view : views) {
             var draws = draws(view, meshes);
-            if (!draws.isEmpty()) batches.add(new Batch(view, draws));
+            if (!draws.isEmpty() || view.hasLod()) batches.add(new Batch(view, draws));
         }
         if (batches.isEmpty()) return;
 
@@ -79,9 +82,12 @@ final class BlissPortalTranslucency implements AutoCloseable {
             }
             bind(0, Minecraft.getInstance().getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS).getId());
             bind(1, mask.texture());
-            bind(2, targets.getDepthTextureNoTranslucents().getTextureId());
-            bind(3, BlissPortalLighting.lodDistanceTexture());
-            bind(4, BlissPortalLighting.contextTexture());
+            int opaqueDepth = targets.getDepthTextureNoTranslucents().getTextureId();
+            int lodDistances = BlissPortalLighting.lodDistanceTexture();
+            int contexts = BlissPortalLighting.contextTexture();
+            bind(2, opaqueDepth);
+            bind(3, lodDistances);
+            bind(4, contexts);
             glUniform2f(program.depthProjection(), projection.m22(), projection.m32());
             glUniform1i(program.lodStamp(), BlissPortalLighting.lodDistanceStamp());
             glUniform1f(program.scale(), scale);
@@ -106,6 +112,10 @@ final class BlissPortalTranslucency implements AutoCloseable {
                 } finally {
                     glEndConditionalRender();
                 }
+                if (batch.view().hasLod()) {
+                    voxy.renderTranslucent(aperture.path().key(), frame, framebuffer, opaqueDepth, lodDistances, contexts,
+                        projection.m22(), cache.nearCoverage(aperture.root().target().opening().dimension()));
+                }
             }
             lighting.translucentLayers(opticalDepth, scattering);
         } catch (IllegalStateException failure) {
@@ -116,6 +126,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
     }
 
     private static List<Draw> draws(View view, Map<PortalSection.Key, PortalTerrainCache.GpuMesh> meshes) {
+        if (meshes.isEmpty()) return List.of();
         var dimension = view.aperture().root().target().opening().dimension();
         var path = view.destination();
         var frustum = new FrustumIntersection(path.projection());
@@ -202,7 +213,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
         }
     }
 
-    private record View(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination) {}
+    private record View(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod) {}
     private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit) {}
     private record Batch(View view, List<Draw> draws) {}
     private record Program(int id, int projection, int offset, int exit, int scale, int jitter, int owner, int lodStamp,

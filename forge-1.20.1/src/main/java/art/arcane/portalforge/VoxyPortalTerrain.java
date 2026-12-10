@@ -20,6 +20,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private static final float FAR = 48_000.0F;
     private AutoCloseable renderer;
     private Method render;
+    private Method renderTranslucent;
     private Method finish;
     private boolean unavailable;
 
@@ -53,6 +54,22 @@ final class VoxyPortalTerrain implements AutoCloseable {
         }
     }
 
+    boolean supportsTranslucency() {
+        return renderTranslucent != null;
+    }
+
+    void renderTranslucent(UUID path, int frame, int target, int opaqueDepth, int lodDistances, int contexts,
+                           float depthProjection, long[] nearSections) {
+        if (renderTranslucent == null || renderer == null) return;
+        try {
+            renderTranslucent.invoke(renderer, path, frame, target, opaqueDepth, lodDistances, contexts,
+                depthProjection, nearSections);
+        } catch (ReflectiveOperationException failure) {
+            LogUtils.getLogger().error("Voxy could not draw destination translucent terrain", failure);
+            renderTranslucent = null;
+        }
+    }
+
     private boolean open() {
         if (unavailable) return false;
         if (renderer != null) return true;
@@ -62,6 +79,12 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 Matrix4fc.class, Matrix4fc.class, double.class, double.class, double.class, Matrix4fc.class, Matrix3fc.class,
                 Vector4fc.class, Vector4ic.class, int.class, int.class, int.class, int.class, int.class, int.class);
             finish = type.getMethod("finish", int.class);
+            try {
+                renderTranslucent = type.getMethod("renderTranslucent", UUID.class, int.class, int.class, int.class,
+                    int.class, int.class, float.class, long[].class);
+            } catch (NoSuchMethodException olderVersion) {
+                renderTranslucent = null;
+            }
             renderer = (AutoCloseable) type.getConstructor().newInstance();
             return true;
         } catch (ClassNotFoundException unavailableVersion) {
