@@ -24,10 +24,26 @@ public final class BlissPortalLighting implements AutoCloseable {
     private int owners;
     private int entryDepth;
     private int emptyOwnerTexture;
+    private int lodDistance;
+    private int lodStamp;
 
     public void beginFrame() {
         active = null;
         rendering = this;
+        lodDistance = lodStamp = 0;
+    }
+
+    void voxyDistances(int texture, int stamp) {
+        lodDistance = texture;
+        lodStamp = stamp;
+    }
+
+    public static int lodDistanceTexture() {
+        return active == null ? 0 : active.lodDistance;
+    }
+
+    public static int lodDistanceStamp() {
+        return active == null ? 0 : active.lodStamp;
     }
 
     void ready(BlissPortalMask.View candidate, Matrix3fc toSource, float scale) {

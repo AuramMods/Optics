@@ -41,7 +41,8 @@ abstract class BlissPortalFrameMixin {
         boolean taa = options.getBooleanValueOrDefault("TAA");
         float scale = taa && options.getBooleanValueOrDefault("TAA_UPSCALING")
             ? Float.parseFloat(options.getStringValueOrDefault("SCALE_FACTOR")) : 1.0F;
-        int jitter = taa ? SystemTimeUniforms.COUNTER.getAsInt() & 7 : -1;
+        int frame = SystemTimeUniforms.COUNTER.getAsInt();
+        int jitter = taa ? frame & 7 : -1;
         var state = CapturedRenderingState.INSTANCE;
         var view = state.getGbufferModelView();
         var projection = state.getGbufferProjection();
@@ -50,7 +51,7 @@ abstract class BlissPortalFrameMixin {
                 renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(), scale,
                 jitter, SystemTimeUniforms.TIMER.getFrameTimeCounter());
         }
-        optics$terrain.render(optics$mask, view, projection, scale, jitter, renderTargets,
+        optics$terrain.render(optics$mask, view, projection, scale, jitter, frame, renderTargets,
             ((IrisRenderingPipeline) (Object) this).getFlippedAfterPrepare(), optics$lighting);
     }
 

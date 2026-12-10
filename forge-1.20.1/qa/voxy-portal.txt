@@ -1,0 +1,28 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server forceload add 144 0 176 145
+server execute in minecraft:the_nether run forceload add -8 -4 8 12
+wait 8
+server fill 144 80 -4 176 80 16 minecraft:smooth_stone
+server fill 148 77 128 172 92 128 minecraft:lime_wool
+server fill 158 77 128 162 92 128 minecraft:sea_lantern
+server execute in minecraft:the_nether run fill -8 81 -4 8 92 12 minecraft:air
+server execute in minecraft:the_nether run fill -8 80 -4 8 80 12 minecraft:smooth_stone
+wait 12
+server execute in minecraft:the_nether run tp @p 0.5 81 5 180 0
+wait 8
+capture without-portal
+server execute in minecraft:the_nether run optics create -3 81 0 south 157 81 0 north 7 6 destination minecraft:overworld
+server execute as @p at @s run optics edge plain
+wait 26
+capture ridge-through-portal
+server fill 148 77 128 172 92 128 minecraft:magenta_wool replace minecraft:lime_wool
+wait 16
+capture edited-ridge-through-portal
+server execute in minecraft:overworld run tp @p 160.5 81 -4 0 0
+wait 16
+server execute as @p at @s run optics remove
+wait 5
+capture ridge-direct

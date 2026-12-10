@@ -17,5 +17,6 @@ abstract class BlissPortalUniformsMixin {
     @Inject(method = "addDynamicUniforms", at = @At("HEAD"))
     private static void optics$addPortalUniforms(DynamicUniformHolder uniforms, FogMode mode, CallbackInfo callback) {
         uniforms.uniform1b(UniformUpdateFrequency.PER_FRAME, "opticsPortalDataReady", BlissPortalLighting::available);
+        uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "opticsPortalLodStamp", BlissPortalLighting::lodDistanceStamp);
     }
 }

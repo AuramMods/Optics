@@ -24,6 +24,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private static final int[] TERRAIN_TARGETS = {1, 8, 15};
 
     private final PortalTerrainCache cache = new PortalTerrainCache();
+    private final VoxyPortalTerrain voxy = new VoxyPortalTerrain();
     private RenderTargets targets;
     private GlFramebuffer framebuffer;
     private TerrainProgram terrain;
@@ -33,9 +34,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private int probeFrames;
     private boolean failed;
 
-    public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame,
+    public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
                        RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
         cache.collectChanges();
+        voxy.finish(frame);
         if (failed || mask.texture() == 0 || ClientPortalViews.sectionKeys().isEmpty()) {
             return;
         }
@@ -105,10 +107,15 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     var path = Destination.of(candidate.root(), new Vec3d(eye.x, eye.y, eye.z), projectionView, view);
                     int submitted = drawView(candidate, path, scale, BlissPortalMask.jitterX(jitterFrame, width),
                         BlissPortalMask.jitterY(jitterFrame, height), stack);
-                    if (submitted > 0) {
+                    if (submitted >= 0) {
                         lighting.ready(candidate, path.sourceRotation(), path.sourceToDestinationScale());
+                        int stamp = (frame & 0x3FFFFF) + 1;
+                        int distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
+                            renderTargets.getDepthTexture(), scale, BlissPortalMask.jitterX(jitterFrame, width),
+                            BlissPortalMask.jitterY(jitterFrame, height));
+                        if (distance != 0) lighting.voxyDistances(distance, stamp);
                     }
-                    draws += submitted;
+                    draws += Math.max(0, submitted);
                 }
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
@@ -154,8 +161,25 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
                          MemoryStack stack) {
         int draws = 0;
+        var target = candidate.root().target().opening();
+        var center = new PortalSection.Key(target.dimension(), SectionPos.asLong(target.origin()));
+        if (!cache.sections().containsKey(center)) return -1;
         var bounds = candidate.bounds();
         var frustum = new FrustumIntersection(path.projection());
+        glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
+        glScissor(bounds.x(), bounds.y(), bounds.width(), bounds.height());
+        glDepthFunc(GL_ALWAYS);
+        for (int i = 0; i < TERRAIN_TARGETS.length; i++) {
+            glColorMaski(i, false, false, false, false);
+        }
+        glUseProgram(clearProgram);
+        glUniform1ui(clearView, candidate.id());
+        glBindVertexArray(clearVao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        for (int i = 0; i < TERRAIN_TARGETS.length; i++) {
+            glColorMaski(i, true, true, true, true);
+        }
+        glDepthFunc(GL_LESS);
         for (var entry : cache.sections().entrySet()) {
             var mesh = entry.getValue().mesh();
             if (mesh == null || !entry.getKey().dimension().equals(candidate.root().target().opening().dimension())) {
@@ -176,20 +200,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 continue;
             }
             if (draws++ == 0) {
-                glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
-                glScissor(bounds.x(), bounds.y(), bounds.width(), bounds.height());
-                glDepthFunc(GL_ALWAYS);
-                for (int i = 0; i < TERRAIN_TARGETS.length; i++) {
-                    glColorMaski(i, false, false, false, false);
-                }
-                glUseProgram(clearProgram);
-                glUniform1ui(clearView, candidate.id());
-                glBindVertexArray(clearVao);
-                glDrawArrays(GL_TRIANGLES, 0, 3);
-                for (int i = 0; i < TERRAIN_TARGETS.length; i++) {
-                    glColorMaski(i, true, true, true, true);
-                }
-                glDepthFunc(GL_LESS);
                 glUseProgram(terrain.id());
                 glUniform1ui(terrain.viewId(), candidate.id());
                 glUniform1f(terrain.scale(), scale);
@@ -203,9 +213,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             glBindVertexArray(mesh.vao());
             glDrawElements(GL_TRIANGLES, mesh.indices(), GL_UNSIGNED_INT, 0L);
         }
-        if (draws > 0) {
-            glEndConditionalRender();
-        }
+        glEndConditionalRender();
         return draws;
     }
 
@@ -261,6 +269,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     @Override
     public void close() {
+        voxy.close();
         cache.close();
         if (framebuffer != null) {
             targets.destroyFramebuffer(framebuffer);
@@ -279,7 +288,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private record TerrainProgram(int id, int viewId, int projection, int sourceRotation, int viewRotation,
                                   int sectionOffset, int exitPlane, int scale, int jitter) {}
 
-    private record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
+    record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
                                Matrix3f sourceRotation, Matrix3f viewRotation) {
         static Destination of(PortalViews.Root root, Vec3d eye, Matrix4fc projectionView, Matrix4fc view) {
             var source = root.source().opening().definition(root.source().id(), root.target().id());
