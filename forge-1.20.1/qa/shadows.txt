@@ -1,0 +1,39 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server weather clear
+server execute in minecraft:the_nether run forceload add -12 -9 12 14
+server execute in minecraft:the_nether run fill -12 80 -9 12 80 14 minecraft:smooth_quartz
+server execute in minecraft:the_nether run fill -12 81 -9 12 95 14 minecraft:air
+server execute in minecraft:overworld run forceload add 146 -10 175 25
+server execute in minecraft:overworld run fill 146 80 -10 175 80 25 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 146 81 -10 175 95 25 minecraft:air
+server execute in minecraft:overworld run fill 158 92 4 162 92 8 minecraft:stone
+server execute in minecraft:the_nether run tp @p 0.5 85 5 180 19
+hide-hud
+freeze-shader-time 0
+snapshot
+server execute in minecraft:the_nether run optics create -3 81 0 south 157 81 0 north 7 7 destination minecraft:overworld
+wait 25
+capture noon-shadow
+server execute in minecraft:overworld run fill 158 92 4 162 92 8 minecraft:air
+wait 12
+capture noon-open
+server execute in minecraft:overworld run fill 158 92 4 162 92 8 minecraft:stone
+server time set 8300
+wait 12
+capture afternoon-shadow
+server execute in minecraft:overworld run fill 158 92 4 162 92 8 minecraft:air
+wait 12
+capture afternoon-open
+server execute in minecraft:the_nether run fill -4 81 2 4 92 2 minecraft:stone
+wait 3
+server time set noon
+server execute in minecraft:overworld run fill 158 92 4 162 92 8 minecraft:stone
+wait 8
+capture occluded
+server execute in minecraft:the_nether run fill -4 81 2 4 92 2 minecraft:air
+wait 12
+capture revealed
+snapshot

@@ -1,0 +1,257 @@
+package art.arcane.portalforge;
+
+import art.arcane.optics.math.Vec3d;
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.SectionPos;
+import net.minecraft.resources.ResourceLocation;
+import org.joml.FrustumIntersection;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.joml.Vector3f;
+import org.lwjgl.system.MemoryStack;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.lwjgl.opengl.GL45C.*;
+
+/** Light-space depth of resident destination casters. Each tile is shared by views of its world region. */
+final class PortalShadowAtlas implements AutoCloseable {
+    private static final boolean PROBE = Boolean.getBoolean("optics.portal.shadowProbe");
+    private static final int TILES_PER_ROW = 4;
+    private static final int TILE_SIZE = 512;
+    private static final float HALF_WIDTH = 48.0F;
+    private static final float HALF_DEPTH = 128.0F;
+    private static final int SUN_STEPS = 2048;
+    private static final double SUN_STEP = 2 * Math.PI / SUN_STEPS;
+    private static final int CELL_BLOCKS = 16;
+
+    private final Tile[] tiles = new Tile[TILES_PER_ROW * TILES_PER_ROW];
+    private final Map<Region, Tile> regions = new HashMap<>();
+    private long frame;
+    private int texture;
+    private int framebuffer;
+    private int clearProgram;
+    private int clearVao;
+    private int casterProgram;
+    private int casterProjection;
+    private int casterOffset;
+    private long confirmedDraws;
+
+    void beginFrame() {
+        frame++;
+        for (var tile : tiles) {
+            if (tile == null) continue;
+            tile.apertures.clear();
+            if (tile.pending && glGetQueryObjecti(tile.query, GL_QUERY_RESULT_AVAILABLE) != GL_FALSE) {
+                tile.pending = false;
+                if (glGetQueryObjecti(tile.query, GL_QUERY_RESULT) != GL_FALSE) {
+                    tile.drawn = tile.submitted;
+                    confirmedDraws++;
+                }
+            }
+        }
+    }
+
+    Sample request(BlissPortalMask.View view, BlissPortalTerrain.Destination path, float sunAngle) {
+        if (Math.cos(sunAngle) <= 0.0) return null;
+        var opening = view.root().target().opening();
+        var anchor = path.exit();
+        var region = new Region(opening.dimension(), cell(anchor.x()), cell(anchor.y()), cell(anchor.z()),
+            (int) Math.round(sunAngle / SUN_STEP) & (SUN_STEPS - 1));
+        var tile = regions.get(region);
+        if (tile == null) {
+            tile = allocate(region);
+            if (tile == null) return null;
+        }
+        tile.used = frame;
+        tile.apertures.add(view.query());
+        var eye = path.eye().subtract(region.anchor());
+        var toDestination = new Matrix4f(path.sourceRotation()).transpose().scale(path.sourceToDestinationScale())
+            .setTranslation((float) eye.x(), (float) eye.y(), (float) eye.z());
+        return new Sample(tile.index + 1, new Matrix4f(tile.projection).mul(toDestination));
+    }
+
+    int render(PortalTerrainCache cache, MemoryStack stack) {
+        if (regions.isEmpty()) return 0;
+        int requested = 0;
+        int reused = 0;
+        for (var tile : tiles) {
+            if (tile == null || tile.used != frame) continue;
+            requested++;
+            long revision = cache.shadowRevision(tile.region.world());
+            if (tile.drawn == revision) {
+                reused++;
+            } else {
+                draw(tile, cache, revision, stack);
+            }
+        }
+        if (PROBE && requested != 0 && frame % 60 == 0) {
+            LogUtils.getLogger().info("Optics shadow probe tiles={} reused={} confirmed={}", requested, reused, confirmedDraws);
+        }
+        return requested == 0 ? 0 : texture;
+    }
+
+    private Tile allocate(Region region) {
+        int candidate = -1;
+        for (int i = 0; i < tiles.length; i++) {
+            var tile = tiles[i];
+            if (tile == null) {
+                candidate = i;
+                break;
+            }
+            if (tile.used != frame && (candidate < 0 || tile.used < tiles[candidate].used)) candidate = i;
+        }
+        if (candidate < 0) return null;
+        var previous = tiles[candidate];
+        int query = previous == null ? glGenQueries() : previous.query;
+        if (previous != null) regions.remove(previous.region);
+        var tile = new Tile(candidate, query, region);
+        tiles[candidate] = tile;
+        regions.put(region, tile);
+        return tile;
+    }
+
+    private void draw(Tile tile, PortalTerrainCache cache, long revision, MemoryStack stack) {
+        int knownVisible = 0;
+        for (int query : tile.apertures) {
+            if (glGetQueryObjecti(query, GL_QUERY_RESULT_AVAILABLE) != GL_FALSE
+                && glGetQueryObjecti(query, GL_QUERY_RESULT) != GL_FALSE) {
+                knownVisible = query;
+                break;
+            }
+        }
+        prepare();
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+        int x = tile.index % TILES_PER_ROW * TILE_SIZE;
+        int y = tile.index / TILES_PER_ROW * TILE_SIZE;
+        glViewport(x, y, TILE_SIZE, TILE_SIZE);
+        glScissor(x, y, TILE_SIZE, TILE_SIZE);
+        glBeginQuery(GL_ANY_SAMPLES_PASSED, tile.query);
+        try {
+            // A positive aperture is sufficient. If results are in flight, let the GPU decide.
+            if (knownVisible != 0) {
+                drawCasters(tile, cache, stack, knownVisible);
+            } else {
+                for (int query : tile.apertures) {
+                    if (glGetQueryObjecti(query, GL_QUERY_RESULT_AVAILABLE) == GL_FALSE
+                        || glGetQueryObjecti(query, GL_QUERY_RESULT) != GL_FALSE) {
+                        drawCasters(tile, cache, stack, query);
+                    }
+                }
+            }
+        } finally {
+            glEndQuery(GL_ANY_SAMPLES_PASSED);
+        }
+        tile.submitted = revision;
+        tile.pending = true;
+    }
+
+    private void drawCasters(Tile tile, PortalTerrainCache cache, MemoryStack stack, int aperture) {
+        glBeginConditionalRender(aperture, GL_QUERY_WAIT);
+        try {
+            glDepthFunc(GL_ALWAYS);
+            glUseProgram(clearProgram);
+            glBindVertexArray(clearVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glDepthFunc(GL_LESS);
+            glUseProgram(casterProgram);
+            glUniformMatrix4fv(casterProjection, false, tile.projection.get(stack.mallocFloat(16)));
+            var anchor = tile.region.anchor();
+            for (var entry : cache.sections().entrySet()) {
+                var mesh = entry.getValue().mesh();
+                if (mesh == null || !entry.getKey().dimension().equals(tile.region.world())) continue;
+                var section = SectionPos.of(entry.getKey().section());
+                float x = (float) (section.minBlockX() - anchor.x());
+                float y = (float) (section.minBlockY() - anchor.y());
+                float z = (float) (section.minBlockZ() - anchor.z());
+                if (!tile.frustum.testAab(x, y, z, x + 16, y + 16, z + 16)) continue;
+                glUniform3f(casterOffset, x, y, z);
+                glBindVertexArray(mesh.vao());
+                glDrawElements(GL_TRIANGLES, mesh.indices(), GL_UNSIGNED_INT, 0L);
+            }
+        } finally {
+            glEndConditionalRender();
+        }
+    }
+
+    private void prepare() {
+        if (framebuffer != 0) return;
+        int size = TILES_PER_ROW * TILE_SIZE;
+        texture = glCreateTextures(GL_TEXTURE_2D);
+        glTextureStorage2D(texture, 1, GL_DEPTH_COMPONENT32F, size, size);
+        glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        framebuffer = glCreateFramebuffers();
+        glNamedFramebufferTexture(framebuffer, GL_DEPTH_ATTACHMENT, texture, 0);
+        glNamedFramebufferDrawBuffer(framebuffer, GL_NONE);
+        glNamedFramebufferReadBuffer(framebuffer, GL_NONE);
+        if (glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            throw new IllegalStateException("Incomplete Optics shadow atlas framebuffer");
+        }
+        clearProgram = BlissPortalMask.link("terrain_depth.vert", "shadow_clear.frag");
+        clearVao = glGenVertexArrays();
+        casterProgram = BlissPortalMask.link("terrain.vert", "shadow_caster.frag");
+        casterProjection = glGetUniformLocation(casterProgram, "destinationProjection");
+        casterOffset = glGetUniformLocation(casterProgram, "sectionOffset");
+        glUseProgram(casterProgram);
+        glUniform1i(glGetUniformLocation(casterProgram, "blockAtlas"), 0);
+        glUniform1f(glGetUniformLocation(casterProgram, "renderScale"), 1.0F);
+    }
+
+    private static int cell(double coordinate) {
+        return (int) Math.floor(coordinate / CELL_BLOCKS);
+    }
+
+    @Override
+    public void close() {
+        for (int i = 0; i < tiles.length; i++) {
+            if (tiles[i] != null) glDeleteQueries(tiles[i].query);
+            tiles[i] = null;
+        }
+        regions.clear();
+        glDeleteVertexArrays(clearVao);
+        glDeleteProgram(clearProgram);
+        glDeleteProgram(casterProgram);
+        glDeleteFramebuffers(framebuffer);
+        glDeleteTextures(texture);
+        clearVao = clearProgram = casterProgram = framebuffer = texture = 0;
+    }
+
+    record Sample(int tile, Matrix4fc fromSource) {}
+
+    private record Region(ResourceLocation world, int x, int y, int z, int sun) {
+        Vec3d anchor() {
+            return new Vec3d((x + 0.5) * CELL_BLOCKS, (y + 0.5) * CELL_BLOCKS, (z + 0.5) * CELL_BLOCKS);
+        }
+
+        Matrix4f projection() {
+            double angle = sun * SUN_STEP;
+            var ray = new Vector3f((float) Math.sin(angle), -(float) Math.cos(angle), 0);
+            return new Matrix4f().ortho(-HALF_WIDTH, HALF_WIDTH, -HALF_WIDTH, HALF_WIDTH, -HALF_DEPTH, HALF_DEPTH)
+                .lookAlong(ray, new Vector3f(0, 0, 1));
+        }
+    }
+
+    private static final class Tile {
+        final int index;
+        final int query;
+        final Region region;
+        final Matrix4f projection;
+        final FrustumIntersection frustum;
+        final ArrayList<Integer> apertures = new ArrayList<>();
+        long used;
+        long drawn = -1;
+        long submitted;
+        boolean pending;
+
+        Tile(int index, int query, Region region) {
+            this.index = index;
+            this.query = query;
+            this.region = region;
+            this.projection = region.projection();
+            this.frustum = new FrustumIntersection(projection);
+        }
+    }
+}

@@ -68,6 +68,14 @@ The [Voxy shoreline replay](../forge-1.20.1/qa/voxy-translucency.txt) floods a m
 
 Water boundaries are integrated for the winning path. Fog and translucency along earlier segments between nested openings need the ancestor entry distances.
 
+### Destination sun shadows
+
+After resolving the portal paths, Optics renders resident opaque and cutout sections into a shared light-space depth atlas. A tile covers a 96-block square in light space. Compatible openings share a tile by dimension, 16-block region and sampled sun direction. Section changes invalidate the affected world's tiles. The aperture query gates rasterization, and a separate query confirms asynchronously that the tile was drawn before it can be reused. The atlas stays pooled across frames and closes with the Bliss pipeline.
+
+The lighting table supplies a source-camera-to-light-space transform for each view. Bliss applies it to the reconstructed receiver position and filters destination depth in its existing lighting pass. Each depth tap follows the receiver plane, which matters for flat floors at low sun angles. Light-space rasterization includes casters outside the camera frustum. Screen-space contact shadows have depth only for surfaces visible from the camera.
+
+The current atlas covers streamed near terrain. Voxy and moving actors still need to contribute caster depth. The [shadow replay](../forge-1.20.1/qa/shadows.txt) compares an offscreen roof at noon and in the afternoon, then edits the roof while the portal is covered. Run it with the hidden client at 1280 × 720 and `-Doptics.portal.shadowProbe=true -Doptics.portal.terrainProbe=true`. [verify_shadows.py](../forge-1.20.1/qa/verify_shadows.py) checks the image differences and confirms that the dirty tile redraws after reveal.
+
 ### Moving Create carriages
 
 The server samples Create's registered trains in the authorized destination regions. Voxy supplies the carriage anchors, rotations, saved block geometry, and bogey poses. A carriage keeps the same destination actor ID when its live entity loads or unloads. Optics sends the body when its geometry revision changes and interpolates each pose along with the other portal actors.

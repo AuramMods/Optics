@@ -35,6 +35,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private final PortalTerrainCache cache = new PortalTerrainCache();
     private final VoxyPortalTerrain voxy = new VoxyPortalTerrain();
     private final BlissPortalTranslucency translucency = new BlissPortalTranslucency();
+    private final PortalShadowAtlas shadows = new PortalShadowAtlas();
     private RenderTargets targets;
     private GlFramebuffer framebuffer;
     private TerrainProgram terrain;
@@ -56,6 +57,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             return;
         }
 
+        shadows.beginFrame();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var viewport = stack.mallocInt(4);
             var scissorBox = stack.mallocInt(4);
@@ -137,7 +139,13 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     try (var viewStack = MemoryStack.stackPush()) {
                         draws += drawView(candidate, path, scale, jitterX, jitterY, motionTime, viewStack);
                     }
-                    lighting.ready(candidate, path.sourceRotation(), path.sourceToDestinationScale());
+                    var environment = ClientPortalViews.environment(candidate.root().target().id());
+                    if (environment != null) {
+                        var state = environment.state();
+                        var shadow = state.dimension().hasSkyLight()
+                            ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
+                        lighting.ready(candidate, path, state, shadow);
+                    }
                     int distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
                         nearDepth, scale, jitterX, jitterY);
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
@@ -146,6 +154,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         link -> hasCenter(link) && ClientPortalViews.environment(link.target().id()) != null);
                 }
                 ClientPortalViews.demand(demand);
+                lighting.shadowAtlas(shadows.render(cache, stack));
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws, scale);
@@ -412,6 +421,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     @Override
     public void close() {
+        shadows.close();
         translucency.close();
         voxy.close();
         cache.close();
