@@ -18,6 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -29,8 +30,10 @@ final class PortalTerrainCache implements AutoCloseable {
 
     private final Map<PortalSection.Key, Resident> sections = new HashMap<>();
     private final Map<BlockState, GpuMesh> rotorMeshes = new HashMap<>();
+    private final Map<UUID, ActorMesh> actors = new HashMap<>();
     private final Set<PortalSection.Key> dirty = new LinkedHashSet<>();
     private long generation = -1;
+    private long actorGeneration = -1;
     private Pending pending;
     private int indices;
     private int indexQuads;
@@ -50,6 +53,16 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     void collectChanges() {
+        long actorNow = ClientPortalActors.generation();
+        if (actorGeneration != actorNow) {
+            actorGeneration = actorNow;
+            actors.entrySet().removeIf(entry -> {
+                var actor = entry.getValue();
+                if (actor.shape == ClientPortalActors.shape(entry.getKey())) return false;
+                actor.release();
+                return true;
+            });
+        }
         long now = ClientPortalViews.sectionGeneration();
         if (now == generation) {
             return;
@@ -113,6 +126,31 @@ final class PortalTerrainCache implements AutoCloseable {
             rotorMeshes.put(state, data.hasRemaining() ? upload(data) : null);
         }
         return rotorMeshes.get(state);
+    }
+
+    ActorMesh actor(PortalContraptions.Shape shape) {
+        ActorMesh actor = actors.get(shape.entity());
+        if (actor == null) {
+            long builds = actors.values().stream().filter(value -> value.build != null).count();
+            if (builds >= 2) return null;
+            var dispatcher = Minecraft.getInstance().getBlockRenderer();
+            var build = CompletableFuture.supplyAsync(() -> PortalTerrainMesh.buildActor(dispatcher, shape),
+                Util.backgroundExecutor());
+            actors.put(shape.entity(), new ActorMesh(shape, build));
+            return null;
+        }
+        if (actor.build != null && actor.build.isDone()) {
+            try {
+                var built = actor.build.join();
+                actor.radius = built.radius();
+                if (built.vertices().hasRemaining()) actor.mesh = upload(built.vertices());
+            } catch (CompletionException failure) {
+                LOGGER.error("Could not bake portal contraption {}", shape.entity(), failure.getCause());
+            } finally {
+                actor.build = null;
+            }
+        }
+        return actor;
     }
 
     private void replace(PortalSection.Key key, Resident resident) {
@@ -185,6 +223,9 @@ final class PortalTerrainCache implements AutoCloseable {
             if (mesh != null) mesh.release();
         });
         rotorMeshes.clear();
+        actors.values().forEach(ActorMesh::release);
+        actors.clear();
+        actorGeneration = -1;
         dirty.clear();
         generation = -1;
         if (pending != null) {
@@ -205,6 +246,23 @@ final class PortalTerrainCache implements AutoCloseable {
 
     record Resident(PortalTerrainMesh inputs, GpuMesh mesh, List<PortalTerrainMesh.Rotor> rotors) {
         void release() {
+            if (mesh != null) mesh.release();
+        }
+    }
+
+    static final class ActorMesh {
+        private final PortalContraptions.Shape shape;
+        private CompletableFuture<PortalTerrainMesh.BuiltActor> build;
+        GpuMesh mesh;
+        float radius;
+
+        private ActorMesh(PortalContraptions.Shape shape, CompletableFuture<PortalTerrainMesh.BuiltActor> build) {
+            this.shape = shape;
+            this.build = build;
+        }
+
+        private void release() {
+            if (build != null) build.cancel(false);
             if (mesh != null) mesh.release();
         }
     }

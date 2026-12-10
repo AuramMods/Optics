@@ -182,6 +182,7 @@ public final class ClientPortalViews {
 
     private static void reset() {
         snapshot = null;
+        ClientPortalActors.reset();
         graph = null;
         targets = Map.of();
         links = Map.of();

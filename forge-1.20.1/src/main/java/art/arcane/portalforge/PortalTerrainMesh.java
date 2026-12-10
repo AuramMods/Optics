@@ -99,6 +99,8 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     record Built(ByteBuffer vertices, List<Rotor> rotors) {}
 
+    record BuiltActor(ByteBuffer vertices, float radius) {}
+
     Built build(BlockRenderDispatcher renderer) {
         var vertices = new Vertices();
         var rotors = new ArrayList<Rotor>();
@@ -151,18 +153,44 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
         pose.translate(-0.5F, -0.5F, -0.5F);
         var random = RandomSource.create(0);
         for (var model : RotorModels.models(state)) {
-            for (var face : Direction.values()) {
-                random.setSeed(0);
-                for (var quad : model.getQuads(null, face, random)) {
-                    vertices.putBulkData(pose.last(), quad, 1, 1, 1, 0, 0);
-                }
-            }
-            random.setSeed(0);
-            for (var quad : model.getQuads(null, null, random)) {
+            appendModel(vertices, model, null, pose, random, 0);
+        }
+        return vertices.buffer.flip();
+    }
+
+    static BuiltActor buildActor(BlockRenderDispatcher dispatcher, PortalContraptions.Shape shape) {
+        var vertices = new Vertices();
+        var poses = new PoseStack();
+        var random = RandomSource.create(0);
+        double radiusSquared = 0;
+        for (var part : shape.parts()) {
+            var state = Block.stateById(part.state());
+            if (state.getRenderShape() != RenderShape.MODEL) continue;
+            var position = part.position();
+            double x = Math.abs((double) position.getX()) + 1;
+            double y = Math.abs((double) position.getY()) + 1;
+            double z = Math.abs((double) position.getZ()) + 1;
+            radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
+            poses.pushPose();
+            poses.translate(position.getX(), position.getY(), position.getZ());
+            appendModel(vertices, dispatcher.getBlockModel(state), state, poses, random, state.getSeed(position));
+            poses.popPose();
+        }
+        return new BuiltActor(vertices.buffer.flip(), (float) Math.sqrt(radiusSquared));
+    }
+
+    private static void appendModel(Vertices vertices, BakedModel model, BlockState state, PoseStack pose,
+                                    RandomSource random, long seed) {
+        for (var face : Direction.values()) {
+            random.setSeed(seed);
+            for (var quad : model.getQuads(state, face, random)) {
                 vertices.putBulkData(pose.last(), quad, 1, 1, 1, 0, 0);
             }
         }
-        return vertices.buffer.flip();
+        random.setSeed(seed);
+        for (var quad : model.getQuads(state, null, random)) {
+            vertices.putBulkData(pose.last(), quad, 1, 1, 1, 0, 0);
+        }
     }
 
     private static final class RotorModels {

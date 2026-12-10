@@ -10,6 +10,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.joml.AxisAngle4f;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -18,6 +19,7 @@ import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -40,6 +42,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private int clearVao;
     private int probeFrames;
     private int rotorProbeDraws;
+    private int actorProbeDraws;
     private boolean failed;
 
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
@@ -118,6 +121,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 int nearDepth = renderTargets.getDepthTexture();
                 Set<UUID> demand = new LinkedHashSet<>();
                 int draws = 0;
+                long motionTime = System.nanoTime();
                 // Resolving a parent appends its children to the queue.
                 for (int index = 0; index < mask.views().size(); index++) {
                     var candidate = mask.views().get(index);
@@ -129,7 +133,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     if (!hasCenter(candidate.root())) continue;
                     var path = Destination.of(candidate, rootEye, projectionView, view);
                     try (var viewStack = MemoryStack.stackPush()) {
-                        draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack);
+                        draws += drawView(candidate, path, scale, jitterX, jitterY, motionTime, viewStack);
                     }
                     lighting.ready(candidate, path.sourceRotation(), path.sourceToDestinationScale());
                     int distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
@@ -181,17 +185,18 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
-                         MemoryStack stack) {
+                         long motionTime, MemoryStack stack) {
         int draws = 0;
-        boolean bound = false;
         var frustum = new FrustumIntersection(path.projection());
         glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
         clearDepth(candidate);
+        boolean bound = false;
+        var dimension = candidate.root().target().opening().dimension();
+        var plane = path.clipNormal();
         for (var entry : cache.sections().entrySet()) {
             var resident = entry.getValue();
             var mesh = resident.mesh();
-            if ((mesh == null && resident.rotors().isEmpty())
-                || !entry.getKey().dimension().equals(candidate.root().target().opening().dimension())) {
+            if ((mesh == null && resident.rotors().isEmpty()) || !entry.getKey().dimension().equals(dimension)) {
                 continue;
             }
             var section = SectionPos.of(entry.getKey().section());
@@ -201,7 +206,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
             if (!frustum.testAab(x, y, z, x + 16, y + 16, z + 16)) {
                 continue;
             }
-            var plane = path.clipNormal();
             float distance = (float) ((section.minBlockX() - path.exit().x()) * plane.x()
                 + (section.minBlockY() - path.exit().y()) * plane.y()
                 + (section.minBlockZ() - path.exit().z()) * plane.z());
@@ -210,13 +214,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             }
             if (!bound) {
                 bound = true;
-                glUseProgram(terrain.id());
-                glUniform1ui(terrain.viewId(), candidate.id());
-                glUniform1f(terrain.scale(), scale);
-                glUniform2f(terrain.jitter(), jitterX, jitterY);
-                glUniformMatrix4fv(terrain.projection(), false, path.projection().get(stack.mallocFloat(16)));
-                glUniformMatrix3fv(terrain.sourceRotation(), false, path.sourceRotation().get(stack.mallocFloat(9)));
-                glUniformMatrix3fv(terrain.viewRotation(), false, path.viewRotation().get(stack.mallocFloat(9)));
+                bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             }
             if (mesh != null) {
                 glUniform1i(terrain.rotating(), 0);
@@ -237,7 +235,55 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 }
             }
         }
+        var actors = ClientPortalActors.in(dimension);
+        if (!actors.isEmpty()) {
+            if (!bound) bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
+            draws += drawActors(actors, path, frustum, motionTime);
+        }
         glEndConditionalRender();
+        return draws;
+    }
+
+    private void bindTerrain(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
+                             MemoryStack stack) {
+        glUseProgram(terrain.id());
+        glUniform1ui(terrain.viewId(), candidate.id());
+        glUniform1f(terrain.scale(), scale);
+        glUniform2f(terrain.jitter(), jitterX, jitterY);
+        glUniformMatrix4fv(terrain.projection(), false, path.projection().get(stack.mallocFloat(16)));
+        glUniformMatrix3fv(terrain.sourceRotation(), false, path.sourceRotation().get(stack.mallocFloat(9)));
+        glUniformMatrix3fv(terrain.viewRotation(), false, path.viewRotation().get(stack.mallocFloat(9)));
+    }
+
+    private int drawActors(List<ClientPortalActors.Track> actors, Destination path, FrustumIntersection frustum,
+                           long motionTime) {
+        int draws = 0;
+        var plane = path.clipNormal();
+        var rotation = new AxisAngle4f();
+        glUniform1i(terrain.rotating(), 1);
+        for (var track : actors) {
+            var actor = cache.actor(track.shape());
+            if (actor == null || actor.mesh == null) continue;
+            var pose = track.interpolate(motionTime);
+            var origin = pose.origin();
+            float x = (float) (origin.x - path.eye().x());
+            float y = (float) (origin.y - path.eye().y());
+            float z = (float) (origin.z - path.eye().z());
+            float distance = (float) ((origin.x - path.exit().x()) * plane.x()
+                + (origin.y - path.exit().y()) * plane.y() + (origin.z - path.exit().z()) * plane.z());
+            if (distance > actor.radius || !frustum.testSphere(x, y, z, actor.radius)) continue;
+            rotation.set(pose.rotation()).normalize();
+            glUniform4f(terrain.rotor(), rotation.x, rotation.y, rotation.z, rotation.angle);
+            glUniform2f(terrain.rotorLight(), (pose.light() & 15) * 16, (pose.light() >>> 4) * 16);
+            glUniform3f(terrain.sectionOffset(), x, y, z);
+            glUniform4f(terrain.exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(), distance);
+            draw(actor.mesh);
+            draws++;
+            if (ROTOR_PROBE && actorProbeDraws++ % 60 == 0) {
+                LOGGER.info("Optics Create contraption probe entity={} dimension={} origin={} rotation={} uploads={}",
+                    pose.entity(), pose.dimension(), origin, rotation, cache.uploads());
+            }
+        }
         return draws;
     }
 

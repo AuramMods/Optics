@@ -1,0 +1,31 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server forceload add 0 0 15 15
+server forceload add 216 0 238 28
+wait 6
+server fill 1 80 0 15 80 15 minecraft:quartz_block
+server fill 216 80 1 238 80 22 minecraft:quartz_block
+server fill 218 81 18 231 89 18 minecraft:quartz_block
+server tp @p 8.5 81 12.5 180 0
+server optics create 5 81 8 south 221 81 8 north 7 6
+server execute as @p at @s run optics edge plain
+server setblock 224 83 13 create:mechanical_bearing[facing=south]
+server fill 224 83 14 225 83 14 minecraft:slime_block
+server setblock 226 83 14 minecraft:red_wool
+server setblock 225 84 14 minecraft:yellow_wool
+freeze-shader-time 0
+wait 8
+capture bearing-unpowered
+server setblock 224 83 12 create:creative_motor[facing=south]
+wait 8
+server execute if block 226 83 14 minecraft:air run say OPTICS_BEARING_ARM_ASSEMBLED
+capture bearing-moving-a
+wait 0.4
+capture bearing-moving-b
+wait 0.65
+capture bearing-moving-c
+server setblock 224 83 13 minecraft:air
+wait 6
+capture bearing-removed
