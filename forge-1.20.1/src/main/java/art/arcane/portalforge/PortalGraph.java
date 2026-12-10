@@ -76,13 +76,21 @@ final class PortalGraph {
         var observer = observers.computeIfAbsent(player, ignored -> new Observer());
         var dimension = player.serverLevel().dimension().location();
         if (roots.isEmpty() && observer.snapshot != null && observer.snapshot.dimension().equals(dimension)
-            && observer.snapshot.links().isEmpty()) return roots;
+            && observer.snapshot.links().isEmpty() && observer.accepted.isEmpty()) return roots;
+        if (observer.resolvedStore == storeRevision && observer.snapshot != null
+            && observer.snapshot.dimension().equals(dimension) && observer.roots.equals(roots)
+            && observer.resolvedDemand.equals(observer.demand)) return observer.accepted;
+
         var accepted = new LinkedHashMap<UUID, PortalViews.Root>();
         var offered = new LinkedHashMap<UUID, PortalViews.Root>();
-        var frontier = new ArrayDeque<>(roots);
+        var frontier = new ArrayDeque<PortalViews.Root>();
+        var queued = new HashSet<UUID>();
+        for (var root : roots) {
+            if (queued.add(root.source().id())) frontier.addLast(root);
+        }
         while (!frontier.isEmpty()) {
             var next = frontier.removeFirst();
-            if (accepted.putIfAbsent(next.source().id(), next) != null) continue;
+            accepted.put(next.source().id(), next);
             var exit = next.target();
             var links = neighborhoods.computeIfAbsent(exit.id(), ignored -> PortalViews.nearby(store,
                 exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS));
@@ -90,7 +98,7 @@ final class PortalGraph {
                 UUID source = link.source().id();
                 if (source.equals(exit.id())) continue;
                 if (offered.size() < MAX_LINKS) offered.putIfAbsent(source, link);
-                if (observer.demand.contains(source) && !accepted.containsKey(source)) frontier.addLast(link);
+                if (observer.demand.contains(source) && queued.add(source)) frontier.addLast(link);
             }
         }
         var links = offered.values().stream().sorted(Comparator.comparing(link -> link.source().id())).toList();
@@ -99,7 +107,11 @@ final class PortalGraph {
             observer.snapshot = new Snapshot(++revision, dimension, links);
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), observer.snapshot);
         }
-        return new ArrayList<>(accepted.values());
+        observer.roots = List.copyOf(roots);
+        observer.resolvedStore = storeRevision;
+        observer.resolvedDemand = observer.demand;
+        observer.accepted = List.copyOf(accepted.values());
+        return observer.accepted;
     }
 
     void forget(ServerPlayer player) {
@@ -115,6 +127,10 @@ final class PortalGraph {
     private static final class Observer {
         private Snapshot snapshot;
         private Set<UUID> demand = Set.of();
+        private long resolvedStore = -1;
+        private List<PortalViews.Root> roots = List.of();
+        private Set<UUID> resolvedDemand = Set.of();
+        private List<PortalViews.Root> accepted = List.of();
     }
 
     record Snapshot(long revision, ResourceLocation dimension, List<PortalViews.Root> links) {
