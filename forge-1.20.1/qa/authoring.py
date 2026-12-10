@@ -92,14 +92,19 @@ def main():
         first, second = match.groups()
         invoke(f"optics inspect {second}", rf"minecraft:overworld 0, 64, 4 facing east.*{first}")
         invoke(f"optics edge {second} plain", r"Portal edge set to plain")
+        invoke(f"optics shape {second} ring(1,0.35)", r"Portal shape set to ring\(outer=1,inner=0.35\)")
+        invoke(f"optics edge {first} wispy 0.25 1.5", r"Portal edge set to wispy")
         invoke("optics list", r"1 linked portal pair")
     with server(str(args.java.resolve()), work, "restart.log") as invoke:
         invoke("optics list", r"1 linked portal pair")
+        invoke(f"optics inspect {first}", r"Edge: wispy \(amplitude 0.25, speed 1.5\)")
+        invoke(f"optics inspect {second}", r"Shape: ring\(outer=1,inner=0.35\)")
+        invoke(f"optics edge {second} plain", r"Portal edge set to plain")
         invoke(f"optics inspect {first}", r"Edge: plain")
         invoke(f"optics remove {second}", rf"Removed linked portal {first}")
         invoke(f"optics inspect {first}", r"No portal found")
         invoke("optics list", r"0 linked portal pair")
-    print("Passed: create, inspect both endpoint IDs, persist edge mode across restart, and remove both ends.")
+    print("Passed: create, inspect both endpoint IDs, persist shape and edge controls across restart, and remove both ends.")
     if args.wand_probe:
         shutil.copy2(args.wand_probe, work / "mods" / args.wand_probe.name)
         with server(str(args.java.resolve()), work, "wand.log", "-Doptics.authoring.qa=wand") as invoke:

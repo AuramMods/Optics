@@ -1,0 +1,35 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server fill -10 81 -10 10 81 10 minecraft:quartz_block
+server forceload add 155 -6 167 12
+wait 5
+server fill 155 81 -6 167 81 12 minecraft:quartz_block
+server fill 157 82 5 163 87 5 minecraft:sea_lantern
+server tp @p 0.5 82 6.5 180 0
+freeze-shader-time 0
+wait 4
+capture shape-baseline
+server optics create -3 81 0 south 157 81 0 north 7 6
+server tp @p 0.5 82 4.5 180 0
+server execute as @p at @s run optics edge plain
+server tp @p 0.5 82 6.5 180 0
+wait 8
+capture shape-rectangle
+server tp @p 0.5 82 4.5 180 0
+server execute as @p at @s run optics shape aim ring(1,0.53)
+server tp @p 0.5 82 6.5 180 0
+wait 6
+capture shape-ring
+server tp @p 0.5 82 4.5 151 0
+server execute as @p at @s run optics edge wispy 0.36 0
+server tp @p 0.5 82 6.5 180 0
+wait 6
+capture shape-frozen-edge
+server tp @p 0.5 82 4.5 151 0
+server execute as @p at @s run optics edge wispy 0.36 1.5
+server tp @p 0.5 82 6.5 180 0
+freeze-shader-time off
+wait 6
+capture shape-animated-edge

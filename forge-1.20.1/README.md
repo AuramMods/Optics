@@ -18,10 +18,12 @@ The command below creates two openings in the current dimension. Each coordinate
 /optics edge plain
 /optics edge wispy
 /optics edge <endpoint-uuid> plain
-/optics edge <endpoint-uuid> wispy
+/optics edge <endpoint-uuid> wispy 0.24 1.5
+/optics shape <endpoint-uuid> ring(1,0.53)
+/optics shape <endpoint-uuid> full
 ```
 
-Aim at either opening within block interaction reach to change the edge without a UUID. The server saves the edge setting with the pair.
+Aim at either opening within block interaction reach to change the edge without a UUID. Use `/optics shape aim` followed by the shape to change the opening you're aiming at. Wisps accept an amplitude of 0 to 0.5 blocks and an animation speed of 0 to 8. A speed of zero freezes the edge pattern. The server saves both settings with the pair. To edit a ring by aim, point at the rim.
 
 Optics resolves the visible opening on the GPU and draws streamed opaque and cutout destination terrain into AuramBliss's main G-buffer. Views share resident section meshes. The server supplies time, weather, and dimension metadata on an optional channel. Near meshes use the biome sampled at the destination opening for tint.
 
@@ -29,7 +31,7 @@ The matching AuramBliss sources use the destination's block light, skylight, sun
 
 Nested openings use the same ownership mask and G-buffer. A child first tests against its parent's near and Voxy depth, then updates ownership only inside that parent's winning samples. A repeated endpoint on the same side closes that branch in black. The optional graph channel discovers links as the client demands scenes, within the existing 96-block discovery neighborhood around an exit. It caps the number of active paths and sections, independently of path depth. The original version 2 root-view channel stays available.
 
-Near Create shafts and cogs use Flywheel's baked models with speed and angle offset from the destination server. The same part mesh stays on the GPU while it spins. Translucent destination terrain, destination shadows, volumetric fields, Create contraptions and trains, other entities, and traversal are pending.
+Near Create shafts and cogs use Flywheel's baked models with speed and angle offset from the destination server. Loaded Create contraptions stream their block mesh and interpolated pose separately. Their geometry stays on the GPU while they move. Unloaded train carriages, articulated bogeys, translucent destination terrain, destination shadows, volumetric fields, other entities, and traversal are pending.
 
 ## Dedicated-server smoke test
 
@@ -40,6 +42,8 @@ Build the optional wand test with `./gradlew -p forge-1.20.1 reobfAuthoringQaJar
 ## AuramBliss aperture replay
 
 Use Auram's hidden `tools/aurambliss-qa/run.py` with a disposable flat save, the AuramBliss pack, the runtime Optics jar, and the Auram QA probe. Supply `--lifecycle forge-1.20.1/qa/apertures.txt` and `--java-option=-Doptics.portal.maskProbe=true`. Run `python3 forge-1.20.1/qa/verify_apertures.py /path/to/replay/console.log` after the client exits. The fixture reads the integer mask for a visible opening, places a wall in front of it, then removes the wall. The readback is intended for QA and should be off during performance measurements.
+
+Use `--lifecycle forge-1.20.1/qa/aperture-shapes.txt` at `--size 1280x720` with the mask probe. Set `TAA=false` and `MOTION_BLUR=false` in the replay's shader options to hold the pixel grid fixed. Run `python3 forge-1.20.1/qa/verify_aperture_shapes.py /path/to/replay/console.log` to check the ring hole and compare its plain, frozen and animated edges.
 
 With the same runner use `--lifecycle forge-1.20.1/qa/sections.txt` to exercise destination block and light delivery. Run `python3 forge-1.20.1/qa/verify_sections.py /path/to/replay/minecraft/logs/debug.log`. The player stays in the Overworld while the client receives and updates Nether sections. Turning away releases the sections from the client cache.
 
@@ -52,3 +56,5 @@ For the dedicated equivalent, copy the fixture world without its Voxy databases 
 Generate the nested scene with `python3 forge-1.20.1/qa/nested_portals.py --generate /path/to/scene.txt`. Use the scene as the lifecycle file with a disposable flat save, `--size 1280x720 --near-distance 5`, and `--java-option=-Doptics.portal.terrainProbe=true`. The scene places a colored marker behind 17 openings, blocks the first nested opening from inside the Nether, then adds a link back to the start. Run `python3 forge-1.20.1/qa/nested_portals.py --verify /path/to/replay/console.log` with Pillow installed.
 
 With Create 6.0.8 installed, run `--lifecycle forge-1.20.1/qa/create-rotation.txt` at `--size 1280x720 --near-distance 5` with `--java-option=-Doptics.portal.createProbe=true`. A creative motor turns a cog outside the main camera's chunk range. Run `python3 forge-1.20.1/qa/verify_create_rotation.py /path/to/replay/console.log` with Pillow installed to check the captured motion and geometry uploads.
+
+Use `--lifecycle forge-1.20.1/qa/create-bearing.txt` with the same options to power and remove a Create bearing beyond the player's chunk range. Run `python3 forge-1.20.1/qa/verify_create_bearing.py /path/to/replay/console.log` to check the moving wool tip and resident mesh.

@@ -23,6 +23,7 @@ public final class ClientPortalViews {
     private static final Map<PortalSection.Key, PortalSection> SECTIONS = new HashMap<>();
     private static final Map<PortalSection.Key, Map<Integer, PortalKinetics.Motion>> KINETICS = new HashMap<>();
     private static final Map<UUID, PortalEnvironments.Sample> ENVIRONMENTS = new HashMap<>();
+    private static final Map<UUID, PortalAppearance> APPEARANCES = new HashMap<>();
     private static PortalViews.Snapshot snapshot;
     private static PortalGraph.Snapshot graph;
     private static Map<UUID, PortalPair.Opening> targets = Map.of();
@@ -68,6 +69,16 @@ public final class ClientPortalViews {
     static List<PortalViews.Root> links(ResourceLocation dimension) {
         return graph == null || snapshot == null || !graph.dimension().equals(snapshot.dimension())
             ? List.of() : links.getOrDefault(dimension, List.of());
+    }
+
+    static PortalAppearance appearance(PortalViews.Root root) {
+        var appearance = APPEARANCES.get(root.source().id());
+        return appearance != null ? appearance : PortalAppearance.defaults(root.wispy());
+    }
+
+    static void updateAppearance(UUID source, PortalAppearance appearance) {
+        if (appearance == null) APPEARANCES.remove(source);
+        else APPEARANCES.put(source, appearance);
     }
 
     static void demand(Set<UUID> sources) {
@@ -191,6 +202,7 @@ public final class ClientPortalViews {
         SECTIONS.clear();
         KINETICS.clear();
         ENVIRONMENTS.clear();
+        APPEARANCES.clear();
         sectionGeneration++;
     }
 }

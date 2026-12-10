@@ -72,8 +72,8 @@ final class PortalStore extends SavedData {
         if (find(first.id()) != null || find(second.id()) != null) {
             throw new IllegalArgumentException("Duplicate portal endpoint ID.");
         }
-        var a = first.opening().definition(first.id(), second.id());
-        var b = second.opening().definition(second.id(), first.id());
+        var a = first.opening().definition(first.id(), second.id(), pair.appearance().shape());
+        var b = second.opening().definition(second.id(), first.id(), pair.appearance().shape());
         registry.add(first.opening().dimension(), a);
         registry.add(second.opening().dimension(), b);
         pairs.put(first.id(), pair);
@@ -81,12 +81,21 @@ final class PortalStore extends SavedData {
         revision++;
     }
 
-    void setWispy(PortalPair pair, boolean wispy) {
-        if (pair.wispy() != wispy) {
-            pairs.put(pair.first().id(), new PortalPair(pair.first(), pair.second(), wispy));
-            revision++;
-            setDirty();
+    void setAppearance(PortalPair pair, PortalAppearance appearance) {
+        if (pair.appearance().equals(appearance)) return;
+        if (!pair.appearance().shape().equals(appearance.shape())) {
+            var first = pair.first();
+            var second = pair.second();
+            var a = first.opening().definition(first.id(), second.id(), appearance.shape());
+            var b = second.opening().definition(second.id(), first.id(), appearance.shape());
+            registry.remove(first.id());
+            registry.remove(second.id());
+            registry.add(first.opening().dimension(), a);
+            registry.add(second.opening().dimension(), b);
         }
+        pairs.put(pair.first().id(), new PortalPair(pair.first(), pair.second(), appearance));
+        revision++;
+        setDirty();
     }
 
     void remove(PortalPair pair) {

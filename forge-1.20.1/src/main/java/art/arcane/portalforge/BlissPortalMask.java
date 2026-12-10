@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.shape.ShapeDescriptor;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -30,7 +31,6 @@ public final class BlissPortalMask implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean READBACK_PROBE = Boolean.getBoolean("optics.portal.maskProbe");
     static final int MAX_VIEWS = 256;
-    private static final float WISP_BLOCKS = 0.16F;
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
     private static final int[] TAA_Y = {-3, 3, -5, 1, 5, -1, 7, 7};
 
@@ -45,6 +45,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private boolean failed;
     private final ArrayList<View> visibleCandidates = new ArrayList<>();
     private final ArrayList<Integer> queries = new ArrayList<>();
+    private final PortalShapeTextures shapes = new PortalShapeTextures();
     private int probeFrames;
     private int nextView;
     private ChildTargets children;
@@ -108,6 +109,9 @@ public final class BlissPortalMask implements AutoCloseable {
             boolean blend = glIsEnabledi(GL_BLEND, 0);
             boolean cull = glIsEnabled(GL_CULL_FACE);
             boolean stencil = glIsEnabled(GL_STENCIL_TEST);
+            glActiveTexture(GL_TEXTURE3);
+            int previousShapeTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+            int previousShapeSampler = glGetInteger(GL_SAMPLER_BINDING);
             glActiveTexture(GL_TEXTURE0);
             int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
             int previousSampler = glGetInteger(GL_SAMPLER_BINDING);
@@ -127,6 +131,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 glClearBufferfv(GL_DEPTH, 0, stack.floats(1.0F));
                 glBindVertexArray(vao);
                 glBindSampler(0, 0);
+                glBindSampler(3, 0);
                 glBindTexture(GL_TEXTURE_2D, localDepth);
                 glUseProgram(program);
                 glUniform1ui(uniforms.parentView(), 0);
@@ -145,6 +150,8 @@ public final class BlissPortalMask implements AutoCloseable {
             } finally {
                 glBindTexture(GL_TEXTURE_2D, previousTexture);
                 glBindSampler(0, previousSampler);
+                glBindTextureUnit(3, previousShapeTexture);
+                glBindSampler(3, previousShapeSampler);
                 glActiveTexture(activeTexture);
                 glUseProgram(previousProgram);
                 glBindVertexArray(previousVao);
@@ -226,9 +233,9 @@ public final class BlissPortalMask implements AutoCloseable {
         int previousFramebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
         try (var stack = MemoryStack.stackPush()) {
-            var textures = stack.mallocInt(3);
-            var samplers = stack.mallocInt(3);
-            for (int i = 0; i < 3; i++) {
+            var textures = stack.mallocInt(4);
+            var samplers = stack.mallocInt(4);
+            for (int i = 0; i < 4; i++) {
                 glActiveTexture(GL_TEXTURE0 + i);
                 textures.put(i, glGetInteger(GL_TEXTURE_BINDING_2D));
                 samplers.put(i, glGetInteger(GL_SAMPLER_BINDING));
@@ -267,7 +274,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 glDrawArrays(GL_TRIANGLES, 0, 3);
                 glEnable(GL_DEPTH_TEST);
             } finally {
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < 4; i++) {
                     glActiveTexture(GL_TEXTURE0 + i);
                     glBindTexture(GL_TEXTURE_2D, textures.get(i));
                     glBindSampler(i, samplers.get(i));
@@ -279,11 +286,18 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     private void drawCandidate(View candidate) {
+        var aperture = candidate.aperture();
+        int shape = 0;
+        if (!aperture.shape().isFull()) {
+            shape = shapes.texture(candidate.root(), aperture.shape());
+            if (shape == 0) return;
+            glBindTextureUnit(3, shape);
+        }
         int index = visibleCandidates.size();
         if (queries.size() == index) queries.add(glGenQueries());
         int query = queries.get(index);
         glBeginQuery(GL_ANY_SAMPLES_PASSED, query);
-        candidate.aperture().draw(uniforms);
+        aperture.draw(uniforms, shape != 0);
         glEndQuery(GL_ANY_SAMPLES_PASSED);
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
             candidate.parentScene()));
@@ -340,11 +354,12 @@ public final class BlissPortalMask implements AutoCloseable {
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
                 location("tangent"), location("halfSize"), location("amplitude"), location("renderScale"),
                 location("jitter"), location("time"), location("seed"), location("viewId"),
-                location("parentView"), location("exitPlane"), location("lodStamp"));
+                location("parentView"), location("exitPlane"), location("lodStamp"), location("edgeShape"));
             glUseProgram(program);
             glUniform1i(uniforms.localDepth(), 0);
             glUniform1i(location("parentOwners"), 1);
             glUniform1i(location("lodDistances"), 2);
+            glUniform1i(location("shapeDistances"), 3);
             vao = glGenVertexArrays();
             framebuffer = glGenFramebuffers();
             owners = glGenTextures();
@@ -392,6 +407,7 @@ public final class BlissPortalMask implements AutoCloseable {
 
     @Override
     public void close() {
+        shapes.close();
         if (children != null) {
             children.close();
             children = null;
@@ -460,7 +476,7 @@ public final class BlissPortalMask implements AutoCloseable {
 
     private record Uniforms(int localDepth, int viewProjection, int center, int tangent, int halfSize,
                             int amplitude, int scale, int jitter, int time, int seed, int viewId,
-                            int parentView, int exitPlane, int lodStamp) {}
+                            int parentView, int exitPlane, int lodStamp, int edgeShape) {}
 
     record Bounds(int x, int y, int width, int height) {
         Bounds intersect(Bounds other) {
@@ -500,17 +516,18 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     private record Aperture(float x, float y, float z, boolean alongX, float halfWidth, float halfHeight,
-                            float amplitude, float seed, int id) {
+                            float amplitude, float speed, ShapeDescriptor shape, float seed, int id) {
         static Aperture of(PortalViews.Root root, Vec3 eye, int id) {
             var opening = root.source().opening();
             var origin = opening.origin();
             boolean alongX = opening.facing().getStepZ() != 0;
             float halfWidth = opening.width() * 0.5F;
             float halfHeight = opening.height() * 0.5F;
+            var appearance = ClientPortalViews.appearance(root);
             return new Aperture((float) (origin.getX() + (alongX ? halfWidth : 0.5F) - eye.x),
                 (float) (origin.getY() + halfHeight - eye.y),
                 (float) (origin.getZ() + (alongX ? 0.5F : halfWidth) - eye.z),
-                alongX, halfWidth, halfHeight, root.wispy() ? WISP_BLOCKS : 0.0F,
+                alongX, halfWidth, halfHeight, appearance.amplitude(), appearance.speed(), appearance.shape(),
                 (root.source().id().hashCode() & 0xFFFF) / 169.0F, id);
         }
 
@@ -554,12 +571,13 @@ public final class BlissPortalMask implements AutoCloseable {
             return new Bounds(left, bottom, right - left, top - bottom);
         }
 
-        void draw(Uniforms uniforms) {
+        void draw(Uniforms uniforms, boolean shaped) {
             glUniform3f(uniforms.center(), x, y, z);
             glUniform3f(uniforms.tangent(), alongX ? 1.0F : 0.0F, 0.0F, alongX ? 0.0F : 1.0F);
             glUniform2f(uniforms.halfSize(), halfWidth, halfHeight);
             glUniform1f(uniforms.amplitude(), amplitude);
             glUniform1f(uniforms.seed(), seed);
+            glUniform2f(uniforms.edgeShape(), speed, shaped ? 1 : 0);
             glUniform1ui(uniforms.viewId(), id);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }

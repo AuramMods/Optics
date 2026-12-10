@@ -2,6 +2,7 @@ package art.arcane.portalforge;
 
 import art.arcane.optics.math.Face;
 import art.arcane.optics.portal.PortalDefinition;
+import art.arcane.optics.shape.ShapeDescriptor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -10,7 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
 
-record PortalPair(End first, End second, boolean wispy) {
+record PortalPair(End first, End second, PortalAppearance appearance) {
     PortalPair {
         if (first.id().equals(second.id()) || first.opening().equals(second.opening())) {
             throw new IllegalArgumentException("Select two different openings.");
@@ -18,20 +19,26 @@ record PortalPair(End first, End second, boolean wispy) {
     }
 
     static PortalPair create(Opening first, Opening second, boolean wispy) {
-        return new PortalPair(new End(UUID.randomUUID(), first), new End(UUID.randomUUID(), second), wispy);
+        return new PortalPair(new End(UUID.randomUUID(), first), new End(UUID.randomUUID(), second),
+            PortalAppearance.defaults(wispy));
+    }
+
+    boolean wispy() {
+        return appearance.wispy();
     }
 
     CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.put("first", first.save());
         tag.put("second", second.save());
-        tag.putBoolean("wispy", wispy);
+        tag.putBoolean("wispy", wispy());
+        if (appearance.needsExtension()) tag.put("appearance", appearance.save());
         return tag;
     }
 
     static PortalPair load(CompoundTag tag) {
         return new PortalPair(End.load(tag.getCompound("first")), End.load(tag.getCompound("second")),
-            tag.getBoolean("wispy"));
+            PortalAppearance.load(tag));
     }
 
     record Opening(ResourceLocation dimension, BlockPos origin, Direction facing, int width, int height) {
@@ -62,9 +69,13 @@ record PortalPair(End first, End second, boolean wispy) {
         }
 
         PortalDefinition definition(UUID id, UUID target) {
+            return definition(id, target, ShapeDescriptor.FULL);
+        }
+
+        PortalDefinition definition(UUID id, UUID target, ShapeDescriptor shape) {
             Face normal = Face.closest(facing.getStepX(), facing.getStepY(), facing.getStepZ());
             return PortalDefinition.builder().id(id).facing(normal)
-                .origin(origin.getX(), origin.getY(), origin.getZ()).size(width, height).linkTo(target).build();
+                .origin(origin.getX(), origin.getY(), origin.getZ()).size(width, height).shape(shape).linkTo(target).build();
         }
 
         BlockPos farCorner() {

@@ -2,7 +2,9 @@ package art.arcane.portalforge;
 
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.portal.PortalCrossing;
+import art.arcane.optics.shape.ShapeDescriptor;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -26,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -63,7 +66,10 @@ final class PortalAuthoring {
             .then(literal("remove").executes(context -> remove(context.getSource(), targeted(context.getSource())))
                 .then(argument("id", UuidArgument.uuid())
                     .executes(context -> remove(context.getSource(), UuidArgument.getUuid(context, "id")))))
-            .then(edgeCommand()));
+            .then(edgeCommand())
+            .then(literal("shape")
+                .then(argument("id", UuidArgument.uuid()).then(shapeArgument(context -> UuidArgument.getUuid(context, "id"))))
+                .then(literal("aim").then(shapeArgument(context -> targeted(context.getSource()))))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> createCommand() {
@@ -96,12 +102,30 @@ final class PortalAuthoring {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> edgeCommand() {
+        Function<CommandContext<CommandSourceStack>, UUID> aimed = context -> targeted(context.getSource());
+        Function<CommandContext<CommandSourceStack>, UUID> identified = context -> UuidArgument.getUuid(context, "id");
         var id = argument("id", UuidArgument.uuid());
-        id.then(literal("plain").executes(context -> edge(context.getSource(), UuidArgument.getUuid(context, "id"), false)));
-        id.then(literal("wispy").executes(context -> edge(context.getSource(), UuidArgument.getUuid(context, "id"), true)));
-        return literal("edge").then(id)
-            .then(literal("plain").executes(context -> edge(context.getSource(), targeted(context.getSource()), false)))
-            .then(literal("wispy").executes(context -> edge(context.getSource(), targeted(context.getSource()), true)));
+        return literal("edge").then(id.then(plain(identified)).then(wispy(identified)))
+            .then(plain(aimed)).then(wispy(aimed));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> plain(Function<CommandContext<CommandSourceStack>, UUID> id) {
+        return literal("plain").executes(context -> edge(context.getSource(), id.apply(context), 0, PortalAppearance.DEFAULT_SPEED));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> wispy(Function<CommandContext<CommandSourceStack>, UUID> id) {
+        return literal("wispy").executes(context -> edge(context.getSource(), id.apply(context),
+            PortalAppearance.DEFAULT_AMPLITUDE, PortalAppearance.DEFAULT_SPEED))
+            .then(argument("amplitude", FloatArgumentType.floatArg(0, PortalAppearance.MAX_AMPLITUDE))
+                .then(argument("speed", FloatArgumentType.floatArg(0, PortalAppearance.MAX_SPEED))
+                    .executes(context -> edge(context.getSource(), id.apply(context),
+                        FloatArgumentType.getFloat(context, "amplitude"), FloatArgumentType.getFloat(context, "speed")))));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> shapeArgument(
+        Function<CommandContext<CommandSourceStack>, UUID> id) {
+        return argument("descriptor", StringArgumentType.greedyString()).executes(context -> shape(context.getSource(),
+            id.apply(context), StringArgumentType.getString(context, "descriptor")));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> facing(String name) {
@@ -185,8 +209,11 @@ final class PortalAuthoring {
         if (pair == null) {
             return 0;
         }
+        var appearance = pair.appearance();
         source.sendSuccess(() -> describe(pair.first()).append("\n").append(describe(pair.second()))
-            .append(pair.wispy() ? "\nEdge: wispy" : "\nEdge: plain"), false);
+            .append(pair.wispy() ? "\nEdge: wispy (amplitude " + appearance.amplitude() + ", speed " + appearance.speed() + ")"
+                : "\nEdge: plain")
+            .append("\nShape: " + appearance.shape().format()), false);
         return 1;
     }
 
@@ -204,14 +231,29 @@ final class PortalAuthoring {
         return 1;
     }
 
-    private static int edge(CommandSourceStack source, UUID id, boolean wispy) {
+    private static int edge(CommandSourceStack source, UUID id, float amplitude, float speed) {
         PortalPair pair = find(source, id);
         if (pair == null) {
             return 0;
         }
-        PortalStore.get(source.getServer()).setWispy(pair, wispy);
-        source.sendSuccess(() -> Component.literal("Portal edge set to " + (wispy ? "wispy." : "plain.")), true);
+        var appearance = new PortalAppearance(pair.appearance().shape(), amplitude, speed);
+        PortalStore.get(source.getServer()).setAppearance(pair, appearance);
+        source.sendSuccess(() -> Component.literal("Portal edge set to " + (appearance.wispy() ? "wispy." : "plain.")), true);
         return 1;
+    }
+
+    private static int shape(CommandSourceStack source, UUID id, String descriptor) {
+        PortalPair pair = find(source, id);
+        if (pair == null) return 0;
+        try {
+            var previous = pair.appearance();
+            var appearance = new PortalAppearance(ShapeDescriptor.parse(descriptor), previous.amplitude(), previous.speed());
+            PortalStore.get(source.getServer()).setAppearance(pair, appearance);
+            source.sendSuccess(() -> Component.literal("Portal shape set to " + appearance.shape().format() + "."), true);
+            return 1;
+        } catch (IllegalArgumentException failure) {
+            return fail(source, failure.getMessage());
+        }
     }
 
     private static PortalPair find(CommandSourceStack source, UUID id) {

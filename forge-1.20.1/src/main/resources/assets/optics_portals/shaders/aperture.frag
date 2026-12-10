@@ -3,6 +3,7 @@
 uniform sampler2D localDepth;
 uniform usampler2D parentOwners;
 uniform sampler2D lodDistances;
+uniform sampler2D shapeDistances;
 uniform uint parentView;
 uniform vec4 exitPlane;
 uniform int lodStamp;
@@ -11,6 +12,7 @@ uniform float amplitude;
 uniform float time;
 uniform float seed;
 uniform uint viewId;
+uniform vec2 edgeShape;
 
 in vec2 aperturePosition;
 in vec3 apertureLocation;
@@ -49,8 +51,14 @@ void main() {
     vec2 delta = abs(aperturePosition) - halfSize;
     float distanceToEdge = length(max(delta, 0.0)) + min(max(delta.x, delta.y), 0.0);
     if (distanceToEdge > amplitude) discard;
+    if (edgeShape.y > 0.0) {
+        // The distance field includes half a block of padding on each side.
+        vec2 uv = aperturePosition / (2.0 * halfSize + 1.0) + 0.5;
+        distanceToEdge = max(distanceToEdge, texture(shapeDistances, uv).r);
+    }
+    if (distanceToEdge > amplitude) discard;
     if (amplitude > 0.0 && distanceToEdge >= -amplitude) {
-        vec3 noisePosition = vec3(aperturePosition * 3.2 + seed, time * 0.65);
+        vec3 noisePosition = vec3(aperturePosition * 3.2 + seed, time * edgeShape.x);
         float offset = perlin(noisePosition) * 0.7 + perlin(noisePosition * 2.19) * 0.3;
         if (distanceToEdge > clamp(offset * 1.6, -1.0, 1.0) * amplitude) discard;
     }
