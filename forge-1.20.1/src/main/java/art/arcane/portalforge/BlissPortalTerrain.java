@@ -32,6 +32,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private final VoxyPortalTerrain voxy = new VoxyPortalTerrain();
     private final BlissPortalTranslucency translucency = new BlissPortalTranslucency();
     private final PortalShadowAtlas shadows = new PortalShadowAtlas();
+    private final PortalLightVolume lightVolume = new PortalLightVolume();
     private RenderTargets targets;
     private GlFramebuffer framebuffer;
     private TerrainProgram terrain;
@@ -138,7 +139,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         var state = environment.state();
                         var shadow = state.dimension().hasSkyLight()
                             ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
-                        lighting.ready(candidate, path, state, shadow);
+                        var region = mask.recentlyVisible(candidate.path().key()) ? lightVolume.request(candidate, frame) : null;
+                        lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path));
                     }
                     int distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
                         nearDepth, scale, jitterX, jitterY);
@@ -149,6 +151,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 }
                 ClientPortalViews.demand(demand);
                 lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, frame, stack));
+                lightVolume.update(frame);
+                lighting.lightVolume(lightVolume.texture());
                 lighting.publish(mask);
                 if (PROBE && probeFrames++ % 60 == 0) {
                     inspect(mask, draws, scale);
@@ -342,6 +346,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     @Override
     public void close() {
         shadows.close();
+        lightVolume.close();
         translucency.close();
         voxy.close();
         cache.close();
