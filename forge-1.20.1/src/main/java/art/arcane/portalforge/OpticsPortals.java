@@ -64,6 +64,7 @@ public final class OpticsPortals {
         forgeBus.addListener((RegisterCommandsEvent event) -> AUTHORING.register(event.getDispatcher()));
         forgeBus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
+                workshop.carry.release(player);
                 workshop.forget(player);
                 AUTHORING.forget(player);
                 views.forget(player);
@@ -72,6 +73,7 @@ public final class OpticsPortals {
         forgeBus.addListener((PlayerEvent.Clone event) -> {
             if (event.getOriginal() instanceof ServerPlayer original) {
                 if (event.isWasDeath()) {
+                    workshop.carry.release(original);
                     workshop.forget(original);
                     AUTHORING.forget(original);
                 }
@@ -85,9 +87,17 @@ public final class OpticsPortals {
         });
         forgeBus.addListener((TickEvent.PlayerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player
-                && player.tickCount % 4 == 0) {
-                views.refresh(player);
+                ) {
+                workshop.carry.tick(player);
+                if (player.tickCount % 4 == 0) views.refresh(player);
             }
+        });
+        forgeBus.addListener((PlayerEvent.StartTracking event) -> {
+            if (event.getEntity() instanceof ServerPlayer observer && event.getTarget() instanceof ServerPlayer holder)
+                workshop.carry.observing(observer,holder);
+        });
+        forgeBus.addListener((net.minecraftforge.event.entity.living.LivingDeathEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) workshop.carry.release(player);
         });
         forgeBus.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {

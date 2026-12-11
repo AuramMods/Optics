@@ -49,6 +49,24 @@ public final class ClientPortalViews {
         LOGGER.debug("Received {} portal views in {}", next.roots().size(), next.dimension());
     }
 
+    static void motion(WorkshopMotionFeed.Batch batch) {
+        boolean nested = batch.graphRevision() != 0;
+        if (nested ? graph == null || !graph.dimension().equals(batch.dimension()) :
+            snapshot == null || !snapshot.dimension().equals(batch.dimension())) return;
+        var previous = nested ? graph.links() : snapshot.roots();
+        var byId = new HashMap<UUID,WorkshopMotionFeed.Change>();
+        batch.changes().forEach(c -> byId.put(c.source(),c));
+        var updated = previous.stream().map(r -> {
+            var change = byId.get(r.source().id());
+            if (change == null || r.workshop() == null) return r;
+            var p = r.workshop().portal().placed(change.pose());
+            WorkshopCarryClient.sample(r,p,change.target());
+            return WorkshopView.root(p,WorkshopView.endpoint(p),change.target());
+        }).toList();
+        if (nested) replaceGraph(new PortalGraph.Snapshot(batch.graphRevision(),batch.dimension(),updated));
+        else replace(new PortalViews.Snapshot(batch.dimension(),updated));
+    }
+
     static void replaceGraph(PortalGraph.Snapshot next) {
         invalidateLinks(graph == null ? List.of() : graph.links(), next.links(), true);
         graph = next;
@@ -106,6 +124,10 @@ public final class ClientPortalViews {
     }
 
     static PortalAppearance appearance(PortalViews.Root root) {
+        if (root.workshop() != null) {
+            var edge = root.workshop().portal().edge();
+            return new PortalAppearance(art.arcane.optics.shape.ShapeDescriptor.FULL, edge.amplitude(), edge.speed());
+        }
         var appearance = APPEARANCES.get(root.source().id());
         return appearance != null ? appearance : PortalAppearance.defaults(root.wispy());
     }
@@ -243,6 +265,7 @@ public final class ClientPortalViews {
 
     @SubscribeEvent
     public static void onDisconnect(ClientPlayerNetworkEvent.LoggingOut event) {
+        WorkshopCarryClient.clear();
         reset();
     }
 

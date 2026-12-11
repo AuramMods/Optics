@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalVolume;
+import art.arcane.portalforge.api.PortalBlueprint;
 import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -19,10 +20,11 @@ final class PortalHulls implements AutoCloseable {
         // axis, sign, then the two in-plane axes
         {0, -1, 1, 2}, {0, 1, 1, 2}, {1, -1, 0, 2}, {1, 1, 0, 2}, {2, -1, 0, 1}, {2, 1, 0, 1}};
 
-    private final Map<PortalVolume, Mesh> meshes = new HashMap<>();
+    private final Map<Object, Mesh> meshes = new HashMap<>();
     private int program;
     private int viewProjection;
     private int origin;
+    private int rotation;
     private int renderScale;
     private int jitter;
     private int viewId;
@@ -33,6 +35,7 @@ final class PortalHulls implements AutoCloseable {
         if (program == 0) {
             program = BlissPortalMask.link("volume.vert", "volume.frag");
             viewProjection = glGetUniformLocation(program, "viewProjection");
+            rotation = glGetUniformLocation(program,"rotation");
             origin = glGetUniformLocation(program, "origin");
             renderScale = glGetUniformLocation(program, "renderScale");
             jitter = glGetUniformLocation(program, "jitter");
@@ -50,7 +53,20 @@ final class PortalHulls implements AutoCloseable {
 
     /** Draws one volume whose box minimum is at {@code (x, y, z)} relative to the eye. */
     void draw(PortalVolume volume, float x, float y, float z, int id) {
-        var mesh = meshes.computeIfAbsent(volume, PortalHulls::build);
+        glUniform4f(rotation,0,0,0,1);
+        draw(meshes.computeIfAbsent(volume, ignored -> build(volume)),x,y,z,id);
+    }
+
+    void draw(PortalBlueprint plan, float x, float y, float z, int id, art.arcane.portalforge.api.WorkshopPose pose) {
+        glUniform4f(rotation,(float)pose.x(),(float)pose.y(),(float)pose.z(),(float)pose.w());
+        if (plan.shape() == PortalBlueprint.Shape.VOLUMETRIC) {
+            draw(meshes.computeIfAbsent(plan.markers(),ignored -> build(plan.markers())),x,y,z,id);
+            return;
+        }
+        draw(meshes.computeIfAbsent(plan,ignored -> build(plan)),x,y,z,id);
+    }
+
+    private void draw(Mesh mesh,float x,float y,float z,int id) {
         mesh.used = frame;
         if (mesh.vertices == 0) return;
         glUniform3f(origin, x, y, z);
@@ -110,20 +126,41 @@ final class PortalHulls implements AutoCloseable {
                     }
                 }
             }
-            data.flip();
-            int previousArray = glGetInteger(GL_ARRAY_BUFFER_BINDING);
-            mesh.vao = glGenVertexArrays();
-            mesh.buffer = glGenBuffers();
-            glBindVertexArray(mesh.vao);
-            glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
-            glBufferData(GL_ARRAY_BUFFER, data, GL_STATIC_DRAW);
-            glEnableVertexAttribArray(0);
-            glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0L);
-            glBindBuffer(GL_ARRAY_BUFFER, previousArray);
+            upload(mesh,data);
         } finally {
             MemoryUtil.memFree(data);
         }
         return mesh;
+    }
+
+    private static Mesh build(PortalBlueprint blueprint) {
+        var faces = new it.unimi.dsi.fastutil.floats.FloatArrayList();
+        BlueprintMesh.emit(blueprint,(a,b,c,d) -> {
+            for (var v : new net.minecraft.world.phys.Vec3[]{a,b,c,a,c,d}) {
+                faces.add((float)v.x); faces.add((float)v.y); faces.add((float)v.z);
+            }
+        });
+        var mesh = new Mesh();
+        mesh.vertices = faces.size()/3;
+        var data = MemoryUtil.memAllocFloat(faces.size());
+        try {
+            data.put(faces.elements(),0,faces.size());
+            upload(mesh,data);
+        } finally { MemoryUtil.memFree(data); }
+        return mesh;
+    }
+
+    private static void upload(Mesh mesh,java.nio.FloatBuffer data) {
+        data.flip();
+        int previousArray = glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        mesh.vao = glGenVertexArrays();
+        mesh.buffer = glGenBuffers();
+        glBindVertexArray(mesh.vao);
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
+        glBufferData(GL_ARRAY_BUFFER, data, GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0L);
+        glBindBuffer(GL_ARRAY_BUFFER, previousArray);
     }
 
     private static void put(java.nio.FloatBuffer data, float[] point) {

@@ -29,7 +29,7 @@ public final class PortalTraversal {
         var level = player.serverLevel();
         var server = level.getServer();
         var store = PortalStore.get(server);
-        if (store.pairCount() == 0) return;
+        if (store.pairCount() == 0 && !store.hasAuthored()) return;
 
         var bounds = player.getBoundingBox();
         double halfHeight = bounds.getYsize() * 0.5;
@@ -41,6 +41,12 @@ public final class PortalTraversal {
         var look = vector(player.getLookAngle());
         double time = PortalStore.time(server);
         var hit = store.firstCrossing(player, time, oldCenter, newCenter, velocity, look, false);
+        var authored = WorkshopTraversal.first(store,player,start.add(0,halfHeight,0),end.add(0,halfHeight,0),
+            hit == null ? Double.POSITIVE_INFINITY : hit.crossing().fraction());
+        if (authored != null) {
+            WorkshopTraversal.cross(player,authored,start,end,halfHeight,halfWidth);
+            return;
+        }
         if (hit == null) return;
         var crossing = hit.crossing();
         var entry = hit.pose();

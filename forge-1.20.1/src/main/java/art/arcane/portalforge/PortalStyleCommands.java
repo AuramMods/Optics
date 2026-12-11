@@ -139,6 +139,10 @@ final class PortalStyleCommands {
                     value(ctx, "x"), value(ctx, "y"), value(ctx, "z"), value(ctx, "w"))))))));
         root.then(literal("effect").then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withPackEffect(PortalPackEffect.NONE))))
             .then(argument("effect", ResourceLocationArgument.id()).then(params)));
+        root.then(literal("incidence").then(argument("start", FloatArgumentType.floatArg(0,90))
+            .then(argument("end", FloatArgumentType.floatArg(0,90)).then(argument("density",FloatArgumentType.floatArg(0,1))
+            .then(argument("cadence",FloatArgumentType.floatArg(0,1)).executes(c -> edit(c,target,(ctx,s) -> s.withQualityCurve(
+                s.qualityCurve().withGrazing(new PortalQualityCurve.Grazing(value(ctx,"start"),value(ctx,"end"),value(ctx,"density"),value(ctx,"cadence")))))))))));
         var curve = literal("curve");
         for (var size : PortalQualityCurve.Size.values()) {
             curve.then(literal(size.name().toLowerCase(java.util.Locale.ROOT))

@@ -48,6 +48,11 @@ final class PortalStyleCodec {
             curve.put("small", point(style.qualityCurve().small()));
             curve.put("medium", point(style.qualityCurve().medium()));
             curve.put("large", point(style.qualityCurve().large()));
+            var grazing = style.qualityCurve().grazing();
+            if (!grazing.equals(PortalQualityCurve.Grazing.NEUTRAL)) {
+                curve.putFloat("angleStart",grazing.start()); curve.putFloat("angleEnd",grazing.end());
+                curve.putFloat("angleDensity",grazing.density()); curve.putFloat("angleCadence",grazing.cadence());
+            }
             tag.put("curve", curve);
         }
         var fx = style.imageEffects();
@@ -128,6 +133,8 @@ final class PortalStyleCodec {
         if (tag.contains("curve")) {
             var c = tag.getCompound("curve");
             curve = new PortalQualityCurve(point(c.getCompound("small")), point(c.getCompound("medium")), point(c.getCompound("large")));
+            if (c.contains("angleDensity")) curve = curve.withGrazing(new PortalQualityCurve.Grazing(
+                c.getFloat("angleStart"),c.getFloat("angleEnd"),c.getFloat("angleDensity"),c.getFloat("angleCadence")));
         }
         var effects = PortalImageEffects.CLEAR;
         if (tag.contains("imageEffects")) {

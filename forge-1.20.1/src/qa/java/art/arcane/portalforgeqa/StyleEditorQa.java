@@ -27,6 +27,25 @@ public final class StyleEditorQa {
                 return 1;
             })));
         }
+        root.then(Commands.literal("input").then(Commands.argument("key",StringArgumentType.word()).executes(ctx -> {
+            var key=StringArgumentType.getString(ctx,"key");
+            var game=Minecraft.getInstance();
+            game.execute(() -> {
+                boolean handled;
+                if (key.equals("wheel"))
+                    handled=net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.InputEvent.MouseScrollingEvent(1,false,false,false,0,0));
+                else handled=net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.InputEvent.InteractionKeyMappingTriggered(
+                    key.equals("left") ? 0 : 1,key.equals("left") ? game.options.keyAttack : game.options.keyUse,net.minecraft.world.InteractionHand.MAIN_HAND));
+                System.out.println("OPTICS_WORKSHOP_INPUT "+key+" consumed="+handled);
+            });
+            return 1;
+        })));
+        root.then(Commands.literal("walk").then(Commands.argument("down",com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> {
+            boolean down=com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx,"down");
+            var game=Minecraft.getInstance();
+            game.execute(() -> game.options.keyUp.setDown(down));
+            return 1;
+        })));
         root.then(Commands.literal("wand").executes(ctx -> {
             var mc = Minecraft.getInstance();
             mc.execute(() -> {
@@ -42,7 +61,9 @@ public final class StyleEditorQa {
         root.then(Commands.literal("objects").executes(ctx -> {
             var portals = OpticsPortalsApi.portals(ctx.getSource().getServer());
             for (var p : portals.authored()) System.out.println("OPTICS_WORKSHOP_QA " + p.name() + " " + p.kind()
-                + " " + p.blueprint().shape() + " markers=" + p.blueprint().markers().cellCount() + " peer=" + p.peer());
+                + " " + p.blueprint().shape() + " markers=" + p.blueprint().markers().cellCount() + " peer=" + p.peer()
+                + " dimension=" + p.pose().dimension().location() + " center=" + p.pose().center()
+                + " rotation=" + p.pose().rotation() + " camera=" + p.camera());
             return 1;
         }));
         root.then(Commands.literal("grant").executes(ctx -> {

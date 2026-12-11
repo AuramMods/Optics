@@ -46,6 +46,7 @@ final class PortalGraph {
         registerSnapshot(CHANNEL, 0, Format.LEGACY);
         registerSnapshot(posedViews, 1, Format.POSED);
         registerSnapshot(PortalViews.HOST_VIEWS, 1, Format.HOST);
+        registerSnapshot(PortalViews.WORKSHOP_VIEWS, 1, Format.WORKSHOP);
         CHANNEL.messageBuilder(Demand.class, 1, NetworkDirection.PLAY_TO_SERVER)
             .encoder(Demand::write)
             .decoder(Demand::read)
@@ -101,10 +102,10 @@ final class PortalGraph {
         while (!frontier.isEmpty()) {
             var next = frontier.removeFirst();
             accepted.put(next.source().id(), next);
-            if (next.volume() != null) continue; // Volume views do not nest further portals.
+            if (next.volume() != null || next.inactive()) continue; // Volume views do not nest further portals.
             var exit = next.target();
             var links = neighborhoods.computeIfAbsent(exit.id(), ignored -> PortalViews.nearby(store,
-                exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS));
+                exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS, true));
             for (var link : links) {
                 UUID source = link.source().id();
                 if (source.equals(exit.id()) || !format.accepts(link)) continue;
@@ -115,8 +116,11 @@ final class PortalGraph {
         var links = offered.values().stream().sorted(Comparator.comparing(link -> link.source().id())).toList();
         if (observer.snapshot == null || !observer.snapshot.dimension().equals(dimension)
             || !observer.snapshot.links().equals(links)) {
+            var before = observer.snapshot;
             observer.snapshot = new Snapshot(++revision, dimension, links);
-            (format == Format.HOST ? PortalViews.HOST_VIEWS : format.posed() ? posedViews : CHANNEL).send(PacketDistributor.PLAYER.with(() -> player), observer.snapshot);
+            boolean delta = format == Format.WORKSHOP && before != null && before.dimension().equals(dimension)
+                && WorkshopMotionFeed.send(player,dimension,revision,before.links(),links);
+            if (!delta) (format == Format.WORKSHOP ? PortalViews.WORKSHOP_VIEWS : format == Format.HOST ? PortalViews.HOST_VIEWS : format.posed() ? posedViews : CHANNEL).send(PacketDistributor.PLAYER.with(() -> player), observer.snapshot);
         }
         observer.roots = List.copyOf(roots);
         observer.resolvedStore = storeRevision;

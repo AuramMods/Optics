@@ -42,6 +42,7 @@ final class WorkshopCodec {
         tag.putFloat("amplitude", p.edge().amplitude());
         tag.putFloat("speed", p.edge().speed());
         tag.putLong("revision", p.revision());
+        tag.put("pose",pose(p.pose()));
         if (p.peer() != null) tag.putUUID("peer", p.peer());
         if (p.camera() != null) {
             var cam = new CompoundTag();
@@ -54,12 +55,27 @@ final class WorkshopCodec {
         return tag;
     }
 
+    static CompoundTag pose(art.arcane.portalforge.api.WorkshopPose p) {
+        var tag = new CompoundTag();
+        tag.putString("dimension",p.dimension().location().toString());
+        tag.putDouble("cx",p.center().x); tag.putDouble("cy",p.center().y); tag.putDouble("cz",p.center().z);
+        tag.putDouble("qx",p.x()); tag.putDouble("qy",p.y()); tag.putDouble("qz",p.z()); tag.putDouble("qw",p.w());
+        return tag;
+    }
+
+    static art.arcane.portalforge.api.WorkshopPose pose(CompoundTag tag) {
+        var dim = ResourceKey.create(Registries.DIMENSION, ResourceLocation.tryParse(tag.getString("dimension")));
+        var center = new net.minecraft.world.phys.Vec3(tag.getDouble("cx"),tag.getDouble("cy"),tag.getDouble("cz"));
+        return new art.arcane.portalforge.api.WorkshopPose(dim,center,tag.getDouble("qx"),tag.getDouble("qy"),tag.getDouble("qz"),tag.getDouble("qw"));
+    }
+
     static AuthoredPortal read(CompoundTag tag) {
         var cam = tag.getCompound("camera");
         var camera = cam.isEmpty() ? null : new AuthoredPortal.Camera(ResourceKey.create(Registries.DIMENSION,
             new ResourceLocation(cam.getString("dimension"))), BlockPos.of(cam.getLong("position")), cam.getFloat("yaw"), cam.getFloat("pitch"));
+        var b = blueprint(tag);
         return new AuthoredPortal(tag.getUUID("id"), tag.getString("name"), AuthoredPortal.Kind.valueOf(tag.getString("kind")),
-            blueprint(tag), tag.getBoolean("traversal"), new PortalEdge(tag.getFloat("amplitude"), tag.getFloat("speed")),
-            tag.hasUUID("peer") ? tag.getUUID("peer") : null, camera, tag.getLong("revision"));
+            b, tag.getBoolean("traversal"), new PortalEdge(tag.getFloat("amplitude"), tag.getFloat("speed")),
+            tag.hasUUID("peer") ? tag.getUUID("peer") : null, camera, tag.getLong("revision"),tag.contains("pose") ? pose(tag.getCompound("pose")) : art.arcane.portalforge.api.WorkshopPose.atMarkers(b));
     }
 }

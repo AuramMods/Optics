@@ -22,16 +22,37 @@ import java.util.UUID;
 
 /** The server owns each wand session, its selection and its optimistic edit revisions. */
 final class PortalWorkshop {
-    private static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
+    static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
         .named(new ResourceLocation(OpticsPortals.ID, "workshop")).networkProtocolVersion(() -> "1")
         .clientAcceptedVersions(NetworkRegistry.acceptMissingOr("1")).serverAcceptedVersions(NetworkRegistry.acceptMissingOr("1")).simpleChannel();
+    final WorkshopCarry carry = new WorkshopCarry();
     private final Map<UUID, Session> sessions = new HashMap<>();
     private record Session(UUID token, BlockPos seed, PortalBlueprint plan, AuthoredPortal editing, long styleRevision, long defaultRevision) {}
-    enum Action { PREVIEW, SAVE, LINK, CAMERA, CANCEL }
+    enum Action { PREVIEW, SAVE, LINK, CAMERA, PICK_UP, CANCEL }
     record Request(UUID token, Action action, CompoundTag data) {}
     record Reply(UUID token, boolean open, CompoundTag data) {}
 
     PortalWorkshop() {
+        CHANNEL.messageBuilder(WorkshopCarry.Notice.class,2,NetworkDirection.PLAY_TO_CLIENT)
+            .encoder((n,b) -> {
+                b.writeUUID(n.holder()); b.writeBoolean(n.grip()!=null);
+                if (n.grip()!=null) {
+                    var g=n.grip(); b.writeUUID(g.portal()).writeEnum(g.hand()).writeVarInt(g.slot());
+                    b.writeNbt(WorkshopCodec.pose(g.relative()));
+                }
+            }).decoder(b -> {
+                var holder=b.readUUID();
+                return new WorkshopCarry.Notice(holder,b.readBoolean() ? new WorkshopCarry.Grip(holder,b.readUUID(),
+                    b.readEnum(net.minecraft.world.InteractionHand.class),b.readVarInt(),WorkshopCodec.pose(b.readNbt())) : null);
+            }).consumerMainThread((n,c) -> { WorkshopCarryClient.receive(n); c.get().setPacketHandled(true); }).add();
+        CHANNEL.messageBuilder(WorkshopCarry.Input.class,3,NetworkDirection.PLAY_TO_SERVER)
+            .encoder((n,b) -> { b.writeBoolean(n.place()); b.writeVarInt(n.steps()); })
+            .decoder(b -> new WorkshopCarry.Input(b.readBoolean(),b.readVarInt()))
+            .consumerMainThread((n,c) -> {
+                var p=c.get().getSender();
+                if (p!=null) carry.input(p,n);
+                c.get().setPacketHandled(true);
+            }).add();
         CHANNEL.messageBuilder(Request.class, 0, NetworkDirection.PLAY_TO_SERVER)
             .encoder((m,b) -> { b.writeUUID(m.token); b.writeEnum(m.action); b.writeNbt(m.data); })
             .decoder(b -> new Request(b.readUUID(), b.readEnum(Action.class), b.readNbt()))
@@ -48,9 +69,10 @@ final class PortalWorkshop {
 
     static void submit(Request m) { CHANNEL.sendToServer(m); }
     void forget(ServerPlayer player) { sessions.remove(player.getUUID()); }
-    void clear() { sessions.clear(); }
+    void clear() { sessions.clear(); carry.clear(); }
 
     boolean use(ServerPlayer p, BlockPos block, Direction side) {
+        if (carry.release(p)) return true;
         var level = p.serverLevel();
         var store = PortalStore.get(p.server);
         AuthoredPortal aimed = null;
@@ -61,9 +83,8 @@ final class PortalWorkshop {
             double best = Double.POSITIVE_INFINITY;
             for (var portal : store.authored()) {
                 var bp = portal.blueprint();
-                if (!bp.markers().dimension().equals(level.dimension())) continue;
-                var origin = Vec3.atLowerCornerOf(bp.markers().origin());
-                var hit = BlueprintIntersection.first(bp, eye.subtract(origin), end.subtract(origin));
+                if (!portal.pose().dimension().equals(level.dimension())) continue;
+                var hit = BlueprintIntersection.first(bp, portal.pose().localPoint(bp,eye), portal.pose().localPoint(bp,end));
                 if (hit != null && hit.fraction() < best) {
                     aimed = portal;
                     best = hit.fraction();
@@ -107,7 +128,7 @@ final class PortalWorkshop {
                 if (other.id().equals(editing.id()) || other.kind() != AuthoredPortal.Kind.PORTAL) continue;
                 var row = new CompoundTag();
                 row.putUUID("id", other.id()); row.putString("name", other.name());
-                row.putString("location", other.blueprint().markers().dimension().location() + " · " + other.blueprint().markers().origin().toShortString());
+                row.putString("location", other.pose().dimension().location() + " · " + BlockPos.containing(other.pose().center()).toShortString());
                 row.putLong("revision", other.revision()); choices.add(row);
             }
             data.put("choices", choices);
@@ -127,7 +148,7 @@ final class PortalWorkshop {
         try {
             if (!PortalAuthoring.mayEdit(p.createCommandSourceStack()) || !p.isHolding(OpticsPortals.WAND.get()))
                 throw new IllegalArgumentException("Creative or operator access and a Portal Wand are required.");
-            if (!s.plan.markers().dimension().equals(p.level().dimension())) throw new IllegalArgumentException("Reopen the workshop in this dimension.");
+            if (!(s.editing == null ? s.plan.markers().dimension() : s.editing.pose().dimension()).equals(p.level().dimension())) throw new IllegalArgumentException("Reopen the workshop in this dimension.");
             if (s.seed != null && !p.canReach(s.seed, 1)) throw new IllegalArgumentException("Move back within reach of the selection.");
             var data = m.data;
             if (m.action == Action.PREVIEW && s.seed != null) {
@@ -137,6 +158,14 @@ final class PortalWorkshop {
                 return;
             }
             var edited = s.editing;
+            if (m.action == Action.PICK_UP && edited != null) {
+                var current = api.findAuthored(edited.id()).orElseThrow(() -> new IllegalArgumentException("Portal removed."));
+                if (current.revision() != edited.revision()) throw new IllegalArgumentException("Portal changed. Reopen the workshop.");
+                carry.pickUp(p,current);
+                forget(p);
+                var done = new CompoundTag(); done.putBoolean("done",true); send(p,s,false,done);
+                return;
+            }
             if (m.action == Action.LINK && edited != null) {
                 api.linkAuthored(edited.id(), edited.revision(), data.hasUUID("id") ? data.getUUID("id") : null, data.getLong("revision"));
                 openExisting(p,api,edited.id());

@@ -77,7 +77,11 @@ void main() {
     vec2 delta = abs(outlinePosition) - halfSize;
     float distanceToEdge = length(max(delta, 0.0)) + min(max(delta.x, delta.y), 0.0);
     if (distanceToEdge > amplitude) discard;
-    if (edgeShape.y > 0.0) {
+    if (edgeShape.y < 0.0) {
+        vec2 q = outlinePosition / halfSize;
+        float r = length(q);
+        distanceToEdge = (r - 1.0) / max(length(q / halfSize) / max(r, 1e-5), 1e-5);
+    } else if (edgeShape.y > 0.0) {
         // The distance field includes half a block of padding on each side.
         vec2 shapeUv = outlinePosition / (2.0 * halfSize + 1.0) + 0.5;
         distanceToEdge = max(distanceToEdge, textureLod(shapeDistances, shapeUv, 0.0).r);

@@ -59,8 +59,9 @@ public final class PortalServiceImpl implements PortalService {
         if (level == null || !level.isInWorldBounds(cells.origin()) || !level.isInWorldBounds(cells.farCorner())
             || !level.getWorldBorder().isWithinBounds(cells.origin()) || !level.getWorldBorder().isWithinBounds(cells.farCorner()))
             throw new IllegalArgumentException("The selection is outside the world.");
-        var portal = new AuthoredPortal(UUID.randomUUID(), name, kind, blueprint, traversal, edge, null, null, 1);
+        var portal = new AuthoredPortal(UUID.randomUUID(), name, kind, blueprint, traversal, edge, null, null, 1, art.arcane.portalforge.api.WorkshopPose.atMarkers(blueprint));
         store().putAuthored(portal);
+        MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Created(server,portal));
         return portal;
     }
 
@@ -82,6 +83,7 @@ public final class PortalServiceImpl implements PortalService {
         var next = before.edit(name, traversal, edge);
         if (before.name().equals(next.name()) && before.traversal() == traversal && before.edge().equals(edge)) return before;
         store().putAuthored(next);
+        MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Changed(server,next));
         return next;
     }
 
@@ -107,12 +109,27 @@ public final class PortalServiceImpl implements PortalService {
     }
 
     @Override
+    public AuthoredPortal placeAuthored(UUID id, art.arcane.portalforge.api.WorkshopPose pose) {
+        var p = findAuthored(id).orElseThrow(() -> new IllegalArgumentException("That portal was removed."));
+        if (p.pose().equals(pose)) return p;
+        var level = server.getLevel(pose.dimension());
+        var pos = BlockPos.containing(pose.center());
+        if (level == null || !level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos))
+            throw new IllegalArgumentException("Portal center outside the world.");
+        var next = p.placed(pose);
+        store().putAuthored(next);
+        MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Changed(server,next));
+        return next;
+    }
+
+    @Override
     public AuthoredPortal aimCamera(UUID viewer, AuthoredPortal.Camera camera) {
         var before = findAuthored(viewer).orElseThrow(() -> new IllegalArgumentException("That viewer was removed."));
         if (before.kind() != AuthoredPortal.Kind.VIEWER) throw new IllegalArgumentException("Select a viewer.");
         if (java.util.Objects.equals(before.camera(), camera)) return before;
         var next = before.withCamera(camera);
         store().putAuthored(next);
+        MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Changed(server,next));
         return next;
     }
 
@@ -246,7 +263,11 @@ public final class PortalServiceImpl implements PortalService {
 
     @Override
     public boolean remove(UUID endpoint) {
-        if (store().removeAuthored(endpoint)) return true;
+        var authored = store().authored(endpoint);
+        if (authored != null && store().removeAuthored(endpoint)) {
+            MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Removed(server,authored));
+            return true;
+        }
         var volume = store().volume(endpoint);
         if (volume != null) {
             store().removeVolume(volume.id());

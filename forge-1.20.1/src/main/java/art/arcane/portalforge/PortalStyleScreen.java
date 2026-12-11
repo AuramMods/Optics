@@ -48,7 +48,7 @@ final class PortalStyleScreen extends Screen {
     private boolean pending;
     private boolean conflict;
     private boolean unavailable;
-    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP, COATING, HISTORY, PACK }
+    private enum EffectPage { COLOR, SOFTNESS, INCIDENCE, HAZE, WARP, COATING, HISTORY, PACK }
     private EffectPage effectPage = EffectPage.COLOR;
     private PortalQualityCurve.Size point;
     private Tab tab = Tab.IMAGE;
@@ -307,8 +307,8 @@ final class PortalStyleScreen extends Screen {
     }
 
     private void effectFields() {
-        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; case COATING -> "Coating"; case HISTORY -> "History"; case PACK -> "Pack shader"; },
-            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COATING; case COATING -> EffectPage.HISTORY; case HISTORY -> EffectPage.PACK; case PACK -> EffectPage.COLOR; });
+        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case INCIDENCE -> "Angle quality"; case HAZE -> "Haze"; case WARP -> "Warp"; case COATING -> "Coating"; case HISTORY -> "History"; case PACK -> "Pack shader"; },
+            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.INCIDENCE; case INCIDENCE -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COATING; case COATING -> EffectPage.HISTORY; case HISTORY -> EffectPage.PACK; case PACK -> EffectPage.COLOR; });
         var fx = draft.imageEffects();
         switch (effectPage) {
             case COLOR -> gradeFields();
@@ -317,6 +317,13 @@ final class PortalStyleScreen extends Screen {
                 number("Start angle", fx.grazingStart(), x -> change(draft.withImageEffects(draft.imageEffects().withGrazing(x, draft.imageEffects().grazingEnd(), draft.imageEffects().grazingBlur()))));
                 number("End angle", fx.grazingEnd(), x -> change(draft.withImageEffects(draft.imageEffects().withGrazing(draft.imageEffects().grazingStart(), x, draft.imageEffects().grazingBlur()))));
                 number("Grazing blur", fx.grazingBlur(), x -> change(draft.withImageEffects(draft.imageEffects().withGrazing(draft.imageEffects().grazingStart(), draft.imageEffects().grazingEnd(), x))));
+            }
+            case INCIDENCE -> {
+                var a = draft.qualityCurve().grazing();
+                number("Start angle",a.start(),v -> grazing(v,null,null,null));
+                number("End angle",a.end(),v -> grazing(null,v,null,null));
+                number("Density ×",a.density(),v -> grazing(null,null,v,null));
+                number("Cadence ×",a.cadence(),v -> grazing(null,null,null,v));
             }
             case HAZE -> {
                 field("Haze RGB", "%06x".formatted(fx.hazeRgb()), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(PortalStyleCommands.rgb(x), draft.imageEffects().haze()))));
@@ -350,6 +357,13 @@ final class PortalStyleScreen extends Screen {
                 number("Speed (Hz)", fx.warpHz(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(draft.imageEffects().warp(), draft.imageEffects().instabilityWarp(), x))));
             }
         }
+    }
+
+    private void grazing(Float start,Float end,Float density,Float cadence) {
+        var q = draft.qualityCurve();
+        var a = q.grazing();
+        change(draft.withQualityCurve(q.withGrazing(new PortalQualityCurve.Grazing(start == null ? a.start() : start,
+            end == null ? a.end() : end, density == null ? a.density() : density, cadence == null ? a.cadence() : cadence))));
     }
 
     private void coatingFields() {

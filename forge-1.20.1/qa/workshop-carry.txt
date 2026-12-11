@@ -1,0 +1,36 @@
+server gamerule doDaylightCycle false
+server time set noon
+server gamemode creative @p
+server tp @p 16.5 101 21.5 180 0
+server fill 10 100 12 28 100 29 minecraft:smooth_quartz
+server fill 14 101 17 18 104 17 optics_portals:portal_block
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+server tp @p 16.5 101 21.5 180 0
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Sundial
+server optics_editor_qa press Portal
+server optics_editor_qa press Create
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa press Pick Up
+wait 1
+server optics_editor_qa objects
+server optics_editor_qa input wheel
+server tp @p 24.5 101 23.5 130 19
+wait 2
+server optics_editor_qa objects
+capture carried
+server execute in minecraft:the_nether run forceload add 80 80
+server execute in minecraft:the_nether run fill 71 99 71 92 113 92 minecraft:air
+server execute in minecraft:the_nether run fill 71 100 71 92 100 92 minecraft:quartz_block
+server execute in minecraft:the_nether run tp @p 80.5 101 80.5 45 12
+wait 3
+server optics_editor_qa objects
+server optics_editor_qa input left
+wait 1
+server execute in minecraft:the_nether run tp @p 88.5 101 86.5 10 0
+wait 1
+server optics_editor_qa objects

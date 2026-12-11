@@ -29,6 +29,7 @@ public interface PortalService {
     AuthoredPortal editAuthored(UUID id, long revision, String name, boolean traversal, PortalEdge edge);
     /** Change both ends atomically. Pass null for the second ID to disconnect. */
     void linkAuthored(UUID id, long revision, UUID other, long otherRevision);
+    AuthoredPortal placeAuthored(UUID id, WorkshopPose pose);
     AuthoredPortal aimCamera(UUID viewer, AuthoredPortal.Camera camera);
 
     /** Resolved style and separately revisioned mod signal for a source endpoint or a volume. */

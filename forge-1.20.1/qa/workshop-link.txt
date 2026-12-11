@@ -1,0 +1,47 @@
+server gamerule doDaylightCycle false
+server time set noon
+server gamemode creative @p
+server tp @p 16.5 101 21.5 180 0
+server fill 10 100 12 23 100 23 minecraft:smooth_quartz
+server fill 14 101 17 18 104 17 optics_portals:portal_block
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+server tp @p 16.5 101 21.5 180 0
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Atrium
+server optics_editor_qa press Create
+wait 3
+capture inactive
+server tp @p 48.5 101 21.5 180 0
+server fill 40 100 10 57 100 30 minecraft:polished_andesite
+server fill 43 101 26 53 108 26 minecraft:orange_concrete
+server fill 48 101 26 48 106 26 minecraft:cyan_concrete
+server fill 43 101 10 53 108 10 minecraft:lime_concrete
+server fill 48 101 10 48 106 10 minecraft:purple_concrete
+server fill 46 101 17 50 104 17 optics_portals:portal_block
+server tp @p 48.5 101 21.5 180 0
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Gallery
+server optics_editor_qa press Create
+wait 1
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa press Link to…
+wait 1
+capture link-picker
+server optics_editor_qa press Atrium · minecraft:overworld · 16, 103, 17
+wait 1
+server optics_editor_qa press Cancel
+server optics_editor_qa objects
+server tp @p 16.5 101 21.5 180 0
+wait 8
+capture linked
+server tp @p 16.5 101 18.8 180 0
+wait 1
+server optics_editor_qa walk true
+wait 2
+server optics_editor_qa walk false
+server execute if entity @p[x=42,y=99,z=8,dx=15,dy=9,dz=14] run say OPTICS_WORKSHOP_CROSSED

@@ -45,6 +45,11 @@ public final class PortalBlueprint {
             : ellipsoid.center();
     }
 
+    @Override public boolean equals(Object other) {
+        return other instanceof PortalBlueprint b && shape == b.shape && front == b.front && markers.equals(b.markers);
+    }
+    @Override public int hashCode() { return Objects.hash(markers,shape,front); }
+
     /** A six-connected marker component. Supports connect islands only in volumetric mode and never enter the shape. */
     public static PortalBlueprint select(ServerLevel level, BlockPos start, Direction clickedFace, Shape shape,
                                          Block marker, Block support) {

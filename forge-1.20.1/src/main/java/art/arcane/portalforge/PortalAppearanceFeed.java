@@ -64,7 +64,7 @@ final class PortalAppearanceFeed {
 
     private static void collect(PortalStore store, List<PortalViews.Root> views, Map<UUID, PortalAppearance> out) {
         for (var link : views) {
-            if (link.volume() != null) continue;
+            if (link.volume() != null || link.workshop() != null) continue;
             var id = link.source().id();
             var appearance = store.find(id).appearance();
             if (appearance.needsExtension()) out.put(id, appearance);

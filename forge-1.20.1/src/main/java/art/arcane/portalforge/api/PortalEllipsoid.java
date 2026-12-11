@@ -29,6 +29,12 @@ public final class PortalEllipsoid {
         return center.add(v.x, v.y, v.z);
     }
 
+    /** Exact world-axis half extents of the fitted 3D surface. */
+    public Vec3 extents() {
+        return new Vec3(basis.getRow(0,new Vector3d()).length(), basis.getRow(1,new Vector3d()).length(),
+            basis.getRow(2,new Vector3d()).length());
+    }
+
     Vec3 unitVector(Vec3 vector) {
         var v = inverse.transform(new Vector3d(vector.x, vector.y, vector.z));
         return new Vec3(v.x, v.y, v.z);

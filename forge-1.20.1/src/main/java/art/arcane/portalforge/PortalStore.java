@@ -36,6 +36,8 @@ final class PortalStore extends SavedData {
     private final PortalRegistry<ResourceLocation> registry = new PortalRegistry<>();
     private final Map<UUID, AuthoredPortal> authored = new LinkedHashMap<>();
 
+    boolean hasAuthored() { return !authored.isEmpty(); }
+
     AuthoredPortal authored(UUID id) { return authored.get(id); }
 
     List<AuthoredPortal> authored() { return List.copyOf(authored.values()); }

@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /** One named workshop object. A link names the peer's stable ID and a viewer camera names a physical block. */
 public record AuthoredPortal(UUID id, String name, Kind kind, PortalBlueprint blueprint, boolean traversal,
-                             PortalEdge edge, UUID peer, Camera camera, long revision) {
+                             PortalEdge edge, UUID peer, Camera camera, long revision, WorkshopPose pose) {
     public enum Kind { PORTAL, MIRROR, VIEWER }
 
     public record Camera(ResourceKey<Level> dimension, BlockPos pos, float yaw, float pitch) {
@@ -23,6 +23,7 @@ public record AuthoredPortal(UUID id, String name, Kind kind, PortalBlueprint bl
     }
 
     public AuthoredPortal {
+        Objects.requireNonNull(pose);
         Objects.requireNonNull(id);
         Objects.requireNonNull(kind);
         Objects.requireNonNull(blueprint);
@@ -34,15 +35,19 @@ public record AuthoredPortal(UUID id, String name, Kind kind, PortalBlueprint bl
             throw new IllegalArgumentException("Invalid portal connection.");
     }
 
+    public AuthoredPortal placed(WorkshopPose next) {
+        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, camera, revision, next);
+    }
+
     public AuthoredPortal edit(String nextName, boolean travel, PortalEdge rim) {
-        return new AuthoredPortal(id, nextName, kind, blueprint, travel, rim, peer, camera, revision + 1);
+        return new AuthoredPortal(id, nextName, kind, blueprint, travel, rim, peer, camera, revision + 1, pose);
     }
 
     public AuthoredPortal withPeer(UUID other) {
-        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, other, camera, revision + 1);
+        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, other, camera, revision + 1, pose);
     }
 
     public AuthoredPortal withCamera(Camera next) {
-        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, next, revision + 1);
+        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, next, revision + 1, pose);
     }
 }

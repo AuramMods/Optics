@@ -114,6 +114,7 @@ final class WorkshopScreen extends Screen {
         } else if (id != null && kind == AuthoredPortal.Kind.VIEWER)
             button(x,row,formWidth,"Recover camera",() -> request(PortalWorkshop.Action.CAMERA,new CompoundTag()));
         int bottom = top + panelHeight - 25;
+        if (id != null) button(x,bottom,72,"Pick Up",() -> request(PortalWorkshop.Action.PICK_UP,new CompoundTag()));
         save = button(left+panelWidth-155,bottom,72,id == null ? "Create" : "Apply",this::save);
         button(left+panelWidth-79,bottom,72,"Cancel",this::onClose);
         validity();
