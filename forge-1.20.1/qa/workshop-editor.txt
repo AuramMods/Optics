@@ -1,0 +1,38 @@
+server gamerule doDaylightCycle false
+server time set noon
+server gamemode creative @p
+server tp @p 16.5 101 21.5 180 0
+server fill 12 100 13 24 100 24 minecraft:smooth_quartz
+server tp @p 16.5 101 21.5 180 0
+server fill 14 101 17 16 101 17 optics_portals:portal_block
+server fill 16 102 17 16 104 17 optics_portals:portal_block
+server setblock 17 102 17 optics_portals:portal_support
+server setblock 18 102 17 optics_portals:portal_block
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+wait 2
+server optics_editor_qa wand
+wait 1
+capture workshop-cubic
+server optics_editor_qa press Cubic
+wait 1
+capture workshop-parabolic
+server optics_editor_qa press Parabolic
+wait 1
+capture workshop-volume
+server optics_editor_qa press Cancel
+server execute if block 16 102 17 optics_portals:portal_block run say OPTICS_WORKSHOP_CANCEL_PRESERVED
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Atrium
+server optics_editor_qa press Appearance…
+server optics_editor_qa press Effects
+server optics_editor_qa tint ff8800
+server optics_editor_qa press Apply
+server optics_editor_qa press Create
+wait 1
+server optics_editor_qa objects
+server execute if block 16 102 17 minecraft:air if block 17 102 17 optics_portals:portal_support if block 18 102 17 optics_portals:portal_block run say OPTICS_WORKSHOP_CONVERSION_OK
+server optics_editor_qa wand
+wait 1
+capture workshop-controls
+server optics_editor_qa press Cancel

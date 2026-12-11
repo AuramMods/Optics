@@ -43,7 +43,11 @@ public final class OpticsPortals {
         return ITEMS.register(block.getId().getPath(), () -> new BlockItem(block.get(), new Item.Properties()));
     }
 
+    private static PortalWorkshop workshop;
+    static PortalWorkshop workshop() { return workshop; }
+
     public OpticsPortals() {
+        workshop = new PortalWorkshop();
         PortalViews views = new PortalViews();
         var modBus = FMLJavaModLoadingContext.get().getModEventBus();
         BLOCKS.register(modBus);
@@ -60,6 +64,7 @@ public final class OpticsPortals {
         forgeBus.addListener((RegisterCommandsEvent event) -> AUTHORING.register(event.getDispatcher()));
         forgeBus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
+                workshop.forget(player);
                 AUTHORING.forget(player);
                 views.forget(player);
             }
@@ -67,6 +72,7 @@ public final class OpticsPortals {
         forgeBus.addListener((PlayerEvent.Clone event) -> {
             if (event.getOriginal() instanceof ServerPlayer original) {
                 if (event.isWasDeath()) {
+                    workshop.forget(original);
                     AUTHORING.forget(original);
                 }
                 views.forget(original);
@@ -90,6 +96,7 @@ public final class OpticsPortals {
             }
         });
         forgeBus.addListener((ServerStoppingEvent event) -> {
+            workshop.clear();
             AUTHORING.clear();
             views.clear();
         });

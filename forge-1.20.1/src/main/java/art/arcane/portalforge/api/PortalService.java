@@ -22,6 +22,15 @@ import java.util.UUID;
  * view-only and have their own IDs, events and methods.
  */
 public interface PortalService {
+    /** Create from an immutable selection. Terrain conversion is performed by the wand only. */
+    AuthoredPortal createAuthored(String name, AuthoredPortal.Kind kind, PortalBlueprint blueprint, boolean traversal, PortalEdge edge);
+    Optional<AuthoredPortal> findAuthored(UUID id);
+    List<AuthoredPortal> authored();
+    AuthoredPortal editAuthored(UUID id, long revision, String name, boolean traversal, PortalEdge edge);
+    /** Change both ends atomically. Pass null for the second ID to disconnect. */
+    void linkAuthored(UUID id, long revision, UUID other, long otherRevision);
+    AuthoredPortal aimCamera(UUID viewer, AuthoredPortal.Camera camera);
+
     /** Resolved style and separately revisioned mod signal for a source endpoint or a volume. */
     PortalStyleState renderStyle(UUID id);
     PortalStyleState defaultRenderStyle();

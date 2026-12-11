@@ -39,6 +39,7 @@ public final class AuthoringQa {
 
     private void exerciseWand(ServerStartedEvent event) {
         String mode = System.getProperty("optics.authoring.qa", "");
+        if (mode.equals("workshop-restart")) WorkshopStateQa.exercise(event.getServer(), true);
         if (!mode.equals("wand")) {
             return;
         }
@@ -74,6 +75,7 @@ public final class AuthoringQa {
         expectConsumed(click(alice, 0, 66, 9));
         require(server.getCommands().performPrefixedCommand(source, "optics list") == 2, "Alice's pair after reset");
         BlueprintQa.run(server.overworld());
+        WorkshopStateQa.exercise(server, false);
         exerciseApi(server.overworld());
         System.out.println("OPTICS_AUTHORING_QA wand passed");
     }

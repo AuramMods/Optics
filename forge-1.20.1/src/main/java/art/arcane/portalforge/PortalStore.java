@@ -4,6 +4,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.portal.PortalCrossing;
 import art.arcane.optics.portal.PortalRegistry;
 import art.arcane.portalforge.api.PortalMotion;
+import art.arcane.portalforge.api.AuthoredPortal;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -33,6 +34,31 @@ final class PortalStore extends SavedData {
     private final Map<ResourceLocation, Set<UUID>> placed = new LinkedHashMap<>();
     private final Map<UUID, VolumePortal> volumes = new LinkedHashMap<>();
     private final PortalRegistry<ResourceLocation> registry = new PortalRegistry<>();
+    private final Map<UUID, AuthoredPortal> authored = new LinkedHashMap<>();
+
+    AuthoredPortal authored(UUID id) { return authored.get(id); }
+
+    List<AuthoredPortal> authored() { return List.copyOf(authored.values()); }
+
+    void putAuthored(AuthoredPortal portal) {
+        authored.put(portal.id(), portal);
+        revision++;
+        setDirty();
+    }
+
+    boolean removeAuthored(UUID id) {
+        var portal = authored.remove(id);
+        if (portal == null) return false;
+        if (portal.peer() != null) {
+            var peer = authored.get(portal.peer());
+            if (peer != null && id.equals(peer.peer())) putAuthored(peer.withPeer(null));
+        }
+        styles.remove(id);
+        revision++;
+        setDirty();
+        return true;
+    }
+
     final PortalStyles styles = new PortalStyles();
     private long revision;
 
@@ -328,6 +354,11 @@ final class PortalStore extends SavedData {
             var volume = VolumePortal.load(volumes.getCompound(i));
             store.volumes.put(volume.id(), volume);
         }
+        var authored = tag.getList("workshop", Tag.TAG_COMPOUND);
+        for (int i = 0; i < authored.size(); i++) {
+            var portal = WorkshopCodec.read(authored.getCompound(i));
+            store.authored.put(portal.id(), portal);
+        }
         store.styles.load(tag.getCompound("renderStyles"));
         return store;
     }
@@ -343,6 +374,11 @@ final class PortalStore extends SavedData {
             ListTag savedVolumes = new ListTag();
             volumes.values().forEach(volume -> savedVolumes.add(volume.save()));
             tag.put("volumes", savedVolumes);
+        }
+        if (!authored.isEmpty()) {
+            var objects = new ListTag();
+            authored.values().forEach(p -> objects.add(WorkshopCodec.save(p)));
+            tag.put("workshop", objects);
         }
         styles.save(tag);
         return tag;

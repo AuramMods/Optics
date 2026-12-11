@@ -139,6 +139,9 @@ def main():
         shutil.copy2(args.wand_probe, work / "mods" / args.wand_probe.name)
         with server(str(args.java.resolve()), work, "wand.log", "-Doptics.authoring.qa=wand") as invoke:
             invoke(None, "OPTICS_AUTHORING_QA wand passed")
+        with server(str(args.java.resolve()), work, "workshop-restart.log", "-Doptics.authoring.qa=workshop-restart") as invoke:
+            invoke(None, "OPTICS_WORKSHOP_QA persistence passed")
+        print("Passed: linked workshop objects and viewer camera persisted across restart.")
         print("Passed: Creative wand use, independent selections, reset and Survival permission denial.")
 
 

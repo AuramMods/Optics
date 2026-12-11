@@ -28,6 +28,23 @@ final class PortalStyleScreen extends Screen {
     private PortalStyleEditorPackets.Reply opened;
     private PortalRenderStyle draft;
     private boolean inherit;
+    private WorkshopScreen workshop;
+
+    static void editDraft(WorkshopScreen parent, UUID target, PortalRenderStyle style, boolean inherited, PortalRenderStyle defaults) {
+        var state = new PortalStyleState(style, inherited, 0, java.util.Optional.empty(), 0);
+        var def = new PortalStyleState(defaults, false, 0, java.util.Optional.empty(), 0);
+        var screen = new PortalStyleScreen(new PortalStyleEditorPackets.Reply(UUID.randomUUID(), target,
+            PortalStyleEditorPackets.Status.OPEN, state, def));
+        screen.workshop = parent;
+        Minecraft.getInstance().setScreen(screen);
+    }
+
+    @Override
+    public void onClose() {
+        if (workshop != null) minecraft.setScreen(workshop);
+        else super.onClose();
+    }
+
     private boolean pending;
     private boolean conflict;
     private boolean unavailable;
@@ -99,7 +116,7 @@ final class PortalStyleScreen extends Screen {
 
     static PortalRenderStyle preview(UUID id, PortalStyleState published) {
         if (Minecraft.getInstance().screen instanceof PortalStyleScreen screen && !screen.unavailable && !screen.conflict) {
-            if (id.equals(screen.opened.target()) || (screen.opened.target() == null && published.inherited()))
+            if (id.equals(screen.opened.target()) || (screen.workshop == null && screen.opened.target() == null && published.inherited()))
                 return screen.draft;
         }
         return published.style();
@@ -142,16 +159,21 @@ final class PortalStyleScreen extends Screen {
             case REFRESH -> refreshFields();
             case EFFECTS -> effectFields();
         }
-        button(8, height - 43, 184, conflict ? "Reload server values" : opened.target() == null ? "Use adaptive default" : "Inherit server default",
+        button(8, height - 43, 184, conflict ? "Reload server values" : opened.target() == null && workshop == null ? "Use adaptive default" : "Inherit server default",
             () -> {
                 if (conflict) load();
                 else {
-                    inherit = opened.target() != null;
+                    inherit = opened.target() != null || workshop != null;
                     draft = inherit ? opened.defaults().style() : PortalRenderStyle.ADAPTIVE;
                 }
                 rebuildWidgets();
             });
         apply = button(8, height - 22, 89, "Apply", () -> {
+            if (workshop != null) {
+                workshop.style(draft, inherit);
+                onClose();
+                return;
+            }
             pending = true;
             var edit = new PortalStyleEditorPackets.Apply(opened.editor(), opened.target(),
                 opened.state().baseRevision(), opened.defaults().baseRevision(), inherit ? null : draft);
@@ -226,7 +248,7 @@ final class PortalStyleScreen extends Screen {
                 int[] size = dimensions(text.substring(0, colon));
                 change(draft.withOutline(draft.outline().withMask(new PortalOutline.Bits(size[0], size[1], text.substring(colon + 1)))));
             });
-        if (original != null && minecraft.getConnection() != null
+        if (workshop == null && original != null && minecraft.getConnection() != null
             && PortalViews.HOST_VIEWS.isRemotePresent(minecraft.getConnection().getConnection())) {
             var pick = button(8, row, 184, attachment == null ? "Attach to targeted block face" : "Undo face attachment",
                 () -> {
@@ -395,7 +417,7 @@ final class PortalStyleScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float tick) {
         g.fill(0, 0, 201, height, 0xe61e1e20);
         g.drawString(font, title, 8, 4, 0xffffff);
-        String id = opened.target() == null ? "Server defaults" : opened.target().toString();
+        String id = workshop != null ? workshop.objectName() : opened.target() == null ? "Server defaults" : opened.target().toString();
         g.drawString(font, font.plainSubstrByWidth(id, 185), 8, 16, 0xd0d0d0);
         g.drawString(font, inherit ? "Inherited" : "Custom", 8, 27, 0xa0a0a0);
         var measured = opened.target() == null ? null : BlissPortalLighting.effective(opened.target());

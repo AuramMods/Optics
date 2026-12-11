@@ -1,0 +1,188 @@
+package art.arcane.portalforge;
+
+import art.arcane.portalforge.api.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.network.simple.SimpleChannel;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** The server owns each wand session, its selection and its optimistic edit revisions. */
+final class PortalWorkshop {
+    private static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
+        .named(new ResourceLocation(OpticsPortals.ID, "workshop")).networkProtocolVersion(() -> "1")
+        .clientAcceptedVersions(NetworkRegistry.acceptMissingOr("1")).serverAcceptedVersions(NetworkRegistry.acceptMissingOr("1")).simpleChannel();
+    private final Map<UUID, Session> sessions = new HashMap<>();
+    private record Session(UUID token, BlockPos seed, PortalBlueprint plan, AuthoredPortal editing, long styleRevision, long defaultRevision) {}
+    enum Action { PREVIEW, SAVE, LINK, CAMERA, CANCEL }
+    record Request(UUID token, Action action, CompoundTag data) {}
+    record Reply(UUID token, boolean open, CompoundTag data) {}
+
+    PortalWorkshop() {
+        CHANNEL.messageBuilder(Request.class, 0, NetworkDirection.PLAY_TO_SERVER)
+            .encoder((m,b) -> { b.writeUUID(m.token); b.writeEnum(m.action); b.writeNbt(m.data); })
+            .decoder(b -> new Request(b.readUUID(), b.readEnum(Action.class), b.readNbt()))
+            .consumerMainThread((m,ctx) -> {
+                var p = ctx.get().getSender();
+                if (p != null && m.data != null) handle(p,m);
+                ctx.get().setPacketHandled(true);
+            }).add();
+        CHANNEL.messageBuilder(Reply.class, 1, NetworkDirection.PLAY_TO_CLIENT)
+            .encoder((m,b) -> { b.writeUUID(m.token); b.writeBoolean(m.open); b.writeNbt(m.data); })
+            .decoder(b -> new Reply(b.readUUID(), b.readBoolean(), b.readNbt()))
+            .consumerMainThread((m,ctx) -> { WorkshopScreen.receive(m); ctx.get().setPacketHandled(true); }).add();
+    }
+
+    static void submit(Request m) { CHANNEL.sendToServer(m); }
+    void forget(ServerPlayer player) { sessions.remove(player.getUUID()); }
+    void clear() { sessions.clear(); }
+
+    boolean use(ServerPlayer p, BlockPos block, Direction side) {
+        var level = p.serverLevel();
+        var store = PortalStore.get(p.server);
+        AuthoredPortal aimed = null;
+        if (!store.authored().isEmpty()) {
+            var eye = p.getEyePosition();
+            var end = eye.add(p.getLookAngle().scale(p.getBlockReach()));
+            end = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p)).getLocation();
+            double best = Double.POSITIVE_INFINITY;
+            for (var portal : store.authored()) {
+                var bp = portal.blueprint();
+                if (!bp.markers().dimension().equals(level.dimension())) continue;
+                var origin = Vec3.atLowerCornerOf(bp.markers().origin());
+                var hit = BlueprintIntersection.first(bp, eye.subtract(origin), end.subtract(origin));
+                if (hit != null && hit.fraction() < best) {
+                    aimed = portal;
+                    best = hit.fraction();
+                }
+            }
+        }
+        if (aimed != null) { open(p, null, aimed.blueprint(), aimed); return true; }
+        if (block == null) return false;
+        if (level.getBlockState(block).is(OpticsPortals.CAMERA.get())) {
+            PortalCameraBlock.aim(p, PortalCameraBlock.viewerAt(level, block), block);
+            return true;
+        }
+        if (!level.getBlockState(block).is(OpticsPortals.MARKER.get())) return false;
+        try {
+            open(p, block, select(p, block, side, PortalBlueprint.Shape.CUBIC), null);
+        } catch (IllegalArgumentException e) { p.sendSystemMessage(Component.literal(e.getMessage())); }
+        return true;
+    }
+
+    private static PortalBlueprint select(ServerPlayer p, BlockPos seed, Direction face, PortalBlueprint.Shape shape) {
+        return PortalBlueprint.select(p.serverLevel(), seed, face, shape, OpticsPortals.MARKER.get(), OpticsPortals.SUPPORT.get());
+    }
+
+    private void open(ServerPlayer p, BlockPos seed, PortalBlueprint plan, AuthoredPortal editing) {
+        if (!CHANNEL.isRemotePresent(p.connection.connection)) {
+            p.sendSystemMessage(Component.literal("Install the matching Optics workshop client to edit this portal."));
+            return;
+        }
+        var api = OpticsPortalsApi.portals(p.server);
+        var defaults = api.defaultRenderStyle();
+        var state = editing == null ? defaults : api.renderStyle(editing.id());
+        var session = new Session(UUID.randomUUID(), seed, plan, editing, state.baseRevision(), defaults.baseRevision());
+        sessions.put(p.getUUID(),session);
+        var data = editing == null ? WorkshopCodec.blueprint(plan) : WorkshopCodec.save(editing);
+        data.put("style", PortalStyleCodec.write(state.style()));
+        data.put("defaults", PortalStyleCodec.write(defaults.style()));
+        data.putBoolean("inherit", editing == null || state.inherited());
+        if (editing != null && editing.kind() == AuthoredPortal.Kind.PORTAL) {
+            var choices = new ListTag();
+            for (var other : api.authored()) {
+                if (other.id().equals(editing.id()) || other.kind() != AuthoredPortal.Kind.PORTAL) continue;
+                var row = new CompoundTag();
+                row.putUUID("id", other.id()); row.putString("name", other.name());
+                row.putString("location", other.blueprint().markers().dimension().location() + " · " + other.blueprint().markers().origin().toShortString());
+                row.putLong("revision", other.revision()); choices.add(row);
+            }
+            data.put("choices", choices);
+        }
+        send(p,session,true,data);
+    }
+
+    private static void send(ServerPlayer p, Session s, boolean open, CompoundTag data) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), new Reply(s.token,open,data));
+    }
+
+    private void handle(ServerPlayer p, Request m) {
+        var s = sessions.get(p.getUUID());
+        if (s == null || !s.token.equals(m.token)) return;
+        if (m.action == Action.CANCEL) { forget(p); return; }
+        var api = OpticsPortalsApi.portals(p.server);
+        try {
+            if (!PortalAuthoring.mayEdit(p.createCommandSourceStack()) || !p.isHolding(OpticsPortals.WAND.get()))
+                throw new IllegalArgumentException("Creative or operator access and a Portal Wand are required.");
+            if (!s.plan.markers().dimension().equals(p.level().dimension())) throw new IllegalArgumentException("Reopen the workshop in this dimension.");
+            if (s.seed != null && !p.canReach(s.seed, 1)) throw new IllegalArgumentException("Move back within reach of the selection.");
+            var data = m.data;
+            if (m.action == Action.PREVIEW && s.seed != null) {
+                var next = select(p,s.seed,Direction.valueOf(data.getString("front")),PortalBlueprint.Shape.valueOf(data.getString("shape")));
+                sessions.put(p.getUUID(),new Session(s.token,s.seed,next,null,s.styleRevision,s.defaultRevision));
+                send(p,s,false,WorkshopCodec.blueprint(next));
+                return;
+            }
+            var edited = s.editing;
+            if (m.action == Action.LINK && edited != null) {
+                api.linkAuthored(edited.id(), edited.revision(), data.hasUUID("id") ? data.getUUID("id") : null, data.getLong("revision"));
+                openExisting(p,api,edited.id());
+                return;
+            }
+            if (m.action == Action.CAMERA && edited != null && edited.kind() == AuthoredPortal.Kind.VIEWER) {
+                if (api.findAuthored(edited.id()).isEmpty()) throw new IllegalArgumentException("Viewer removed.");
+                giveCamera(p,edited.id());
+                return;
+            }
+            if (m.action != Action.SAVE) return;
+            var edge = new PortalEdge(data.getFloat("amplitude"),data.getFloat("speed"));
+            var style = data.contains("style") ? PortalStyleCodec.read(data.getCompound("style")) : null;
+            if (style == null && api.defaultRenderStyle().baseRevision() != s.defaultRevision)
+                throw new IllegalArgumentException("Default appearance changed. Reopen the workshop.");
+            if (edited == null) {
+                var next = select(p,s.seed,s.plan.front(),s.plan.shape());
+                if (!next.markers().equals(s.plan.markers())) throw new IllegalArgumentException("The markers changed. Preview the shape again.");
+                var kind = AuthoredPortal.Kind.valueOf(data.getString("kind"));
+                if (kind == AuthoredPortal.Kind.VIEWER && p.getInventory().getFreeSlot() < 0)
+                    throw new IllegalArgumentException("Make an inventory slot available for the viewer camera.");
+                edited = api.createAuthored(data.getString("name"),kind,next,data.getBoolean("traversal"),edge);
+                for (var pos : next.markers().blocks()) p.serverLevel().removeBlock(pos,false);
+                if (kind == AuthoredPortal.Kind.VIEWER) giveCamera(p,edited.id());
+            } else {
+                if (api.renderStyle(edited.id()).baseRevision() != s.styleRevision)
+                    throw new IllegalArgumentException("Appearance changed on the server. Reopen the workshop.");
+                edited = api.editAuthored(edited.id(),edited.revision(),data.getString("name"),data.getBoolean("traversal"),edge);
+            }
+            if (style == null) api.resetRenderStyle(edited.id()); else api.setRenderStyle(edited.id(),style);
+            forget(p);
+            var done = new CompoundTag(); done.putBoolean("done",true); send(p,s,false,done);
+            p.displayClientMessage(Component.literal("Saved " + edited.name()), true);
+        } catch (IllegalArgumentException e) {
+            var error = new CompoundTag(); error.putString("error",e.getMessage()); send(p,s,false,error);
+        }
+    }
+
+    private static void giveCamera(ServerPlayer p, UUID id) {
+        var item = PortalCameraBlock.boundItem(id);
+        if (!p.getInventory().contains(item) && !p.getInventory().add(item))
+            throw new IllegalArgumentException("Make an inventory slot available for the viewer camera.");
+    }
+
+    private void openExisting(ServerPlayer p, PortalService api, UUID id) {
+        var portal = api.findAuthored(id).orElseThrow();
+        open(p,null,portal.blueprint(),portal);
+    }
+}

@@ -3,6 +3,8 @@ package art.arcane.portalforge;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.portalforge.api.PortalEdge;
+import art.arcane.portalforge.api.PortalBlueprint;
+import art.arcane.portalforge.api.AuthoredPortal;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalStyleState;
 import art.arcane.portalforge.api.PortalInstability;
@@ -50,8 +52,72 @@ public final class PortalServiceImpl implements PortalService {
         return PortalStore.get(server);
     }
 
+    @Override
+    public AuthoredPortal createAuthored(String name, AuthoredPortal.Kind kind, PortalBlueprint blueprint, boolean traversal, PortalEdge edge) {
+        var cells = blueprint.markers();
+        var level = server.getLevel(cells.dimension());
+        if (level == null || !level.isInWorldBounds(cells.origin()) || !level.isInWorldBounds(cells.farCorner())
+            || !level.getWorldBorder().isWithinBounds(cells.origin()) || !level.getWorldBorder().isWithinBounds(cells.farCorner()))
+            throw new IllegalArgumentException("The selection is outside the world.");
+        var portal = new AuthoredPortal(UUID.randomUUID(), name, kind, blueprint, traversal, edge, null, null, 1);
+        store().putAuthored(portal);
+        return portal;
+    }
+
+    @Override
+    public Optional<AuthoredPortal> findAuthored(UUID id) { return Optional.ofNullable(store().authored(id)); }
+
+    @Override
+    public List<AuthoredPortal> authored() { return store().authored(); }
+
+    private AuthoredPortal authored(UUID id, long revision) {
+        var p = findAuthored(id).orElseThrow(() -> new IllegalArgumentException("That portal was removed."));
+        if (p.revision() != revision) throw new IllegalArgumentException("The portal changed. Reopen it to edit the current settings.");
+        return p;
+    }
+
+    @Override
+    public AuthoredPortal editAuthored(UUID id, long revision, String name, boolean traversal, PortalEdge edge) {
+        var before = authored(id, revision);
+        var next = before.edit(name, traversal, edge);
+        if (before.name().equals(next.name()) && before.traversal() == traversal && before.edge().equals(edge)) return before;
+        store().putAuthored(next);
+        return next;
+    }
+
+    @Override
+    public void linkAuthored(UUID id, long revision, UUID other, long otherRevision) {
+        var a = authored(id, revision);
+        var b = other == null ? null : authored(other, otherRevision);
+        if (id.equals(other) || a.kind() != AuthoredPortal.Kind.PORTAL || b != null && b.kind() != AuthoredPortal.Kind.PORTAL)
+            throw new IllegalArgumentException("Choose two distinct Portal ends.");
+        if (java.util.Objects.equals(a.peer(), other)) return;
+        detachPeer(a);
+        if (b != null) {
+            detachPeer(b);
+            store().putAuthored(b.withPeer(id));
+        }
+        store().putAuthored(a.withPeer(other));
+    }
+
+    private void detachPeer(AuthoredPortal portal) {
+        if (portal.peer() == null) return;
+        var previous = store().authored(portal.peer());
+        if (previous != null && portal.id().equals(previous.peer())) store().putAuthored(previous.withPeer(null));
+    }
+
+    @Override
+    public AuthoredPortal aimCamera(UUID viewer, AuthoredPortal.Camera camera) {
+        var before = findAuthored(viewer).orElseThrow(() -> new IllegalArgumentException("That viewer was removed."));
+        if (before.kind() != AuthoredPortal.Kind.VIEWER) throw new IllegalArgumentException("Select a viewer.");
+        if (java.util.Objects.equals(before.camera(), camera)) return before;
+        var next = before.withCamera(camera);
+        store().putAuthored(next);
+        return next;
+    }
+
     private UUID styleTarget(UUID id) {
-        if (id == null || (store().find(id) == null && store().volume(id) == null))
+        if (id == null || (store().find(id) == null && store().volume(id) == null && store().authored(id) == null))
             throw new IllegalArgumentException("No portal with ID " + id);
         return id;
     }
@@ -180,6 +246,7 @@ public final class PortalServiceImpl implements PortalService {
 
     @Override
     public boolean remove(UUID endpoint) {
+        if (store().removeAuthored(endpoint)) return true;
         var volume = store().volume(endpoint);
         if (volume != null) {
             store().removeVolume(volume.id());

@@ -29,6 +29,17 @@ public final class PortalEllipsoid {
         return center.add(v.x, v.y, v.z);
     }
 
+    Vec3 unitVector(Vec3 vector) {
+        var v = inverse.transform(new Vector3d(vector.x, vector.y, vector.z));
+        return new Vec3(v.x, v.y, v.z);
+    }
+
+    Vec3 normal(Vec3 point) {
+        var local = unitVector(point.subtract(center));
+        var n = inverse.transformTranspose(new Vector3d(local.x, local.y, local.z)).normalize();
+        return new Vec3(n.x, n.y, n.z);
+    }
+
     /** One on the boundary, smaller inside. Project planar points to the center plane first. */
     public double squaredRadius(Vec3 pos) {
         return inverse.transform(new Vector3d(pos.x - center.x, pos.y - center.y, pos.z - center.z)).lengthSquared();

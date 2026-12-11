@@ -29,6 +29,8 @@ final class PortalWand extends Item {
             if (!canUse(player)) {
                 return InteractionResult.FAIL;
             }
+            if (!player.isShiftKeyDown() && OpticsPortals.workshop().use(player, context.getClickedPos(), context.getClickedFace()))
+                return InteractionResult.CONSUME;
             if (player.isShiftKeyDown()) {
                 authoring.reset(player);
             } else {
@@ -42,6 +44,8 @@ final class PortalWand extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!player.isShiftKeyDown()) {
+            if (player instanceof ServerPlayer editor && PortalAuthoring.mayEdit(editor.createCommandSourceStack())
+                && OpticsPortals.workshop().use(editor, null, null)) return InteractionResultHolder.consume(stack);
             return InteractionResultHolder.pass(stack);
         }
         if (player instanceof ServerPlayer serverPlayer) {

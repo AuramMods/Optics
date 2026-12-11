@@ -20,13 +20,31 @@ public final class StyleEditorQa {
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         var root = Commands.literal("optics_editor_qa").requires(source -> source.hasPermission(2));
-        for (String action : new String[]{"press", "tint"}) {
+        for (String action : new String[]{"press", "tint", "name"}) {
             root.then(Commands.literal(action).then(Commands.argument("value", StringArgumentType.greedyString()).executes(ctx -> {
                 String value = StringArgumentType.getString(ctx, "value");
                 Minecraft.getInstance().execute(() -> interact(action, value));
                 return 1;
             })));
         }
+        root.then(Commands.literal("wand").executes(ctx -> {
+            var mc = Minecraft.getInstance();
+            mc.execute(() -> {
+                var p = mc.player;
+                var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+                var hit = p.pick(p.getBlockReach(), 1, false);
+                if (hit instanceof net.minecraft.world.phys.BlockHitResult block && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK)
+                    mc.gameMode.useItemOn(p,hand,block);
+                else mc.gameMode.useItem(p,hand);
+            });
+            return 1;
+        }));
+        root.then(Commands.literal("objects").executes(ctx -> {
+            var portals = OpticsPortalsApi.portals(ctx.getSource().getServer());
+            for (var p : portals.authored()) System.out.println("OPTICS_WORKSHOP_QA " + p.name() + " " + p.kind()
+                + " " + p.blueprint().shape() + " markers=" + p.blueprint().markers().cellCount() + " peer=" + p.peer());
+            return 1;
+        }));
         root.then(Commands.literal("grant").executes(ctx -> {
             var server = ctx.getSource().getServer();
             var players = server.getPlayerList();
@@ -49,12 +67,12 @@ public final class StyleEditorQa {
 
     private static void interact(String action, String value) {
         var screen = Minecraft.getInstance().screen;
-        if (screen == null || !screen.getTitle().getString().equals("Portal style"))
+        if (screen == null)
             throw new IllegalStateException("Expected the portal style editor");
-        String label = action.equals("tint") ? "Tint RGB" : value;
+        String label = action.equals("tint") ? "Tint RGB" : action.equals("name") ? "Name" : value;
         for (var child : screen.children()) {
             if (!(child instanceof AbstractWidget widget) || !widget.active || !widget.getMessage().getString().equals(label)) continue;
-            if (widget instanceof EditBox box && action.equals("tint")) box.setValue(value);
+            if (widget instanceof EditBox box && !action.equals("press")) box.setValue(value);
             else if (widget instanceof Button button && action.equals("press")) button.onPress();
             else continue;
             System.out.println("OPTICS_EDITOR_QA " + action + " " + value);
