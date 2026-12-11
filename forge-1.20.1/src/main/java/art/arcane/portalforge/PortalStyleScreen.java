@@ -1,0 +1,265 @@
+package art.arcane.portalforge;
+
+import art.arcane.portalforge.api.PortalRenderStyle;
+import art.arcane.portalforge.api.PortalOutline;
+import net.minecraft.resources.ResourceLocation;
+import art.arcane.portalforge.api.PortalRenderStyle.*;
+import art.arcane.portalforge.api.PortalStyleState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/** Local edits are rendered through the normal shader bindings until the screen closes. */
+final class PortalStyleScreen extends Screen {
+    private enum Tab { IMAGE, OUTLINE, REFRESH, EFFECTS }
+    private PortalStyleEditorPackets.Reply opened;
+    private PortalRenderStyle draft;
+    private boolean inherit;
+    private boolean pending;
+    private boolean conflict;
+    private boolean unavailable;
+    private Tab tab = Tab.IMAGE;
+    private final Map<Integer, String> labels = new LinkedHashMap<>();
+    private final Map<String, String> errors = new LinkedHashMap<>();
+    private int row;
+    private Button apply;
+
+    private PortalStyleScreen(PortalStyleEditorPackets.Reply opened) {
+        super(Component.literal("Portal style"));
+        this.opened = opened;
+        load();
+    }
+
+    static void receive(PortalStyleEditorPackets.Reply reply) {
+        var client = Minecraft.getInstance();
+        if (reply.status() == PortalStyleEditorPackets.Status.OPEN) {
+            client.setScreen(new PortalStyleScreen(reply));
+        } else if (client.screen instanceof PortalStyleScreen screen && screen.opened.editor().equals(reply.editor())) {
+            screen.pending = false;
+            switch (reply.status()) {
+                case SAVED -> {
+                    if (reply.target() != null) ClientPortalViews.confirmStyle(reply.target(), reply.state());
+                    screen.onClose();
+                }
+                case CONFLICT -> {
+                    screen.opened = reply;
+                    screen.conflict = true;
+                    screen.rebuildWidgets();
+                }
+                case UNAVAILABLE -> {
+                    screen.unavailable = true;
+                    screen.rebuildWidgets();
+                }
+                default -> {}
+            }
+        }
+    }
+
+    static PortalRenderStyle preview(UUID id, PortalStyleState published) {
+        if (Minecraft.getInstance().screen instanceof PortalStyleScreen screen && !screen.unavailable && !screen.conflict) {
+            if (id.equals(screen.opened.target()) || (screen.opened.target() == null && published.inherited()))
+                return screen.draft;
+        }
+        return published.style();
+    }
+
+    private void load() {
+        draft = opened.state().style();
+        inherit = opened.state().inherited();
+        conflict = false;
+    }
+
+    private void change(PortalRenderStyle next) {
+        draft = next;
+        inherit = false;
+    }
+
+    @Override
+    protected void init() {
+        labels.clear();
+        errors.clear();
+        int x = 8;
+        for (var value : Tab.values()) {
+            String label = switch (value) { case IMAGE -> "Image"; case OUTLINE -> "Outline"; case REFRESH -> "Refresh"; case EFFECTS -> "Effects"; };
+            var button = button(x, 38, 46, label,
+                () -> { tab = value; rebuildWidgets(); });
+            button.active = tab != value;
+            x += 47;
+        }
+        row = 61;
+        switch (tab) {
+            case IMAGE -> imageFields();
+            case OUTLINE -> outlineFields();
+            case REFRESH -> refreshFields();
+            case EFFECTS -> gradeFields();
+        }
+        button(8, height - 43, 184, conflict ? "Reload server values" : opened.target() == null ? "Use adaptive default" : "Inherit server default",
+            () -> {
+                if (conflict) load();
+                else {
+                    inherit = opened.target() != null;
+                    draft = inherit ? opened.defaults().style() : PortalRenderStyle.ADAPTIVE;
+                }
+                rebuildWidgets();
+            });
+        apply = button(8, height - 22, 89, "Apply", () -> {
+            pending = true;
+            PortalStyleFeed.CHANNEL.sendToServer(new PortalStyleEditorPackets.Apply(opened.editor(), opened.target(),
+                opened.state().baseRevision(), opened.defaults().baseRevision(), inherit ? null : draft));
+            updateApply();
+        });
+        button(101, height - 22, 91, "Cancel", this::onClose);
+        updateApply();
+    }
+
+    private void updateApply() {
+        if (apply != null) apply.active = errors.isEmpty() && !pending && !conflict && !unavailable
+            && (!opened.state().style().equals(draft) || inherit != opened.state().inherited());
+    }
+
+    private void imageFields() {
+        boolean grid = draft.sampling() instanceof Grid;
+        boolean fixed = draft.sampling() instanceof Density;
+        choice("Sampling", grid ? "UV grid" : fixed ? "Fixed" : "Coverage", () -> {
+            if (grid) change(draft.withSampling(Automatic.COVERAGE));
+            else change(draft.withSampling(fixed ? new Grid(48, 64) : new Density(1)));
+        });
+        if (draft.sampling() instanceof Grid size) {
+            field("Columns", "" + size.columns(), v -> change(draft.withSampling(new Grid(Integer.parseInt(v), ((Grid) draft.sampling()).rows()))));
+            field("Rows", "" + size.rows(), v -> change(draft.withSampling(new Grid(((Grid) draft.sampling()).columns(), Integer.parseInt(v)))));
+        } else if (draft.sampling() instanceof Density density)
+            field("Density", "" + density.scale(), v -> change(draft.withSampling(new Density(Float.parseFloat(v)))));
+        choice("Filter", draft.filter() == Filter.NEAREST ? "Nearest" : "Filtered",
+            () -> change(draft.withFilter(draft.filter() == Filter.NEAREST ? Filter.FILTERED : Filter.NEAREST)));
+    }
+
+    private void outlineFields() {
+        var outline = draft.outline();
+        boolean stepped = outline.steps().isPresent();
+        choice("Edge", stepped ? "Stepped" : "Smooth", () -> change(draft.withOutline(stepped
+            ? outline.smoothEdges() : outline.withSteps(16, 16))));
+        if (stepped) {
+            var grid = outline.steps().orElseThrow();
+            field("Edge grid", grid.columns() + "x" + grid.rows(), text -> {
+                int[] size = dimensions(text);
+                change(draft.withOutline(draft.outline().withSteps(size[0], size[1])));
+            });
+        }
+        var mask = outline.mask();
+        String kind = mask instanceof PortalOutline.Bits ? "Bit grid" : mask instanceof PortalOutline.Texture ? "Texture" : "None";
+        choice("Mask", kind, () -> {
+            PortalOutline.Mask next = mask == PortalOutline.Full.INSTANCE
+                ? new PortalOutline.Texture(new ResourceLocation(OpticsPortals.ID, "diamond_ore"))
+                : mask instanceof PortalOutline.Texture ? new PortalOutline.Bits(4, 4, "90606090") : PortalOutline.Full.INSTANCE;
+            change(draft.withOutline(draft.outline().withMask(next)));
+        });
+        if (mask instanceof PortalOutline.Texture texture)
+            field("Asset ID", texture.id().toString(), text -> {
+                var id = ResourceLocation.tryParse(text);
+                if (id == null || id.getPath().isEmpty()) throw new IllegalArgumentException();
+                change(draft.withOutline(draft.outline().withMask(new PortalOutline.Texture(id))));
+            });
+        if (mask instanceof PortalOutline.Bits bits)
+            field("Grid and hex", bits.width() + "x" + bits.height() + ":" + bits.hex(), text -> {
+                int colon = text.indexOf(':');
+                if (colon < 0) throw new IllegalArgumentException();
+                int[] size = dimensions(text.substring(0, colon));
+                change(draft.withOutline(draft.outline().withMask(new PortalOutline.Bits(size[0], size[1], text.substring(colon + 1)))));
+            });
+    }
+
+    private static int[] dimensions(String text) {
+        var values = text.split("x", -1);
+        if (values.length != 2) throw new IllegalArgumentException();
+        return new int[]{Integer.parseInt(values[0]), Integer.parseInt(values[1])};
+    }
+
+    private void refreshFields() {
+        var cadence = draft.cadence();
+        String name = cadence == Rate.COVERAGE ? "Coverage" : cadence == Rate.EVERY_FRAME ? "Every frame"
+            : cadence instanceof MaxFps ? "FPS cap" : "Frame ratio";
+        choice("Cadence", name, () -> change(draft.withCadence(
+            cadence == Rate.COVERAGE ? Rate.EVERY_FRAME : cadence == Rate.EVERY_FRAME ? new MaxFps(30)
+                : cadence instanceof MaxFps ? new FrameRatio(0.5F) : Rate.COVERAGE)));
+        if (cadence instanceof MaxFps fps)
+            field("Average FPS", "" + fps.hz(), v -> change(draft.withCadence(new MaxFps(Float.parseFloat(v)))));
+        if (cadence instanceof FrameRatio ratio)
+            field("Frame ratio", "" + ratio.ratio(), v -> change(draft.withCadence(new FrameRatio(Float.parseFloat(v)))));
+        boolean locked = draft.hold() == Hold.SURFACE_LOCKED;
+        choice("Held image", locked ? "Surface-locked" : "Reprojected",
+            () -> change(draft.withHold(locked ? Hold.DEPTH_REPROJECTED : Hold.SURFACE_LOCKED)));
+    }
+
+    private void gradeFields() {
+        field("Tint RGB", "%06x".formatted(draft.grade().rgb()), v -> {
+            if (!v.matches("[0-9a-fA-F]{6}")) throw new IllegalArgumentException();
+            change(draft.withGrade(new Grade(Integer.parseInt(v, 16), draft.grade().desaturation(), draft.grade().exposure())));
+        });
+        field("Desaturation", "" + draft.grade().desaturation(), v ->
+            change(draft.withGrade(new Grade(draft.grade().rgb(), Float.parseFloat(v), draft.grade().exposure()))));
+        field("Exposure EV", "" + draft.grade().exposure(), v ->
+            change(draft.withGrade(new Grade(draft.grade().rgb(), draft.grade().desaturation(), Float.parseFloat(v)))));
+    }
+
+    private void field(String label, String initial, Consumer<String> update) {
+        var box = new EditBox(font, 87, row + 1, 103, 16, Component.literal(label));
+        box.setMaxLength(label.equals("Grid and hex") ? 4104 : 256);
+        box.setValue(initial);
+        box.setResponder(v -> {
+            try {
+                update.accept(v);
+                errors.remove(label);
+            } catch (IllegalArgumentException e) {
+                errors.put(label, "Invalid " + label);
+            }
+            updateApply();
+        });
+        labels.put(row + 5, label);
+        addRenderableWidget(box);
+        row += 20;
+    }
+
+    private void choice(String label, String name, Runnable next) {
+        labels.put(row + 5, label);
+        button(86, row, 106, name, () -> { next.run(); rebuildWidgets(); });
+        row += 20;
+    }
+
+    private Button button(int x, int y, int w, String label, Runnable action) {
+        return addRenderableWidget(Button.builder(Component.literal(label), b -> action.run()).bounds(x, y, w, 18).build());
+    }
+
+    @Override
+    public boolean isPauseScreen() { return false; }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float tick) {
+        g.fill(0, 0, 201, height, 0xe61e1e20);
+        g.drawString(font, title, 8, 4, 0xffffff);
+        String id = opened.target() == null ? "Server defaults" : opened.target().toString();
+        g.drawString(font, font.plainSubstrByWidth(id, 185), 8, 16, 0xd0d0d0);
+        g.drawString(font, inherit ? "Inherited" : "Custom", 8, 27, 0xa0a0a0);
+        if (opened.target() != null) {
+            g.drawString(font, "%.2f%% screen".formatted(100 * BlissPortalLighting.screenCoverage(opened.target())),
+                100, 27, 0xbec8db);
+        }
+        labels.forEach((y, text) -> g.drawString(font, text, 8, y, 0xffffff));
+        if (tab == Tab.EFFECTS && opened.target() != null) {
+            var state = ClientPortalViews.style(opened.target());
+            state.instability().ifPresent(signal -> g.drawString(font, font.plainSubstrByWidth(
+                "%s  %.2f".formatted(signal.controller(), signal.at(ClientPortalViews.animationTime())), 184), 8, row + 3, 0xd0d0d0));
+        }
+        String status = unavailable ? "Portal unavailable or access revoked" : conflict ? "Style changed on server" :
+            pending ? "Saving…" : errors.values().stream().findFirst().orElse("");
+        g.drawString(font, status, 8, height - 54, 0xffc796);
+        super.render(g, mouseX, mouseY, tick);
+    }
+}

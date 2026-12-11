@@ -4,6 +4,8 @@ import art.arcane.portalforge.api.OpticsPortalsApi;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
 import art.arcane.portalforge.api.PortalService;
+import art.arcane.portalforge.api.PortalOutline;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import art.arcane.portalforge.api.PortalStyleState;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -24,9 +26,25 @@ final class PortalStyleCommands {
 
     static LiteralArgumentBuilder<CommandSourceStack> command() {
         return literal("style").requires(source -> source.hasPermission(2))
+            .then(literal("edit")
+                .then(literal("nearest").executes(c -> open(c, ctx -> nearest(ctx.getSource()))))
+                .then(literal("defaults").executes(c -> open(c, ctx -> null)))
+                .then(argument("id", UuidArgument.uuid()).executes(c -> open(c, ctx -> UuidArgument.getUuid(ctx, "id")))))
             .then(fields(literal("defaults"), c -> null))
             .then(fields(literal("nearest"), c -> nearest(c.getSource())))
             .then(fields(argument("id", UuidArgument.uuid()), c -> UuidArgument.getUuid(c, "id")));
+    }
+
+    private static int open(CommandContext<CommandSourceStack> c, Function<CommandContext<CommandSourceStack>, UUID> target)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var player = c.getSource().getPlayerOrException();
+        try {
+            PortalStyleEditorPackets.open(player, target.apply(c));
+            return 1;
+        } catch (IllegalArgumentException e) {
+            c.getSource().sendFailure(Component.literal(e.getMessage()));
+            return 0;
+        }
     }
 
     private static ArgumentBuilder<CommandSourceStack, ?> fields(ArgumentBuilder<CommandSourceStack, ?> root,
@@ -41,6 +59,21 @@ final class PortalStyleCommands {
         root.then(literal("grid").then(argument("columns", IntegerArgumentType.integer(1, 4096))
             .then(argument("rows", IntegerArgumentType.integer(1, 4096)).executes(c -> edit(c, target, (ctx, style) ->
                 style.withSampling(new Grid(IntegerArgumentType.getInteger(ctx, "columns"), IntegerArgumentType.getInteger(ctx, "rows"))))))));
+        root.then(literal("sampling").then(literal("auto").executes(c -> edit(c, target, (ctx, s) -> s.withSampling(Automatic.COVERAGE)))));
+        root.then(literal("outline")
+            .then(literal("smooth").executes(c -> edit(c, target, (ctx, s) -> s.withOutline(s.outline().smoothEdges()))))
+            .then(literal("steps").then(argument("columns", IntegerArgumentType.integer(1, 4096))
+                .then(argument("rows", IntegerArgumentType.integer(1, 4096)).executes(c -> edit(c, target, (ctx, s) ->
+                    s.withOutline(s.outline().withSteps(IntegerArgumentType.getInteger(ctx, "columns"), IntegerArgumentType.getInteger(ctx, "rows")))))))));
+        root.then(literal("mask")
+            .then(literal("none").executes(c -> edit(c, target, (ctx, s) -> s.withOutline(s.outline().withMask(PortalOutline.Full.INSTANCE)))))
+            .then(literal("texture").then(argument("asset", ResourceLocationArgument.id()).executes(c -> edit(c, target, (ctx, s) ->
+                s.withOutline(s.outline().withMask(new PortalOutline.Texture(ResourceLocationArgument.getId(ctx, "asset"))))))))
+            .then(literal("bits").then(argument("width", IntegerArgumentType.integer(1, 128))
+                .then(argument("height", IntegerArgumentType.integer(1, 128)).then(argument("hex", StringArgumentType.word())
+                    .executes(c -> edit(c, target, (ctx, s) -> s.withOutline(s.outline().withMask(new PortalOutline.Bits(
+                        IntegerArgumentType.getInteger(ctx, "width"), IntegerArgumentType.getInteger(ctx, "height"),
+                        StringArgumentType.getString(ctx, "hex")))))))))));
         root.then(number("density", 0, 1, target, (s, x) -> s.withSampling(new Density(x))));
         root.then(number("fps", 0, 1000, target, (s, x) -> s.withCadence(new MaxFps(x))));
         root.then(number("ratio", 0, 1, target, (s, x) -> s.withCadence(new FrameRatio(x))));
@@ -93,7 +126,9 @@ final class PortalStyleCommands {
             }
             String description = "Portal style " + (id == null ? "defaults" : id) + (state.inherited() ? " (inherited)" : "")
                 + " revision " + state.baseRevision() + " " + PortalStyleCodec.write(state.style());
-            source.sendSuccess(() -> Component.literal(description), mutation != null);
+            String signal = state.instability().map(live -> "  " + live.controller() + " instability " + live.at(portals.gameTime())
+                + " → " + live.to()).orElse("");
+            source.sendSuccess(() -> Component.literal(description + signal), mutation != null);
             return 1;
         } catch (IllegalArgumentException e) {
             source.sendFailure(Component.literal(e.getMessage()));

@@ -28,6 +28,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private static final int[] TERRAIN_TARGETS = {1, 8, 15};
     private static final int ENTRY_DEPTH_UNIT = 4;
 
+    private static final boolean DIRECT_REFERENCE = Boolean.getBoolean("optics.portal.directReference");
+    private static final boolean NATIVE_CAPTURE_REFERENCE = Boolean.getBoolean("optics.portal.nativeCaptureReference");
+    private final PortalCaptureTargets captures = new PortalCaptureTargets();
     private final PortalTerrainCache cache = new PortalTerrainCache();
     private final PortalCreateGeometry create = new PortalCreateGeometry(cache);
     private final VoxyPortalTerrain voxy = new VoxyPortalTerrain();
@@ -143,10 +146,12 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     }
                     if (!hasCenter(candidate.root())) continue;
                     var path = Destination.of(candidate, rootEye, projectionView, view);
-                    try (var viewStack = MemoryStack.stackPush()) {
-                        draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack);
-                    }
                     boolean recentlyVisible = mask.recentlyVisible(candidate.path().key());
+                    boolean capture = recentlyVisible && !DIRECT_REFERENCE && !path.depthClip()
+                        && (NATIVE_CAPTURE_REFERENCE || candidate.quality().density() < 1);
+                    try (var viewStack = MemoryStack.stackPush()) {
+                        draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack, capture);
+                    }
                     var environment = ClientPortalViews.environment(candidate.root().target().id());
                     if (environment != null) {
                         var state = environment.state();
@@ -226,11 +231,38 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
-                         MemoryStack stack) {
+                         MemoryStack stack, boolean capture) {
+        glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
+        try {
+            clearDepth(candidate);
+            int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
+            if (capture) captures.begin(candidate.bounds(), NATIVE_CAPTURE_REFERENCE ? 1 : candidate.quality().density(), width, height, stack);
+            glUseProgram(terrain.id());
+            glUniform1i(terrain.capture(), capture ? 1 : 0);
+            int samples = PROBE && probeFrames % 60 == 0 ? glGenQueries() : 0;
+            if (samples != 0) glBeginQuery(GL_SAMPLES_PASSED, samples);
+            int draws = drawGeometry(candidate, path, scale, jitterX, jitterY, stack);
+            if (samples != 0) {
+                glEndQuery(GL_SAMPLES_PASSED);
+                LOGGER.info("Optics opaque samples path={} coverage={} density={} captured={} passed={} draws={}",
+                    candidate.path().key(), candidate.footprint().coverage(), capture && !NATIVE_CAPTURE_REFERENCE ? candidate.quality().density() : 1,
+                    capture, glGetQueryObjectui(samples, GL_QUERY_RESULT), draws);
+                glDeleteQueries(samples);
+            }
+            if (capture) {
+                framebuffer.bindAsDrawBuffer();
+                captures.resolve(candidate, clearVao, width, height, stack);
+            }
+            return draws;
+        } finally {
+            glEndConditionalRender();
+        }
+    }
+
+    private int drawGeometry(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
+                             MemoryStack stack) {
         int draws = 0;
         var frustum = new FrustumIntersection(path.projection());
-        glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
-        clearDepth(candidate);
         boolean bound = false;
         var dimension = candidate.root().target().opening().dimension();
         var plane = path.clipNormal();
@@ -267,7 +299,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
             if (!bound) bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             draws += create.drawView(machinery, terrain.geometry(), path, frustum, dimension);
         }
-        glEndConditionalRender();
         return draws;
     }
 
@@ -322,7 +353,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             terrain = new TerrainProgram(id, glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "destinationProjection"),
                 glGetUniformLocation(id, "sourceRotation"), glGetUniformLocation(id, "viewRotation"),
                 glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
-                glGetUniformLocation(id, "depthClip"), PortalCreateGeometry.Program.of(id));
+                glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "captureGeometry"), PortalCreateGeometry.Program.of(id));
             glUseProgram(id);
             glUniform1i(glGetUniformLocation(id, "owners"), 1);
             glUniform1i(glGetUniformLocation(id, "blockAtlas"), 0);
@@ -373,6 +404,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     @Override
     public void close() {
+        captures.close();
         shadows.close();
         lightVolume.close();
         rfLighting.close();
@@ -396,7 +428,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private record TerrainProgram(int id, int viewId, int projection, int sourceRotation, int viewRotation,
-                                  int scale, int jitter, int depthClip, PortalCreateGeometry.Program geometry) {}
+                                  int scale, int jitter, int depthClip, int capture, PortalCreateGeometry.Program geometry) {}
 
     /**
      * The virtual camera for one view. Destination geometry is kept where {@code dot(p - exit, clipNormal) <= 0}.

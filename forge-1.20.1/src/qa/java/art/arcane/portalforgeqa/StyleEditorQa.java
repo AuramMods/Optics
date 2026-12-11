@@ -1,0 +1,65 @@
+package art.arcane.portalforgeqa;
+
+import art.arcane.portalforge.api.OpticsPortalsApi;
+import art.arcane.portalforge.api.PortalInstability;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.commands.Commands;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/** Drive native widgets inside the hidden fixture without sending operating-system input. */
+@Mod.EventBusSubscriber(modid = "optics_portals_authoring_qa", value = Dist.CLIENT)
+public final class StyleEditorQa {
+    @SubscribeEvent
+    public static void register(RegisterCommandsEvent event) {
+        var root = Commands.literal("optics_editor_qa").requires(source -> source.hasPermission(2));
+        for (String action : new String[]{"press", "tint"}) {
+            root.then(Commands.literal(action).then(Commands.argument("value", StringArgumentType.greedyString()).executes(ctx -> {
+                String value = StringArgumentType.getString(ctx, "value");
+                Minecraft.getInstance().execute(() -> interact(action, value));
+                return 1;
+            })));
+        }
+        root.then(Commands.literal("grant").executes(ctx -> {
+            var server = ctx.getSource().getServer();
+            var players = server.getPlayerList();
+            var player = players.getPlayerByName("AuramShaderLab");
+            if (player == null || !server.isSingleplayer()) throw new IllegalStateException("Missing replay player");
+            players.op(player.getGameProfile());
+            if (!player.hasPermissions(2)) throw new IllegalStateException("Replay player did not receive operator permission");
+            return 1;
+        }));
+        root.then(Commands.literal("power").executes(ctx -> {
+            var portals = OpticsPortalsApi.portals(ctx.getSource().getServer());
+            var ramp = new PortalInstability(ResourceLocation.tryParse("optics_portals_authoring_qa:power"),
+                0, 1, portals.gameTime(), 80);
+            for (var pair : portals.near(ctx.getSource().getLevel().dimension(), ctx.getSource().getPosition(), 12))
+                portals.setInstability(pair.first().id(), ramp);
+            return 1;
+        }));
+        event.getDispatcher().register(root);
+    }
+
+    private static void interact(String action, String value) {
+        var screen = Minecraft.getInstance().screen;
+        if (screen == null || !screen.getTitle().getString().equals("Portal style"))
+            throw new IllegalStateException("Expected the portal style editor");
+        String label = action.equals("tint") ? "Tint RGB" : value;
+        for (var child : screen.children()) {
+            if (!(child instanceof AbstractWidget widget) || !widget.active || !widget.getMessage().getString().equals(label)) continue;
+            if (widget instanceof EditBox box && action.equals("tint")) box.setValue(value);
+            else if (widget instanceof Button button && action.equals("press")) button.onPress();
+            else continue;
+            System.out.println("OPTICS_EDITOR_QA " + action + " " + value);
+            return;
+        }
+        throw new IllegalStateException("No active portal style editor widget " + label);
+    }
+}

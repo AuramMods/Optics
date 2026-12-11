@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalInstability;
+import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
 import net.minecraft.nbt.CompoundTag;
@@ -26,6 +27,15 @@ final class PortalStyleCodec {
         tag.putInt("tint", style.grade().rgb());
         tag.putFloat("desaturation", style.grade().desaturation());
         tag.putFloat("exposure", style.grade().exposure());
+        style.outline().steps().ifPresent(grid -> {
+            tag.putInt("stepColumns", grid.columns());
+            tag.putInt("stepRows", grid.rows());
+        });
+        if (style.outline().mask() instanceof PortalOutline.Bits bits) {
+            tag.putInt("maskWidth", bits.width());
+            tag.putInt("maskHeight", bits.height());
+            tag.putString("maskBits", bits.hex());
+        } else if (style.outline().mask() instanceof PortalOutline.Texture texture) tag.putString("maskTexture", texture.id().toString());
         return tag;
     }
 
@@ -38,8 +48,13 @@ final class PortalStyleCodec {
         if (tag.contains("fps")) cadence = new MaxFps(tag.getFloat("fps"));
         else if (tag.contains("ratio")) cadence = new FrameRatio(tag.getFloat("ratio"));
         else if (tag.getBoolean("everyFrame")) cadence = Rate.EVERY_FRAME;
+        var outline = PortalOutline.SMOOTH;
+        if (tag.contains("stepColumns")) outline = outline.withSteps(tag.getInt("stepColumns"), tag.getInt("stepRows"));
+        if (tag.contains("maskBits")) outline = outline.withMask(new PortalOutline.Bits(
+            tag.getInt("maskWidth"), tag.getInt("maskHeight"), tag.getString("maskBits")));
+        else if (tag.contains("maskTexture")) outline = outline.withMask(new PortalOutline.Texture(new ResourceLocation(tag.getString("maskTexture"))));
         return new PortalRenderStyle(sampling, Filter.valueOf(tag.getString("filter")), cadence,
-            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")));
+            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline);
     }
 
     static CompoundTag writeSignal(PortalInstability signal) {

@@ -5,6 +5,7 @@ uniform sampler2D blockAtlas;
 uniform sampler2D entryDepth;
 uniform uint viewId;
 uniform bool depthClip;
+uniform bool captureGeometry;
 
 in vec4 vertexTint;
 in vec2 textureUv;
@@ -32,7 +33,7 @@ vec2 encodeNormal(vec3 n) {
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    if (distanceToExit > 0.0001 || texelFetch(owners, pixel, 0).r != viewId) discard;
+    if (distanceToExit > 0.0001 || (!captureGeometry && texelFetch(owners, pixel, 0).r != viewId)) discard;
     // A volume shows its destination only behind the surface where the ray enters it.
     if (depthClip && gl_FragCoord.z <= texelFetch(entryDepth, pixel, 0).r + 2.0 / 16777215.0) discard;
     vec4 texel = texture(blockAtlas, textureUv);

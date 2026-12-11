@@ -67,3 +67,57 @@ The default `blocks` mode captures non-air cells once. `live` captures the loade
 ## Observe changes and remove portals
 
 Subscribe to `PortalEvent.Created`, `Changed`, or `Removed` on `MinecraftForge.EVENT_BUS` for changes made through the API, commands, or wand. Volumes post the corresponding `PortalVolumeEvent` events. `PortalTraverseEvent` is cancellable and includes the player, destination and proposed arrival. Call `portals.remove(id)` with either endpoint or the volume ID to remove the entire portal. Use `find(id)` for a pair or mirror and `findVolume(id)` for a building.
+
+## Style an entrance
+
+The style belongs to the UUID of the source you look through. Use the volume ID for a building. The opposite end of a pair can inherit the server default while the entrance uses an override. The style methods below require the adaptive-rendering build of Optics Portals.
+
+```java
+var style = portals.renderStyle(entranceId).style();
+portals.setRenderStyle(entranceId, style.withGrade(new PortalRenderStyle.Grade(0xcdedff, 0.15f, -0.25f)));
+var display = PortalRenderStyle.pixelGrid(48, 64).withCadence(new PortalRenderStyle.MaxFps(30));
+portals.setRenderStyle(mirror.first().id(), display);
+```
+
+The tint is a 24-bit sRGB color. Exposure is in stops. Bliss combines these in linear color before applying fog in the observer's world. Call `setPairRenderStyle` to style both directions or `resetRenderStyle` to resume inheritance. `setDefaultRenderStyle` affects inherited styles across the save. An equal update preserves the revision.
+
+Operators can inspect or edit the nearest entrance, an endpoint or volume UUID, or the server default. The editor previews changes in the running scene. Apply submits the edited base revision. If a second operator changes it in the meantime, Reload server values opens the new revision.
+
+```mcfunction
+/optics style edit nearest
+/optics style edit defaults
+/optics style nearest
+/optics style nearest tint cdedff
+/optics style nearest preset pixel_mirror
+/optics style nearest fps 30
+/optics style nearest reset
+```
+
+### Drive instability from a machine
+
+Send one ramp when the machine changes power state. The client evaluates the ramp between ticks. An operator can edit the base style while the ramp runs.
+
+```java
+var current = portals.renderStyle(entranceId);
+long now = portals.gameTime();
+float start = current.instability().map(signal -> signal.at(now)).orElse(0f);
+portals.setInstability(entranceId, new PortalInstability(
+    new ResourceLocation("examplemod", "reactor"), start, powered ? 0f : 1f, now, 40));
+```
+
+Call `clearInstability` when the controller detaches. Subscribe to `PortalStyleEvent` on the Forge bus for base and signal changes. An empty event target identifies the server default.
+
+### Cut a pattern into a planar opening
+
+An outline grid controls the steps along a circle, ring, or animated edge. A mask can cut additional holes within it. Both are independent of the projection's image grid and the server's traversal shape.
+
+```mcfunction
+/optics shape nearest circle
+/optics style nearest outline steps 8 8
+/optics style nearest mask texture optics_portals:diamond_ore
+/optics style nearest mask bits 4 4 90606090
+/optics style nearest mask none
+/optics style nearest outline smooth
+```
+
+A mask named `examplemod:flecks` loads from `assets/examplemod/textures/portal_masks/flecks.png`. Alpha values from 128 to 255 reveal the destination. A missing or loading mask reveals the source scene. A bit grid reads rows from top to bottom and the high bit first, padding each row to a byte. For Java callers use `style.withOutline(style.outline().withMask(new PortalOutline.Texture(id)))` or `new PortalOutline.Bits(width, height, hex)`.

@@ -13,6 +13,9 @@ uniform float time;
 uniform float seed;
 uniform uint viewId;
 uniform vec2 edgeShape;
+uniform vec2 outlineSteps;
+uniform bool masked;
+uniform sampler2D apertureMask;
 
 in vec2 aperturePosition;
 in vec3 apertureLocation;
@@ -48,17 +51,27 @@ void main() {
         }
     }
     if (gl_FragCoord.z >= texelFetch(localDepth, pixel, 0).r) discard;
-    vec2 delta = abs(aperturePosition) - halfSize;
+    vec2 uv = aperturePosition / (2.0 * halfSize) + 0.5;
+    if (masked) {
+        vec2 spriteUv = vec2(uv.x, 1.0 - uv.y);
+        if (any(lessThan(spriteUv, vec2(0))) || any(greaterThanEqual(spriteUv, vec2(1)))) discard;
+        ivec2 maskPixel = ivec2(spriteUv * vec2(textureSize(apertureMask, 0)));
+        if (texelFetch(apertureMask, maskPixel, 0).r < 0.5) discard;
+    }
+    vec2 outlinePosition = aperturePosition;
+    if (outlineSteps.x > 0.0)
+        outlinePosition = ((floor(uv * outlineSteps) + 0.5) / outlineSteps - 0.5) * (2.0 * halfSize);
+    vec2 delta = abs(outlinePosition) - halfSize;
     float distanceToEdge = length(max(delta, 0.0)) + min(max(delta.x, delta.y), 0.0);
     if (distanceToEdge > amplitude) discard;
     if (edgeShape.y > 0.0) {
         // The distance field includes half a block of padding on each side.
-        vec2 uv = aperturePosition / (2.0 * halfSize + 1.0) + 0.5;
-        distanceToEdge = max(distanceToEdge, texture(shapeDistances, uv).r);
+        vec2 shapeUv = outlinePosition / (2.0 * halfSize + 1.0) + 0.5;
+        distanceToEdge = max(distanceToEdge, textureLod(shapeDistances, shapeUv, 0.0).r);
     }
     if (distanceToEdge > amplitude) discard;
     if (amplitude > 0.0 && distanceToEdge >= -amplitude) {
-        vec3 noisePosition = vec3(aperturePosition * 3.2 + seed, time * edgeShape.x);
+        vec3 noisePosition = vec3(outlinePosition * 3.2 + seed, time * edgeShape.x);
         float offset = perlin(noisePosition) * 0.7 + perlin(noisePosition * 2.19) * 0.3;
         if (distanceToEdge > clamp(offset * 1.6, -1.0, 1.0) * amplitude) discard;
     }

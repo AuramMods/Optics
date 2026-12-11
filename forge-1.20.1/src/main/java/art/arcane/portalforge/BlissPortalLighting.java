@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import art.arcane.optics.stream.EnvironmentState;
+import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.mixin.BlissShaderPackDimensions;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
@@ -23,14 +24,11 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 25;
+    private static final int COLUMNS = 27;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
     private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
-    private static final UUID EMPTY_PATH = new UUID(0, 0);
-    private static final Context CYCLE = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
-        true, EMPTY_PATH, 0, null, 0, null, 0, null, false, null, null, null, null);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
 
@@ -169,12 +167,18 @@ public final class BlissPortalLighting implements AutoCloseable {
         float angle = state.sky().sunAngle();
         float sunElevation = (float) Math.cos(angle);
         var sun = path.sourceRotation().transform(new Vector3f(-(float) Math.sin(angle), sunElevation, 0.0F));
+        var source = candidate.root().source().id();
+        var style = ClientPortalViews.style(source);
+        double tick = ClientPortalViews.animationTime();
+        float instability = style.instability().map(signal -> signal.at(tick)).orElse(0F);
+        int kind = candidate.root().volume() != null ? 3 : candidate.root().mirror() ? 2 : 1;
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
-            path.sourceRotation(), sharesSky, lights, rf, vapor, weather);
+            path.sourceRotation(), sharesSky, lights, rf, vapor, weather, PortalStyleScreen.preview(source, style).grade(),
+            (float) candidate.footprint().coverage(), instability, kind);
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -188,8 +192,20 @@ public final class BlissPortalLighting implements AutoCloseable {
         return 0;
     }
 
+    static double screenCoverage(UUID source) {
+        if (active == null || active.published == null) return 0;
+        double largest = 0;
+        for (var view : active.published.mask().views()) {
+            if (view.root().source().id().equals(source)) largest = Math.max(largest, view.footprint().coverage());
+        }
+        return largest;
+    }
+
     void black(BlissPortalMask.View candidate) {
-        current[candidate.id()] = CYCLE;
+        int kind = candidate.root().mirror() ? 2 : 1;
+        current[candidate.id()] = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
+            true, candidate.path().key(), 0, null, candidate.parentId(), candidate.entryPlane(), 0, null,
+            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind);
     }
 
     void publish(BlissPortalMask mask) {
@@ -205,7 +221,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                     bounds.z = Math.max(bounds.z, area.x() + area.width());
                     bounds.w = Math.max(bounds.w, area.y() + area.height());
                 }
-                published = new Frame(mask.texture(), index, bounds, layout);
+                published = new Frame(mask.texture(), index, bounds, layout, mask);
                 entryDepth = mask.entryDepth();
                 active = this;
             }
@@ -349,14 +365,15 @@ public final class BlissPortalLighting implements AutoCloseable {
     }
 
     private record Layout(int width, int height, float scale) {}
-    private record Frame(int owners, int table, Vector4f bounds, Layout layout) {}
+    private record Frame(int owners, int table, Vector4f bounds, Layout layout, BlissPortalMask mask) {}
 
     private record Context(EnvironmentState.Color fog, float fogEnd, EnvironmentState.Color sky, float skyFactor,
                            Vector3f sun, boolean skylight, float ambient, float scale, float rain,
                            EnvironmentState.Color blockTint, float fogStart, boolean cycle, UUID path,
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
                            int atmosphere, Matrix3f toSource, boolean sharesSky, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
-                           PortalVaporLighting.Sample vapor, Vector4f weather) {
+                           PortalVaporLighting.Sample vapor, Vector4f weather, PortalRenderStyle.Grade grade,
+                           float coverage, float instability, int kind) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -422,6 +439,15 @@ public final class BlissPortalLighting implements AutoCloseable {
             } else {
                 row.put(weather.x).put(weather.y).put(weather.z).put(weather.w);
             }
+            float exposure = (float) Math.pow(2, grade.exposure());
+            row.put(linear(grade.rgb() >> 16) * exposure).put(linear(grade.rgb() >> 8) * exposure)
+                .put(linear(grade.rgb()) * exposure).put(grade.desaturation());
+            row.put(coverage).put(instability).put(kind).put(0);
+        }
+
+        private static float linear(int channel) {
+            float srgb = (channel & 255) / 255.0F;
+            return srgb <= 0.04045F ? srgb / 12.92F : (float) Math.pow((srgb + 0.055F) / 1.055F, 2.4);
         }
 
         private static void writePathBits(FloatBuffer row, long bits) {

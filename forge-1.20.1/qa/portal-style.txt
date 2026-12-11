@@ -1,0 +1,32 @@
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set 6000
+server weather clear
+server gamemode spectator @p
+server execute in minecraft:overworld run tp @p 2002 180.38 2006.5 180 0
+wait 6
+server execute in minecraft:overworld run forceload add 1984 1984 2063 2031
+server execute in minecraft:overworld run fill 1994 179 1994 2010 190 2010 minecraft:air
+server execute in minecraft:overworld run fill 2030 179 1990 2050 190 2010 minecraft:air
+server execute in minecraft:overworld run fill 2030 179 1996 2050 190 1996 minecraft:white_concrete
+server execute in minecraft:overworld run fill 2030 179 2004 2050 190 2004 minecraft:white_concrete
+server execute in minecraft:overworld run optics create 2000 180 2000 south 2040 180 2000 north 4 4
+server execute in minecraft:overworld positioned 2001 181 2000 run optics edge nearest plain
+hide-hud
+wait 8
+capture style-neutral
+server execute in minecraft:overworld positioned 2041 181 2000 run optics style nearest tint 0000ff
+wait 3
+capture style-opposite
+server execute in minecraft:overworld positioned 2001 181 2000 run optics style nearest tint ff0000
+wait 4
+capture style-red
+server execute in minecraft:overworld run optics style defaults tint 00ff00
+wait 3
+capture style-override
+server execute in minecraft:overworld positioned 2001 181 2000 run optics style nearest reset
+wait 4
+capture style-inherited
+server execute in minecraft:overworld run optics style defaults reset
+wait 4
+capture style-restored

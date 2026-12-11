@@ -1,5 +1,6 @@
 package art.arcane.portalforge;
 
+import art.arcane.portalforge.api.PortalStyleState;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
@@ -25,6 +26,8 @@ public final class ClientPortalViews {
     private static final Map<PortalSection.Key, Map<Integer, PortalKinetics.Motion>> KINETICS = new HashMap<>();
     private static final Map<UUID, PortalEnvironments.Sample> ENVIRONMENTS = new HashMap<>();
     private static final Map<UUID, PortalAppearance> APPEARANCES = new HashMap<>();
+    private static final Map<UUID, PortalStyleState> STYLES = new HashMap<>();
+    private static long styleSequence;
     private static PortalViews.Snapshot snapshot;
     private static PortalGraph.Snapshot graph;
     private static Map<UUID, PortalPair.End> targets = Map.of();
@@ -84,6 +87,24 @@ public final class ClientPortalViews {
     static PortalAppearance appearance(PortalViews.Root root) {
         var appearance = APPEARANCES.get(root.source().id());
         return appearance != null ? appearance : PortalAppearance.defaults(root.wispy());
+    }
+
+    static PortalStyleState style(UUID id) {
+        return STYLES.getOrDefault(id, PortalStyleFeed.DEFAULT);
+    }
+
+    static void confirmStyle(UUID id, PortalStyleState state) {
+        STYLES.put(id, state);
+    }
+
+    static void applyStyles(PortalStyleFeed.Batch batch) {
+        if (batch.sequence() <= styleSequence) return;
+        styleSequence = batch.sequence();
+        if (batch.reset()) STYLES.clear();
+        for (var delta : batch.changes()) {
+            if (delta.flags() == 0) STYLES.remove(delta.id());
+            else STYLES.put(delta.id(), delta.apply(style(delta.id())));
+        }
     }
 
     static void updateAppearance(UUID source, PortalAppearance appearance) {
@@ -213,6 +234,8 @@ public final class ClientPortalViews {
         KINETICS.clear();
         ENVIRONMENTS.clear();
         APPEARANCES.clear();
+        STYLES.clear();
+        styleSequence = 0;
         sectionGeneration++;
     }
 }

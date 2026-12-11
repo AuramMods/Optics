@@ -42,6 +42,7 @@ final class PortalViews {
     private final PortalSectionFeed sections = new PortalSectionFeed(channel);
     private final PortalEnvironments environments = new PortalEnvironments();
     private final PortalGraph graph = new PortalGraph(POSED_VIEWS);
+    private final PortalStyleFeed styles = new PortalStyleFeed();
     private final PortalAppearanceFeed appearances = new PortalAppearanceFeed();
     private final PortalSceneDemand sceneDemand = new PortalSceneDemand();
     private final PortalContraptions contraptions = new PortalContraptions();
@@ -108,6 +109,7 @@ final class PortalViews {
         }).toList();
         var watched = graph.refresh(player, store, inFront, posed);
         appearances.refresh(player, store, roots, watched);
+        styles.refresh(player, store, roots, watched);
         var active = sections.update(player, watched, watched.size() > inFront.size());
         environments.refresh(player, active);
         sceneDemand.refresh(player, active);
@@ -123,6 +125,7 @@ final class PortalViews {
         sent.remove(player);
         graph.forget(player);
         appearances.forget(player);
+        styles.forget(player);
         sections.forget(player);
         environments.forget(player);
         sceneDemand.forget(player);
@@ -133,6 +136,7 @@ final class PortalViews {
         sent.clear();
         graph.clear();
         appearances.clear();
+        styles.clear();
         sections.clear();
         environments.clear();
         sceneDemand.clear();

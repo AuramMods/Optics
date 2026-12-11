@@ -1,6 +1,11 @@
 package art.arcane.portalforge;
 
+import art.arcane.optics.aperture.AperturePolygon.ClipVertex;
+import art.arcane.optics.aperture.ProjectedAperture;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.render.PortalSampling;
+import art.arcane.portalforge.api.PortalRenderStyle;
+import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.optics.shape.ShapeDescriptor;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
@@ -55,7 +60,11 @@ public final class BlissPortalMask implements AutoCloseable {
     private final ArrayList<PendingVisibility> pendingVisibility = new ArrayList<>();
     private final Map<UUID, Visibility> visibility = new HashMap<>();
     private long queryFrame;
+    private final Map<UUID, AreaHistory> areas = new HashMap<>();
+    private record AreaHistory(double fraction, long frame) {}
+
     private final PortalShapeTextures shapes = new PortalShapeTextures();
+    private final PortalMaskTextures masks = new PortalMaskTextures();
     private final PortalHulls hulls = new PortalHulls();
     private int probeFrames;
     private int nextView;
@@ -69,6 +78,7 @@ public final class BlissPortalMask implements AutoCloseable {
         visibleCandidates.clear();
         pendingVisibility.clear();
         visibility.clear();
+        areas.clear();
         return false;
     }
 
@@ -96,9 +106,12 @@ public final class BlissPortalMask implements AutoCloseable {
             var root = roots.get(i);
             Aperture aperture = Aperture.of(root, eye, i + 1);
             if (aperture.intersects(frustum)) {
-                var bounds = aperture.bounds(viewProjection, width, height, scale, jitterX, jitterY);
+                var projected = aperture.project(viewProjection, width, height, scale, jitterX, jitterY, ProjectedAperture.VIEWPORT);
+                var bounds = projected.bounds();
                 if (bounds.width() > 0 && bounds.height() > 0) {
-                    apertures.add(new View(root, aperture, bounds, 0, Path.enter(null, root, eye), null, 0));
+                    var path = Path.enter(null, root, eye);
+                    var quality = quality(root, path, projected, PortalSampling.NATIVE);
+                    apertures.add(new View(root, aperture, bounds, 0, path, null, 0, projected.footprint(), quality));
                 }
             }
         }
@@ -124,6 +137,9 @@ public final class BlissPortalMask implements AutoCloseable {
             boolean blend = glIsEnabledi(GL_BLEND, 0);
             boolean cull = glIsEnabled(GL_CULL_FACE);
             boolean stencil = glIsEnabled(GL_STENCIL_TEST);
+            glActiveTexture(GL_TEXTURE4);
+            int previousMaskTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+            int previousMaskSampler = glGetInteger(GL_SAMPLER_BINDING);
             glActiveTexture(GL_TEXTURE3);
             int previousShapeTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
             int previousShapeSampler = glGetInteger(GL_SAMPLER_BINDING);
@@ -155,6 +171,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 glBindVertexArray(vao);
                 glBindSampler(0, 0);
                 glBindSampler(3, 0);
+                glBindSampler(4, 0);
                 glBindTexture(GL_TEXTURE_2D, localDepth);
                 glUseProgram(program);
                 glUniform1ui(uniforms.parentView(), 0);
@@ -181,6 +198,8 @@ public final class BlissPortalMask implements AutoCloseable {
             } finally {
                 glBindTexture(GL_TEXTURE_2D, previousTexture);
                 glBindSampler(0, previousSampler);
+                glBindTextureUnit(4, previousMaskTexture);
+                glBindSampler(4, previousMaskSampler);
                 glBindTextureUnit(3, previousShapeTexture);
                 glBindSampler(3, previousShapeSampler);
                 glActiveTexture(activeTexture);
@@ -208,6 +227,21 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
+    private PortalSampling quality(PortalViews.Root root, Path path, Projection projection, PortalSampling parent) {
+        var source = root.source().id();
+        var style = PortalStyleScreen.preview(source, ClientPortalViews.style(source));
+        var previous = areas.get(path.key());
+        double coverage = PortalSampling.stableCoverage(projection.footprint().coverage(), previous == null ? 0 : previous.fraction());
+        areas.put(path.key(), new AreaHistory(coverage, queryFrame));
+        var adaptive = PortalSampling.adaptive(coverage);
+        double density = style.sampling() instanceof PortalRenderStyle.Density fixed ? fixed.scale() : adaptive.density();
+        double ratio = style.cadence() instanceof PortalRenderStyle.FrameRatio fixed ? fixed.ratio()
+            : style.cadence() == PortalRenderStyle.Rate.COVERAGE ? adaptive.ratio() : 1;
+        double hz = style.cadence() instanceof PortalRenderStyle.MaxFps cap ? cap.hz() : Double.POSITIVE_INFINITY;
+        double blur = style.sampling() == PortalRenderStyle.Automatic.COVERAGE ? adaptive.blur() : 0;
+        return new PortalSampling(density, ratio, hz, blur).within(parent);
+    }
+
     boolean recentlyVisible(UUID path) {
         var last = visibility.get(path);
         return last != null && last.visible();
@@ -215,6 +249,7 @@ public final class BlissPortalMask implements AutoCloseable {
 
     private void collectVisibility() {
         queryFrame++;
+        areas.values().removeIf(value -> queryFrame - value.frame() > QUERY_FRAMES);
         var iterator = pendingVisibility.iterator();
         while (iterator.hasNext()) {
             var pending = iterator.next();
@@ -274,7 +309,8 @@ public final class BlissPortalMask implements AutoCloseable {
             var aperture = Aperture.of(link, eye, nextView);
             double clipDistance = path.eye().subtract(path.exit()).dot(path.clipNormal());
             if (!aperture.intersects(frustum) || aperture.behindExit(path.clipNormal(), clipDistance)) continue;
-            var bounds = aperture.bounds(path.projection(), width, height, scale, jitterX, jitterY).intersect(parent.bounds());
+            var projected = aperture.project(path.projection(), width, height, scale, jitterX, jitterY, parent.footprint());
+            var bounds = projected.bounds().intersect(parent.bounds());
             if (bounds.width() <= 0 || bounds.height() <= 0) continue;
             var step = Path.enter(parent.path(), link, eye);
             if (!step.repeated()) {
@@ -282,7 +318,8 @@ public final class BlissPortalMask implements AutoCloseable {
                 demand.add(source);
                 if (!ready.test(link)) continue;
             }
-            pending.add(new View(link, aperture, bounds, 0, step, path, parent.id()));
+            pending.add(new View(link, aperture, bounds, 0, step, path, parent.id(), projected.footprint(),
+                quality(link, step, projected, parent.quality())));
             nextView++;
         }
         if (pending.isEmpty()) return;
@@ -294,9 +331,9 @@ public final class BlissPortalMask implements AutoCloseable {
         int previousFramebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
         try (var stack = MemoryStack.stackPush()) {
-            var textures = stack.mallocInt(4);
-            var samplers = stack.mallocInt(4);
-            for (int i = 0; i < 4; i++) {
+            var textures = stack.mallocInt(5);
+            var samplers = stack.mallocInt(5);
+            for (int i = 0; i < 5; i++) {
                 glActiveTexture(GL_TEXTURE0 + i);
                 textures.put(i, glGetInteger(GL_TEXTURE_BINDING_2D));
                 samplers.put(i, glGetInteger(GL_SAMPLER_BINDING));
@@ -334,7 +371,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 glDrawArrays(GL_TRIANGLES, 0, 3);
                 glEnable(GL_DEPTH_TEST);
             } finally {
-                for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < 5; i++) {
                     glActiveTexture(GL_TEXTURE0 + i);
                     glBindTexture(GL_TEXTURE_2D, textures.get(i));
                     glBindSampler(i, samplers.get(i));
@@ -353,6 +390,19 @@ public final class BlissPortalMask implements AutoCloseable {
             if (shape == 0) return;
             glBindTextureUnit(3, shape);
         }
+        if (aperture.volume() == null) {
+            var id = candidate.root().source().id();
+            var outline = PortalStyleScreen.preview(id, ClientPortalViews.style(id)).outline();
+            var grid = outline.steps().orElse(null);
+            glUniform2f(uniforms.steps(), grid == null ? 0 : grid.columns(), grid == null ? 0 : grid.rows());
+            boolean masked = outline.mask() != PortalOutline.Full.INSTANCE;
+            if (masked) {
+                int texture = masks.texture(outline.mask());
+                if (texture == 0) return;
+                glBindTextureUnit(4, texture);
+            }
+            glUniform1i(uniforms.masked(), masked ? 1 : 0);
+        }
         int index = visibleCandidates.size() * QUERY_FRAMES + (int) (queryFrame % QUERY_FRAMES);
         while (queries.size() <= index) queries.add(glGenQueries());
         int query = queries.get(index);
@@ -366,7 +416,7 @@ public final class BlissPortalMask implements AutoCloseable {
         glEndQuery(GL_ANY_SAMPLES_PASSED);
         pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
-            candidate.parentScene(), candidate.parentId()));
+            candidate.parentScene(), candidate.parentId(), candidate.footprint(), candidate.quality()));
     }
 
     static float jitterX(int frame, int width) {
@@ -420,12 +470,13 @@ public final class BlissPortalMask implements AutoCloseable {
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
                 location("tangent"), location("up"), location("halfSize"), location("amplitude"), location("renderScale"),
                 location("jitter"), location("time"), location("seed"), location("viewId"),
-                location("parentView"), location("exitPlane"), location("lodStamp"), location("edgeShape"));
+                location("parentView"), location("exitPlane"), location("lodStamp"), location("edgeShape"), location("outlineSteps"), location("masked"));
             glUseProgram(program);
             glUniform1i(uniforms.localDepth(), 0);
             glUniform1i(location("parentOwners"), 1);
             glUniform1i(location("lodDistances"), 2);
             glUniform1i(location("shapeDistances"), 3);
+            glUniform1i(location("apertureMask"), 4);
             vao = glGenVertexArrays();
             framebuffer = glGenFramebuffers();
             owners = glGenTextures();
@@ -494,6 +545,7 @@ public final class BlissPortalMask implements AutoCloseable {
     @Override
     public void close() {
         shapes.close();
+        masks.close();
         hulls.close();
         if (children != null) {
             children.close();
@@ -516,6 +568,7 @@ public final class BlissPortalMask implements AutoCloseable {
         visibleCandidates.clear();
         pendingVisibility.clear();
         visibility.clear();
+        areas.clear();
         queries.forEach(query -> glDeleteQueries(query));
         queries.clear();
     }
@@ -569,7 +622,7 @@ public final class BlissPortalMask implements AutoCloseable {
 
     private record Uniforms(int localDepth, int viewProjection, int center, int tangent, int up, int halfSize,
                             int amplitude, int scale, int jitter, int time, int seed, int viewId,
-                            int parentView, int exitPlane, int lodStamp, int edgeShape) {}
+                            int parentView, int exitPlane, int lodStamp, int edgeShape, int steps, int masked) {}
 
     record Bounds(int x, int y, int width, int height) {
         Bounds intersect(Bounds other) {
@@ -585,9 +638,11 @@ public final class BlissPortalMask implements AutoCloseable {
             var source = link.source();
             boolean front = link.volume() != null
                 || PortalPose.of(source, ClientPortalViews.animationTime()).side(eye.x, eye.y, eye.z) >= 0;
+            boolean repeated = false;
             for (Path step = parent; step != null; step = step.parent) {
                 if (step.endpoint.equals(source.id()) && step.front == front) {
-                    return new Path(step.key, source.id(), front, parent, true, parent.depth + 1);
+                    repeated = true;
+                    break;
                 }
             }
             var key = ByteBuffer.allocate(49);
@@ -596,13 +651,13 @@ public final class BlissPortalMask implements AutoCloseable {
             key.putLong(source.id().getMostSignificantBits()).putLong(source.id().getLeastSignificantBits());
             key.putLong(link.target().id().getMostSignificantBits()).putLong(link.target().id().getLeastSignificantBits());
             key.put((byte) (front ? 1 : 0));
-            return new Path(UUID.nameUUIDFromBytes(key.array()), source.id(), front, parent, false,
+            return new Path(UUID.nameUUIDFromBytes(key.array()), source.id(), front, parent, repeated,
                 parent == null ? 1 : parent.depth + 1);
         }
     }
 
     record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query, Path path,
-                BlissPortalTerrain.Destination parentScene, int parentId) {
+                BlissPortalTerrain.Destination parentScene, int parentId, ProjectedAperture footprint, PortalSampling quality) {
         int id() {
             return aperture.id();
         }
@@ -615,6 +670,8 @@ public final class BlissPortalMask implements AutoCloseable {
             return new Vector4f(normal, offset / parentScene.sourceToDestinationScale());
         }
     }
+
+    private record Projection(Bounds bounds, ProjectedAperture footprint) {}
 
     private record PendingVisibility(UUID path, int query, long frame) {}
 
@@ -667,21 +724,26 @@ public final class BlissPortalMask implements AutoCloseable {
             return x * normal.x() + y * normal.y() + z * normal.z() + eyeDistance - reach >= -0.001;
         }
 
-        Bounds bounds(Matrix4fc transform, int width, int height, float scale, float jitterX, float jitterY) {
+        Projection project(Matrix4fc transform, int width, int height, float scale, float jitterX, float jitterY,
+                           ProjectedAperture parent) {
             float minX = width;
             float minY = height;
             float maxX = 0;
             float maxY = 0;
             var point = new Vector4f();
             int corners = volume == null ? 4 : 8;
+            var clip = new ClipVertex[corners];
+            boolean crossesEye = false;
             for (int i = 0; i < corners; i++) {
                 float u = ((i & 1) * 2 - 1) * (halfWidth + amplitude);
                 float v = ((i >> 1 & 1) * 2 - 1) * (halfHeight + amplitude);
                 float w = ((i >> 2) * 2 - 1) * halfDepth;
                 transform.transform(point.set(x + tx * u + ux * v + nx * w, y + ty * u + uy * v + ny * w,
                     z + tz * u + uz * v + nz * w, 1));
+                clip[i] = new ClipVertex(point.x, point.y, point.z, point.w);
                 if (point.w <= 0.001F) {
-                    return new Bounds(0, 0, width, height);
+                    crossesEye = true;
+                    continue;
                 }
                 float pixelX = (point.x / point.w * scale + scale + jitterX) * (0.5F * width);
                 float pixelY = (point.y / point.w * scale + scale + jitterY) * (0.5F * height);
@@ -690,11 +752,14 @@ public final class BlissPortalMask implements AutoCloseable {
                 maxX = Math.max(maxX, pixelX);
                 maxY = Math.max(maxY, pixelY);
             }
+            boolean surrounded = volume != null && Math.abs(x) < halfWidth && Math.abs(y) < halfHeight && Math.abs(z) < halfDepth;
+            var footprint = surrounded ? parent : parent.opening(clip);
+            if (crossesEye) return new Projection(new Bounds(0, 0, width, height), footprint);
             int left = Math.max(0, (int) Math.floor(minX) - 1);
             int bottom = Math.max(0, (int) Math.floor(minY) - 1);
             int right = Math.min(width, (int) Math.ceil(maxX) + 1);
             int top = Math.min(height, (int) Math.ceil(maxY) + 1);
-            return new Bounds(left, bottom, right - left, top - bottom);
+            return new Projection(new Bounds(left, bottom, right - left, top - bottom), footprint);
         }
 
         void draw(Uniforms uniforms, boolean shaped) {
