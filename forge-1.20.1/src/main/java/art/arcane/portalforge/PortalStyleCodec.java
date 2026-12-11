@@ -3,6 +3,7 @@ package art.arcane.portalforge;
 import art.arcane.portalforge.api.PortalInstability;
 import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
+import art.arcane.portalforge.api.PortalSurface;
 import art.arcane.portalforge.api.PortalImageEffects;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
@@ -60,6 +61,16 @@ final class PortalStyleCodec {
             effects.putFloat("warpHz", fx.warpHz());
             tag.put("imageEffects", effects);
         }
+        var surface = style.surface();
+        if (!surface.equals(PortalSurface.CLEAR)) {
+            var coating = new CompoundTag();
+            coating.putFloat("strength", surface.strength());
+            coating.putFloat("roughness", surface.roughness());
+            coating.putFloat("fresnel", surface.fresnel());
+            coating.putInt("fallback", surface.fallbackRgb());
+            coating.putString("blend", surface.blend().name());
+            tag.put("surface", coating);
+        }
         return tag;
     }
 
@@ -102,8 +113,14 @@ final class PortalStyleCodec {
             effects = new PortalImageEffects(e.getFloat("blur"), e.getFloat("grazingStart"), e.getFloat("grazingEnd"),
                 e.getFloat("grazingBlur"), e.getInt("hazeRgb"), e.getFloat("haze"), e.getFloat("warp"), e.getFloat("instabilityWarp"), e.getFloat("warpHz"));
         }
+        var surface = PortalSurface.CLEAR;
+        if (tag.contains("surface")) {
+            var c = tag.getCompound("surface");
+            surface = new PortalSurface(c.getFloat("strength"), c.getFloat("roughness"), c.getFloat("fresnel"),
+                c.getInt("fallback"), PortalSurface.Blend.valueOf(c.getString("blend")));
+        }
         return new PortalRenderStyle(sampling, Filter.valueOf(tag.getString("filter")), cadence,
-            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects);
+            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects, surface);
     }
 
     static CompoundTag writeSignal(PortalInstability signal) {

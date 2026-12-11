@@ -6,6 +6,7 @@ import art.arcane.portalforge.api.PortalRenderStyle.*;
 import art.arcane.portalforge.api.PortalService;
 import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
+import art.arcane.portalforge.api.PortalSurface;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import art.arcane.portalforge.api.PortalStyleState;
 import com.mojang.brigadier.arguments.FloatArgumentType;
@@ -56,6 +57,7 @@ final class PortalStyleCommands {
         preset.then(literal("adaptive").executes(c -> edit(c, target, (ctx, s) -> PortalRenderStyle.ADAPTIVE)));
         preset.then(literal("clear").executes(c -> edit(c, target, (ctx, s) -> PortalRenderStyle.CLEAR)));
         preset.then(literal("pixel_mirror").executes(c -> edit(c, target, (ctx, s) -> PortalRenderStyle.pixelGrid(48, 64))));
+        preset.then(literal("frosted").executes(c -> edit(c, target, (ctx, s) -> PortalRenderStyle.FROSTED)));
         root.then(preset);
         root.then(literal("grid").then(argument("columns", IntegerArgumentType.integer(1, 4096))
             .then(argument("rows", IntegerArgumentType.integer(1, 4096)).executes(c -> edit(c, target, (ctx, style) ->
@@ -109,6 +111,15 @@ final class PortalStyleCommands {
             .then(argument("instabilityPixels", FloatArgumentType.floatArg(0, 32)).then(argument("hz", FloatArgumentType.floatArg(0, 20))
             .executes(c -> edit(c, target, (ctx, s) -> s.withImageEffects(s.imageEffects().withWarp(
                 value(ctx, "pixels"), value(ctx, "instabilityPixels"), value(ctx, "hz")))))))));
+        var blend = argument("fallback", StringArgumentType.word());
+        for (var mode : PortalSurface.Blend.values()) {
+            blend.then(literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c -> edit(c, target,
+                (ctx, s) -> s.withSurface(new PortalSurface(value(ctx, "strength"), value(ctx, "roughness"),
+                    value(ctx, "fresnel"), rgb(StringArgumentType.getString(ctx, "fallback")), mode)))));
+        }
+        root.then(literal("coating").then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withSurface(PortalSurface.CLEAR))))
+            .then(argument("strength", FloatArgumentType.floatArg(0, 1)).then(argument("roughness", FloatArgumentType.floatArg(0, 1))
+                .then(argument("fresnel", FloatArgumentType.floatArg(0, 1)).then(blend)))));
         var curve = literal("curve");
         for (var size : PortalQualityCurve.Size.values()) {
             curve.then(literal(size.name().toLowerCase(java.util.Locale.ROOT))

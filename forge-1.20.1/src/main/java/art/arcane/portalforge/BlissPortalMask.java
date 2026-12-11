@@ -706,7 +706,9 @@ public final class BlissPortalMask implements AutoCloseable {
         }
 
         Vector4f entryPlane() {
-            if (parentScene == null) return null; // The root aperture's rasterized depth is already available.
+            if (aperture.volume() != null) return null;
+            if (parentScene == null) return new Vector4f(aperture.nx, aperture.ny, aperture.nz,
+                aperture.x * aperture.nx + aperture.y * aperture.ny + aperture.z * aperture.nz);
             // An unfolded ray crosses this plane at dot(plane.xyz, ray) * distance = plane.w.
             var normal = parentScene.sourceRotation().transform(new Vector3f(aperture.nx(), aperture.ny(), aperture.nz()));
             float offset = aperture.x() * aperture.nx() + aperture.y() * aperture.ny() + aperture.z() * aperture.nz();

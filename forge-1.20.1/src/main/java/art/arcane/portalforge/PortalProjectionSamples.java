@@ -2,14 +2,15 @@ package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalImageEffects;
+import art.arcane.portalforge.api.PortalSurface;
 import org.joml.Matrix3f;
 
 import java.nio.FloatBuffer;
 
 /** Describes the same sample lattice to Bliss lighting and reconstruction. Coordinates use the internal viewport. */
 record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gridY, float density,
-                               float blur, boolean nearest, BlissPortalMask.Bounds crop, PortalImageEffects effects) {
-    static final int COLUMNS = 11;
+                               float blur, boolean nearest, BlissPortalMask.Bounds crop, PortalImageEffects effects, PortalSurface surface) {
+    static final int COLUMNS = 13;
     private static final boolean REFERENCE = Boolean.getBoolean("optics.portal.directReference");
 
     static PortalProjectionSamples of(BlissPortalMask.View view, PortalRenderStyle style) {
@@ -26,7 +27,7 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
         float blurRadius = (float) Math.min(8, Math.hypot(view.quality().blur(), Math.hypot(effects.blur(), grazing)));
         return new PortalProjectionSamples(matrix, inverse, grid == null ? 0 : grid.columns(), grid == null ? 0 : grid.rows(),
             REFERENCE ? 1 : (float) view.quality().density(), REFERENCE ? 0 : blurRadius,
-            style.filter() == PortalRenderStyle.Filter.NEAREST, view.bounds(), effects);
+            style.filter() == PortalRenderStyle.Filter.NEAREST, view.bounds(), effects, style.surface());
     }
 
     void write(FloatBuffer out) {
@@ -39,6 +40,10 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
         out.put(BlissPortalLighting.linear(rgb >> 16)).put(BlissPortalLighting.linear(rgb >> 8))
             .put(BlissPortalLighting.linear(rgb)).put(effects.haze());
         out.put(effects.warp()).put(effects.instabilityWarp()).put(effects.warpHz()).put(0);
+        out.put(surface.strength()).put(surface.roughness()).put(surface.fresnel()).put(surface.blend().ordinal());
+        int fallback = surface.fallbackRgb();
+        out.put(BlissPortalLighting.linear(fallback >> 16)).put(BlissPortalLighting.linear(fallback >> 8))
+            .put(BlissPortalLighting.linear(fallback)).put(0);
     }
 
     private static void matrix(FloatBuffer out, Matrix3f m) {

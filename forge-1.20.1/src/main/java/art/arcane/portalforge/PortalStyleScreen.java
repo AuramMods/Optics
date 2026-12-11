@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalRenderStyle;
+import art.arcane.portalforge.api.PortalSurface;
 import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
 import art.arcane.portalforge.api.PortalQualityCurve.Point;
@@ -28,7 +29,7 @@ final class PortalStyleScreen extends Screen {
     private boolean pending;
     private boolean conflict;
     private boolean unavailable;
-    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP }
+    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP, COATING }
     private EffectPage effectPage = EffectPage.COLOR;
     private PortalQualityCurve.Size point;
     private Tab tab = Tab.IMAGE;
@@ -279,8 +280,8 @@ final class PortalStyleScreen extends Screen {
     }
 
     private void effectFields() {
-        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; },
-            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COLOR; });
+        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; case COATING -> "Coating"; },
+            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COATING; case COATING -> EffectPage.COLOR; });
         var fx = draft.imageEffects();
         switch (effectPage) {
             case COLOR -> gradeFields();
@@ -294,12 +295,32 @@ final class PortalStyleScreen extends Screen {
                 field("Haze RGB", "%06x".formatted(fx.hazeRgb()), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(PortalStyleCommands.rgb(x), draft.imageEffects().haze()))));
                 number("Strength", fx.haze(), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(draft.imageEffects().hazeRgb(), x))));
             }
+            case COATING -> coatingFields();
             case WARP -> {
                 number("Warp (px)", fx.warp(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(x, draft.imageEffects().instabilityWarp(), draft.imageEffects().warpHz()))));
                 number("Unstable (px)", fx.instabilityWarp(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(draft.imageEffects().warp(), x, draft.imageEffects().warpHz()))));
                 number("Speed (Hz)", fx.warpHz(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(draft.imageEffects().warp(), draft.imageEffects().instabilityWarp(), x))));
             }
         }
+    }
+
+    private void coatingFields() {
+        var s = draft.surface();
+        number("Reflection", s.strength(), x -> surface(x, null, null, null, null));
+        number("Roughness", s.roughness(), x -> surface(null, x, null, null, null));
+        number("Fresnel", s.fresnel(), x -> surface(null, null, x, null, null));
+        field("Miss RGB", "%06x".formatted(s.fallbackRgb()), x -> surface(null, null, null, PortalStyleCommands.rgb(x), null));
+        choice("Blend", s.blend().name(), () -> {
+            var modes = PortalSurface.Blend.values();
+            surface(null, null, null, null, modes[(s.blend().ordinal() + 1) % modes.length]);
+        });
+    }
+
+    private void surface(Float strength, Float roughness, Float fresnel, Integer rgb, PortalSurface.Blend mode) {
+        var s = draft.surface();
+        change(draft.withSurface(new PortalSurface(strength == null ? s.strength() : strength,
+            roughness == null ? s.roughness() : roughness, fresnel == null ? s.fresnel() : fresnel,
+            rgb == null ? s.fallbackRgb() : rgb, mode == null ? s.blend() : mode)));
     }
 
     private void gradeFields() {

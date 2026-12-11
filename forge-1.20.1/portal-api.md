@@ -166,3 +166,15 @@ portals.setRenderStyle(id, style.withOutline(style.outline().withMask(masks)));
 ```
 
 Each face uses the positions and UVs of the quads selected by its block model at that position. For `mask sprites examplemod:flecks`, a quad displaying `minecraft:block/diamond_ore` reads `assets/examplemod/textures/portal_masks/flecks/minecraft/block/diamond_ore.png`. A different sprite selects its own companion. Missing companions leave the host visible. Use a fixed texture or bit grid when every variant should use the same pattern. Clients that lack the host-view channel receive neither a face-bound opening nor its return view.
+
+### Add a reflective surface
+
+```mcfunction
+/optics style nearest preset frosted
+/optics style nearest coating 0.6 0.3 0.8 708399 normal
+/optics style nearest coating off
+```
+
+After strength, supply roughness, Fresnel strength, an sRGB miss color and one of `normal`, `add`, `multiply`, or `screen`. Fresnel strength 0 gives a constant weight, while 1 concentrates the reflection at grazing angles. Roughness widens the sampling footprint at a hit and rejects neighbors at different depths. The trace uses visible opaque pixels belonging to the immediate parent view. A ray that leaves the screen, encounters unavailable depth, or finds no matching surface returns the miss color. A true mirror can show offscreen scenery through its destination camera.
+
+Mods can use `style.withSurface(new PortalSurface(0.6f, 0.3f, 0.8f, 0x708399, PortalSurface.Blend.NORMAL))`. The operator editor exposes the same values under **Effects → Coating**. The ordinary adaptive and clear styles have zero coating strength.
