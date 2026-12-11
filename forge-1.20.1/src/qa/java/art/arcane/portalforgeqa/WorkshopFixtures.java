@@ -20,6 +20,18 @@ final class WorkshopFixtures {
         }
         for (var p : api.authored()) if (p.name().startsWith("Fixture ")) api.remove(p.id());
         if (scene.equals("clear")) return;
+        if (scene.equals("mixed")) {
+            var a = PortalVolume.box(Level.OVERWORLD,new BlockPos(12,101,16),new BlockPos(20,106,18));
+            var b = PortalVolume.box(Level.NETHER,new BlockPos(12,101,16),new BlockPos(20,106,18));
+            pair(api,new PortalBlueprint(a,PortalBlueprint.Shape.CUBIC,Direction.SOUTH),
+                new PortalBlueprint(b,PortalBlueprint.Shape.CUBIC,Direction.SOUTH));
+            for (int z : new int[]{5,30}) {
+                var mirror = PortalVolume.box(Level.NETHER,new BlockPos(12,101,z),new BlockPos(20,106,z+1));
+                api.createAuthored("Fixture mirror "+z,AuthoredPortal.Kind.MIRROR,
+                    new PortalBlueprint(mirror,PortalBlueprint.Shape.CUBIC,Direction.SOUTH),false,PortalEdge.PLAIN);
+            }
+            return;
+        }
         if (scene.equals("bearing") || scene.equals("ridge") || scene.equals("ridgeViewer")) {
             boolean lod = !scene.equals("bearing");
             var dimension = lod ? Level.NETHER : Level.OVERWORLD;

@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.lwjgl.opengl.GL33C.*;
+import static org.lwjgl.opengl.GL45C.glBindTextureUnit;
 
 /** Writes the destination's resident near terrain into the main opaque Bliss G-buffer. */
 public final class BlissPortalTerrain implements AutoCloseable {
@@ -148,6 +149,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     }
                     if (!hasCenter(candidate.root())) continue;
                     var path = Destination.of(candidate, rootEye, projectionView, view);
+                    if (path.depthClip()) glBindTextureUnit(ENTRY_DEPTH_UNIT, mask.surfaceDepth(candidate));
                     boolean recentlyVisible = mask.recentlyVisible(candidate.path().key());
                     var binding = recentlyVisible && !DIRECT_REFERENCE ? lighting.cache.select(candidate, path, jitterX, jitterY) : null;
                     lighting.capture(candidate.id(), binding);
@@ -484,7 +486,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var eye = parent == null ? rootEye : parent.eye();
             double time = ClientPortalViews.animationTime();
             if (root.workshop() != null && root.workshop().facet() != null)
-                return reflectSurface(root.workshop(),eye,projectionView,view);
+                return reflectSurface(root.workshop(),eye,projectionView,view,parent);
             var source = PortalPose.of(root.source(), time);
             var target = root.mirror() ? source : PortalPose.of(root.target(), time);
             if (root.workshop() != null && root.workshop().portal().camera() != null)
@@ -514,7 +516,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 exit = exit.subtract(new Vec3d(clip.x, clip.y, clip.z).multiply(0.001));
             if (root.volume() != null) {
                 // Every surface has a different entry depth. Keep the whole forward hemisphere here.
-                var forward = view.positiveZ(new org.joml.Vector3f()).negate();
+                var sourceView = parent == null ? view : new Matrix4f(view).mul(new Matrix4f(parent.rasterBasis()));
+                var forward = sourceView.positiveZ(new org.joml.Vector3f()).negate();
+                if (sourceView.determinant3x3() < 0) forward.negate();
                 var normal = link.direction(-forward.x,-forward.y,-forward.z);
                 var cameraEye = new Vec3d(virtualEye.x,virtualEye.y,virtualEye.z);
                 var authored = root.workshop().portal();
@@ -533,7 +537,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 rotation, rasterBasis, new Matrix3f(view).mul(rotation), exit, false);
         }
 
-        private static Destination reflectSurface(WorkshopView workshop, Vec3d eye, Matrix4fc projection, Matrix4fc view) {
+        private static Destination reflectSurface(WorkshopView workshop, Vec3d eye, Matrix4fc projection, Matrix4fc view, Destination parent) {
             var portal = workshop.portal();
             var facet = workshop.facet();
             var point = portal.pose().worldPoint(portal.blueprint(),facet.point);
@@ -544,8 +548,12 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var reflected = eye.subtract(normal.multiply(2*side));
             var matrix = new Matrix4f().reflection((float)n.x,(float)n.y,(float)n.z,0);
             var rotation = new Matrix3f(matrix);
-            return new Destination(reflected,plane,normal.multiply(side >= 0 ? -1 : 1),1,
-                new Matrix4f(projection).mul(matrix),rotation,rotation,new Matrix3f(view).mul(rotation),plane,false);
+            var raster = new Matrix4f(parent == null ? projection : parent.projection()).mul(matrix);
+            var basis = parent != null && parent.rasterBasis() != parent.sourceRotation()
+                ? parent.rasterBasis().mul(rotation, new Matrix3f()) : rotation;
+            if (parent != null) parent.sourceRotation().mul(rotation, rotation);
+            return new Destination(reflected,plane,normal.multiply(side >= 0 ? -1 : 1),
+                parent == null ? 1 : parent.sourceToDestinationScale(), raster,rotation,basis,new Matrix3f(view).mul(rotation),plane,false);
         }
 
         /** Map the fixed camera frustum onto the entrance plane. Translating the observer changes the

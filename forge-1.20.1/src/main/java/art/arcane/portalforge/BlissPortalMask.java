@@ -40,7 +40,6 @@ public final class BlissPortalMask implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean READBACK_PROBE = Boolean.getBoolean("optics.portal.maskProbe");
     static final int MAX_VIEWS = 256;
-    private int nestedLimit;
     // Clip-space jitter uses the sample pattern in AuramBliss's TAA_jitter.glsl.
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
     private static final int[] TAA_Y = {-3, 3, 1, -5, 5, -1, 7, 7};
@@ -71,9 +70,11 @@ public final class BlissPortalMask implements AutoCloseable {
     private final PortalMaskTextures masks = new PortalMaskTextures();
     private final PortalCoverageTiles tiles = new PortalCoverageTiles();
     private int tileLayout;
+    private int parentDepthClip;
     private final PortalHulls hulls = new PortalHulls();
     private int probeFrames;
     private int nextView;
+    private int nestedLimit;
     private ChildTargets children;
 
     public boolean pending() {
@@ -144,6 +145,7 @@ public final class BlissPortalMask implements AutoCloseable {
             }
         }
         ClientPortalViews.cameraDemand(game.level.dimension().location(),cameraRoots);
+
         nestedLimit = nextView + MAX_VIEWS - PortalViews.MAX_ROOTS - 1;
         if (apertures.isEmpty()) {
             return;
@@ -371,8 +373,16 @@ public final class BlissPortalMask implements AutoCloseable {
         return program != 0 && texture != 0 && (texture == owners || texture == spareOwners);
     }
 
+    int surfaceDepth(View view) {
+        return view.parentScene() == null ? entryDepth : children.surfaces.get(view.path().depth());
+    }
+
     int entryDepth() {
         return entryDepth;
+    }
+
+    int childSurfaceDepth(View view) {
+        return children == null ? 0 : children.surfaces.getOrDefault(view.path().depth() + 1, 0);
     }
 
     List<View> views() {
@@ -390,7 +400,7 @@ public final class BlissPortalMask implements AutoCloseable {
     void refine(View parent, BlissPortalTerrain.Destination path, int nearDepth, int farDistance, int stamp,
                 float scale, float jitterX, float jitterY, float time, Set<UUID> demand, Set<UUID> requested,
                 Predicate<PortalViews.Root> ready) {
-        if (parent.root().volume() != null) return; // A volume's view does not show further portals.
+        if (!recentlyVisible(parent.path().key())) return;
         var exit = parent.root().target();
         var links = ClientPortalViews.links(exit.opening().dimension());
         if (links.isEmpty() || nextView > nestedLimit) return;
@@ -408,7 +418,7 @@ public final class BlissPortalMask implements AutoCloseable {
             var link = WorkshopCarryClient.present(published);
             if (nextView > nestedLimit) break;
             UUID source = link.source().id();
-            if (link.volume() != null || !link.source().opening().dimension().equals(exit.opening().dimension()) || source.equals(exit.id())
+            if (!link.source().opening().dimension().equals(exit.opening().dimension()) || source.equals(exit.id())
                 || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
             var aperture = Aperture.of(link, eye, nextView);
             double clipDistance = path.eye().subtract(path.exit()).dot(path.clipNormal());
@@ -421,11 +431,28 @@ public final class BlissPortalMask implements AutoCloseable {
                 if (demand.size() >= PortalGraph.MAX_DEMAND && !demand.contains(source)) continue;
                 demand.add(source);
                 requested.add(source);
-                if (!ready.test(link)) continue;
+                if (!link.inactive() && !ready.test(link)) continue;
             }
-            pending.add(new View(link, aperture, bounds, 0, step, path, parent.id(), projected.footprint(),
-                quality(link, step, aperture, projected, childCeiling), projected.uvToPixel(), projected.volumeToPixel()));
-            nextView++;
+            var sampling = quality(link, step, aperture, projected, childCeiling);
+            if (link.volume() != null && link.mirror() && !link.inactive() && link.workshop() != null) {
+                var portal = link.workshop().portal();
+                for (var facet : MirrorSurface.of(portal.blueprint())) {
+                    if (nextView > nestedLimit) break;
+                    var part = new PortalViews.Root(link.source(), link.target(), link.wispy(), link.volume(), new WorkshopView(portal, facet));
+                    var surface = Aperture.of(part, eye, nextView);
+                    var box = surface.facetBounds(facet, portal);
+                    if (!box.intersects(frustum) || box.behindExit(path.clipNormal(), clipDistance)) continue;
+                    var crop = box.project(path.projection(), width, height, scale, jitterX, jitterY, parent.footprint()).bounds().intersect(bounds);
+                    if (crop.width() <= 0 || crop.height() <= 0) continue;
+                    pending.add(new View(part, surface, crop, 0, Path.enter(parent.path(), part, eye), path, parent.id(),
+                        projected.footprint(), sampling, null, projected.volumeToPixel()));
+                    nextView++;
+                }
+            } else {
+                pending.add(new View(link, aperture, bounds, 0, step, path, parent.id(), projected.footprint(),
+                    sampling, projected.uvToPixel(), projected.volumeToPixel()));
+                nextView++;
+            }
         }
         if (pending.isEmpty()) return;
         resolveChildren(parent, path, pending, nearDepth, farDistance, stamp, scale, jitterX, jitterY, time);
@@ -436,9 +463,9 @@ public final class BlissPortalMask implements AutoCloseable {
         int previousFramebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
         try (var stack = MemoryStack.stackPush()) {
-            var textures = stack.mallocInt(5);
-            var samplers = stack.mallocInt(5);
-            for (int i = 0; i < 5; i++) {
+            var textures = stack.mallocInt(7);
+            var samplers = stack.mallocInt(7);
+            for (int i = 0; i < 7; i++) {
                 glActiveTexture(GL_TEXTURE0 + i);
                 textures.put(i, glGetInteger(GL_TEXTURE_BINDING_2D));
                 samplers.put(i, glGetInteger(GL_SAMPLER_BINDING));
@@ -466,17 +493,34 @@ public final class BlissPortalMask implements AutoCloseable {
                 glUniform1f(uniforms.scale(), scale);
                 glUniform1f(uniforms.time(), time);
                 glUniform2f(uniforms.jitter(), jitterX, jitterY);
-                for (var candidate : pending) drawCandidate(candidate);
+                int parentSurface = path.depthClip() ? surfaceDepth(parent) : 0;
+                glBindTextureUnit(6, parentSurface);
+                glUniform1i(parentDepthClip, parentSurface == 0 ? 0 : 1);
+                for (var candidate : pending) {
+                    if (candidate.root().volume() == null) drawCandidate(candidate);
+                }
+                boolean hullsBound = false;
+                for (var candidate : pending) {
+                    if (candidate.root().volume() == null) continue;
+                    if (!hullsBound) {
+                        hulls.begin(path.projection(), scale, jitterX, jitterY, time);
+                        hulls.parent(parent.id(), path, farDistance == 0 ? 0 : stamp, parentSurface != 0);
+                        hullsBound = true;
+                    }
+                    drawCandidate(candidate);
+                }
+                glBindVertexArray(vao);
 
                 // Only winning child pixels change owner. Keep the original entry plane for source translucency.
                 glDisable(GL_DEPTH_TEST);
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.resolve(owners, farDistance));
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.resolve(owners, farDistance, hullsBound ? parent.path().depth() + 1 : 0, width, height));
                 glBindTextureUnit(0, children.owners);
+                glBindTextureUnit(1, children.depth);
                 glUseProgram(children.program);
                 glDrawArrays(GL_TRIANGLES, 0, 3);
                 glEnable(GL_DEPTH_TEST);
             } finally {
-                for (int i = 0; i < 5; i++) {
+                for (int i = 0; i < 7; i++) {
                     glActiveTexture(GL_TEXTURE0 + i);
                     glBindTexture(GL_TEXTURE_2D, textures.get(i));
                     glBindSampler(i, samplers.get(i));
@@ -669,6 +713,8 @@ public final class BlissPortalMask implements AutoCloseable {
             glUniform1i(location("apertureMask"), 4);
             glUniform1i(location("coverageTiles"), 5);
             tileLayout = location("tileLayout");
+            parentDepthClip = location("parentDepthClip");
+            glUniform1i(location("parentSurface"), 6);
             vao = glGenVertexArrays();
             framebuffer = glGenFramebuffers();
             owners = glGenTextures();
@@ -800,7 +846,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 throw new IllegalStateException("Missing portal shader " + name);
             }
             String source = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            for (String include : new String[]{"rim_perlin.glsl", "hull_noise.glsl"}) {
+            for (String include : new String[]{"rim_perlin.glsl", "hull_noise.glsl", "parent_mask.glsl"}) {
                 String directive = "#include \"" + include + "\"";
                 if (!source.contains(directive)) continue;
                 try (var part = BlissPortalMask.class.getResourceAsStream("/assets/optics_portals/shaders/" + include)) {
@@ -873,14 +919,22 @@ public final class BlissPortalMask implements AutoCloseable {
         }
 
         Vector4f entryPlane() {
-            if (aperture.volume() != null) return null;
-            if (parentScene == null) return new Vector4f(aperture.nx, aperture.ny, aperture.nz,
-                aperture.x * aperture.nx + aperture.y * aperture.ny + aperture.z * aperture.nz);
-            // An unfolded ray crosses this plane at dot(plane.xyz, ray) * distance = plane.w.
             var normal = new Vector3f(aperture.nx(), aperture.ny(), aperture.nz());
+            var point = new Vector3f(aperture.x(), aperture.y(), aperture.z());
+            if (aperture.volume() != null) {
+                if (root.workshop() == null || root.workshop().facet() == null) return null;
+                var portal = root.workshop().portal();
+                var facet = root.workshop().facet();
+                var n = portal.pose().worldVector(facet.normal);
+                var offset = portal.pose().worldVector(facet.point.subtract(portal.blueprint().localCenter()));
+                normal.set((float)n.x, (float)n.y, (float)n.z);
+                point.add((float)offset.x, (float)offset.y, (float)offset.z);
+            }
+            float offset = normal.dot(point);
+            if (parentScene == null) return new Vector4f(normal, offset);
+            // An unfolded ray crosses this plane at dot(plane.xyz, ray) * distance = plane.w.
             if (parentScene.rasterBasis() == parentScene.sourceRotation()) parentScene.sourceRotation().transform(normal);
             else parentScene.rasterBasis().normal(new Matrix3f()).transform(normal);
-            float offset = aperture.x() * aperture.nx() + aperture.y() * aperture.ny() + aperture.z() * aperture.nz();
             return new Vector4f(normal, offset / parentScene.sourceToDestinationScale());
         }
     }
@@ -975,7 +1029,8 @@ public final class BlissPortalMask implements AutoCloseable {
         /** True if every point of the opening is on the hidden side of the parent's exit plane. */
         boolean behindExit(Vec3d normal, double eyeDistance) {
             double reach = Math.abs(tx * normal.x() + ty * normal.y() + tz * normal.z()) * (halfWidth + amplitude)
-                + Math.abs(ux * normal.x() + uy * normal.y() + uz * normal.z()) * (halfHeight + amplitude);
+                + Math.abs(ux * normal.x() + uy * normal.y() + uz * normal.z()) * (halfHeight + amplitude)
+                + Math.abs(nx * normal.x() + ny * normal.y() + nz * normal.z()) * (halfDepth + amplitude);
             return x * normal.x() + y * normal.y() + z * normal.z() + eyeDistance - reach >= -0.001;
         }
 
@@ -1060,6 +1115,7 @@ public final class BlissPortalMask implements AutoCloseable {
         private final int mask;
         private final int owners;
         private final int depth;
+        private final Map<Integer, Integer> surfaces = new HashMap<>();
         private final Resolve[] resolves = new Resolve[2];
 
         private ChildTargets(int width, int height) {
@@ -1074,21 +1130,24 @@ public final class BlissPortalMask implements AutoCloseable {
                 throw new IllegalStateException("Incomplete nested aperture framebuffer");
             }
             glProgramUniform1i(program, glGetUniformLocation(program, "children"), 0);
+            glProgramUniform1i(program, glGetUniformLocation(program, "childDepth"), 1);
         }
 
-        private int resolve(int frameOwners, int farDistance) {
+        private int resolve(int frameOwners, int farDistance, int level, int width, int height) {
             int index = resolves[0] == null || resolves[0].owners() == frameOwners ? 0 : 1;
             var target = resolves[index];
             if (target == null) {
                 int framebuffer = glCreateFramebuffers();
                 glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT0, frameOwners, 0);
-                target = new Resolve(framebuffer, frameOwners, -1);
+                target = new Resolve(framebuffer, frameOwners, -1, -1);
             }
-            if (target.far() != farDistance) {
+            int surface = level == 0 ? 0 : surfaces.computeIfAbsent(level, ignored -> texture(GL_R32F, width, height));
+            if (target.far() != farDistance || target.surface() != surface) {
+                glNamedFramebufferTexture(target.framebuffer(), GL_COLOR_ATTACHMENT2, surface, 0);
                 glNamedFramebufferTexture(target.framebuffer(), GL_COLOR_ATTACHMENT1, farDistance, 0);
                 glNamedFramebufferDrawBuffers(target.framebuffer(), new int[]{GL_COLOR_ATTACHMENT0,
-                    farDistance == 0 ? GL_NONE : GL_COLOR_ATTACHMENT1});
-                target = new Resolve(target.framebuffer(), frameOwners, farDistance);
+                    farDistance == 0 ? GL_NONE : GL_COLOR_ATTACHMENT1, surface == 0 ? GL_NONE : GL_COLOR_ATTACHMENT2});
+                target = new Resolve(target.framebuffer(), frameOwners, farDistance, surface);
                 resolves[index] = target;
                 if (glCheckNamedFramebufferStatus(target.framebuffer(), GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
                     throw new IllegalStateException("Incomplete nested portal resolve framebuffer");
@@ -1107,6 +1166,7 @@ public final class BlissPortalMask implements AutoCloseable {
 
         @Override
         public void close() {
+            surfaces.values().forEach(id -> glDeleteTextures(id));
             glDeleteFramebuffers(mask);
             for (var target : resolves) {
                 if (target != null) glDeleteFramebuffers(target.framebuffer());
@@ -1116,6 +1176,6 @@ public final class BlissPortalMask implements AutoCloseable {
             glDeleteProgram(program);
         }
 
-        private record Resolve(int framebuffer, int owners, int far) {}
+        private record Resolve(int framebuffer, int owners, int far, int surface) {}
     }
 }

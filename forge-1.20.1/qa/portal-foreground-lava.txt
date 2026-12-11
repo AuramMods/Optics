@@ -1,0 +1,19 @@
+server gamemode spectator @p
+server gamerule doMobSpawning false
+server gamerule randomTickSpeed 0
+server execute in minecraft:the_nether run forceload add 0 0 31 31
+server execute in minecraft:overworld run forceload add 32 0 63 31
+server execute in minecraft:the_nether run tp @p 12.5 121.38 24 180 9
+server execute in minecraft:the_nether run fill 0 113 2 26 127 26 minecraft:air
+server execute in minecraft:overworld run fill 32 113 2 58 127 26 minecraft:air
+server execute in minecraft:overworld run fill 32 116 8 58 125 8 minecraft:blue_concrete
+server execute in minecraft:the_nether run fill 10 117 20 12 121 21 minecraft:black_concrete
+server execute in minecraft:the_nether run optics create 5 116 17 south 37 116 17 north 15 10 destination minecraft:overworld
+server execute in minecraft:the_nether positioned 6 116 17 run optics edge nearest plain
+server execute in minecraft:the_nether run fill 0 112 3 25 126 10 minecraft:lava
+hide-hud
+wait 7
+capture foreground-lava
+server execute in minecraft:the_nether run fill 0 112 3 25 126 10 minecraft:black_concrete
+wait 5
+capture foreground-dark

@@ -1,0 +1,46 @@
+server gamemode creative @p
+server gamerule doMobSpawning false
+server time set noon
+server execute in minecraft:the_nether run forceload add 0 0 31 47
+server execute in minecraft:the_nether run fill 8 100 2 24 111 36 minecraft:air
+server execute in minecraft:overworld run tp @p 16.5 102 24.5 180 0
+server fill 8 100 2 24 111 36 minecraft:air
+server fill 8 100 2 24 100 36 minecraft:stone
+server execute in minecraft:the_nether run fill 8 100 2 24 100 36 minecraft:stone
+server fill 10 101 7 22 108 7 minecraft:lime_concrete
+server fill 10 101 29 22 108 29 minecraft:lime_concrete
+server execute in minecraft:the_nether run fill 8 101 3 24 110 3 minecraft:red_concrete
+server execute in minecraft:the_nether run fill 8 101 35 24 110 35 minecraft:red_concrete
+server optics_editor_qa fixture mixed
+server execute in minecraft:overworld run tp @p 16.5 101 24.5 180 0
+hide-hud
+wait 10
+capture portal-facing-mirror
+server execute in minecraft:the_nether run tp @p 16.5 102 23 0 0
+wait 10
+capture mirror-facing-portal
+server execute in minecraft:overworld run tp @p 16.5 107 17.5 180 0
+wait 5
+server execute as @a at @s if dimension minecraft:the_nether run say MIXED_FALL_CROSSED
+server execute in minecraft:overworld run tp @p 16.5 102 20 180 0
+wait 2
+portal-step 16.5 102 18.5
+wait 1
+server execute as @a at @s if dimension minecraft:the_nether run say MIXED_FORWARD
+server execute as @a at @s run data get entity @s Pos
+wait 2
+portal-step 16.5 101 18.5
+wait 1
+server execute as @a at @s if dimension minecraft:overworld run say MIXED_RETURN
+wait 1
+portal-step 16.5 101 18.5
+wait 1
+server execute as @a at @s if dimension minecraft:the_nether run say MIXED_FORWARD_AGAIN
+portal-step 16.5 101 18.5
+wait 1
+server execute as @a at @s if dimension minecraft:overworld run say MIXED_RETURN_AGAIN
+server execute in minecraft:the_nether run fill 12 101 14 20 106 21 minecraft:stone
+server execute in minecraft:overworld run tp @p 16.5 107 17.5 180 0
+wait 3
+server execute as @a at @s if dimension minecraft:overworld if entity @s[y=101,dy=0] run say MIXED_BLOCKED_LANDED_LOCALLY
+server optics_editor_qa fixture clear

@@ -6,6 +6,7 @@ uniform sampler2D opaqueDepth;
 uniform sampler2D lodDistances;
 uniform sampler2D contexts;
 uniform sampler2D entryDepth;
+uniform sampler2D childSurface;
 uniform uint viewId;
 uniform bool depthClip;
 uniform int lodStamp;
@@ -23,13 +24,18 @@ flat in uint surfaceMaterial;
 layout(location = 0) out vec4 opticalDepth;
 layout(location = 1) out vec4 scattering;
 
-float segmentEnd(int view, int winner, vec3 position, float distance, float scale) {
+float segmentEnd(ivec2 pixel, int view, int winner, vec3 position, float distance, float scale) {
     if (winner == view) return 0.0;
     int child = winner;
     while (child > view) {
         int parent = int(texelFetch(contexts, ivec2(10, child), 0).z);
         if (parent == view) {
             vec4 plane = texelFetch(contexts, ivec2(11, child), 0);
+            if (dot(plane.xyz, plane.xyz) == 0.0) {
+                float boundary = texelFetch(childSurface, pixel, 0).r;
+                float w = depthProjection.y / (boundary * 2.0 - 1.0 + depthProjection.x);
+                return w * gl_FragCoord.w * distance;
+            }
             mat3 toDestination = mat3(texelFetch(contexts, ivec2(12, view), 0).xyz,
                 texelFetch(contexts, ivec2(13, view), 0).xyz, texelFetch(contexts, ivec2(14, view), 0).xyz);
             float alignment = dot(toDestination * plane.xyz, position / distance);
@@ -56,7 +62,7 @@ void main() {
     if (environment.a != 1.0) discard;
 
     float distance = length(relativePosition);
-    float opaqueDistance = segmentEnd(view, winner, relativePosition, distance, environment.y);
+    float opaqueDistance = segmentEnd(pixel, view, winner, relativePosition, distance, environment.y);
     if (winner != view) {
         // A winning child guarantees that this ray got to the child's plane.
         // The published opaque depth belongs to the last view, which may have a different scale.

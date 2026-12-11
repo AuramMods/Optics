@@ -3,12 +3,7 @@
 uniform sampler2D localDepth;
 uniform usampler2D coverageTiles;
 uniform ivec3 tileLayout; // Internal-pixel origin and tile edge; zero edge selects exact testing.
-uniform usampler2D parentOwners;
-uniform sampler2D lodDistances;
 uniform sampler2D shapeDistances;
-uniform uint parentView;
-uniform vec4 exitPlane;
-uniform int lodStamp;
 uniform vec2 halfSize;
 uniform float amplitude;
 uniform float time;
@@ -26,6 +21,7 @@ in vec3 apertureLocation;
 layout(location = 0) out uint owner;
 
 #include "rim_perlin.glsl"
+#include "parent_mask.glsl"
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -34,13 +30,7 @@ void main() {
         if (tag == 1u) discard;
         if (tag == 2u) { owner = viewId; return; }
     }
-    if (parentView != 0u) {
-        if (texelFetch(parentOwners, pixel, 0).r != parentView || dot(exitPlane, vec4(apertureLocation, 1.0)) >= -0.001) discard;
-        if (lodStamp != 0) {
-            vec2 farSurface = texelFetch(lodDistances, pixel, 0).rg;
-            if (farSurface.y == float(lodStamp) && farSurface.x <= length(apertureLocation)) discard;
-        }
-    }
+    clipParent(pixel, apertureLocation);
     float sceneDepth = texelFetch(localDepth, pixel, 0).r;
     if (hosted) {
         // Admit only the coplanar host sample. The separate entry-depth attachment still uses GL_LESS.

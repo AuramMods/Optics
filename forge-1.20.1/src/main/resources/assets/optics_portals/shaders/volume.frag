@@ -5,7 +5,11 @@ uniform uint viewId;
 
 layout(location = 0) out uint owner;
 
+in vec3 apertureLocation;
+#include "parent_mask.glsl"
+
 void main() {
+    clipParent(ivec2(gl_FragCoord.xy), apertureLocation);
     // The nearest surface wins in the mask's depth buffer, which later clips the destination per pixel.
     // Accept the matching source block despite fixed-point depth rounding. Store the true
     // face depth so the back of a block touching the destination box stays outside.

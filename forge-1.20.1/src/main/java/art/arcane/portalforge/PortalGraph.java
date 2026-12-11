@@ -103,7 +103,7 @@ final class PortalGraph {
         while (!frontier.isEmpty()) {
             var next = frontier.removeFirst();
             accepted.put(next.source().id(), next);
-            if (next.volume() != null || next.inactive()) continue; // Volume views do not nest further portals.
+            if (next.inactive()) continue;
             var exit = next.target();
             var links = neighborhoods.computeIfAbsent(new Neighborhood(exit.id(), format == Format.WORKSHOP), ignored -> PortalViews.nearby(store,
                 exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS, format == Format.WORKSHOP));

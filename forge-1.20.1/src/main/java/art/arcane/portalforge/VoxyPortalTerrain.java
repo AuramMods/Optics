@@ -80,18 +80,18 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 viewport.set(region.x(), region.y(), region.width(), region.height());
                 int n = arguments.length;
                 var cropped = Arrays.copyOf(arguments, n + 6);
-                cropped[n] = path.depthClip() ? mask.entryDepth() : 0;
+                cropped[n] = path.depthClip() ? mask.surfaceDepth(candidate) : 0;
                 cropped[n + 1] = capture.lodFramebuffer();
                 cropped[n + 2] = capture.nearDepth();
                 cropped[n + 3] = capture.width();
                 cropped[n + 4] = capture.height();
                 cropped[n + 5] = (java.util.function.IntConsumer) fbo -> capture.resolveLod(fbo, candidate, resolveVao,
-                    width, height, mask.texture(), stamp, path.depthClip() ? mask.entryDepth() : 0);
+                    width, height, mask.texture(), stamp, path.depthClip() ? mask.surfaceDepth(candidate) : 0);
                 return (int) renderCropped.invoke(renderer, cropped);
             }
             if (path.depthClip() && renderVolume != null) {
                 var volumeArguments = Arrays.copyOf(arguments, arguments.length + 1);
-                volumeArguments[arguments.length] = mask.entryDepth();
+                volumeArguments[arguments.length] = mask.surfaceDepth(candidate);
                 return (int) renderVolume.invoke(renderer, volumeArguments);
             }
             return (int) render.invoke(renderer, arguments);

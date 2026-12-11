@@ -31,6 +31,7 @@ final class PortalHulls implements AutoCloseable {
     private int renderScale;
     private int jitter;
     private int viewId;
+    private int parentView, exitPlane, lodStamp, parentDepthClip;
     private long frame;
 
     /** Binds the hull program. The caller has the mask framebuffer bound and the local depth on unit 0. */
@@ -47,13 +48,29 @@ final class PortalHulls implements AutoCloseable {
             viewId = glGetUniformLocation(program, "viewId");
             glUseProgram(program);
             glUniform1i(glGetUniformLocation(program, "localDepth"), 0);
+            glUniform1i(glGetUniformLocation(program, "parentOwners"), 1);
+            glUniform1i(glGetUniformLocation(program, "lodDistances"), 2);
+            glUniform1i(glGetUniformLocation(program, "parentSurface"), 6);
+            parentView = glGetUniformLocation(program, "parentView");
+            exitPlane = glGetUniformLocation(program, "exitPlane");
+            lodStamp = glGetUniformLocation(program, "lodStamp");
+            parentDepthClip = glGetUniformLocation(program, "parentDepthClip");
         }
         glUseProgram(program);
         try (var stack = MemoryStack.stackPush()) {
             glUniformMatrix4fv(viewProjection, false, projection.get(stack.mallocFloat(16)));
         }
+        glUniform1ui(parentView, 0);
         glUniform1f(renderScale, scale);
         glUniform2f(jitter, jitterX, jitterY);
+    }
+
+    void parent(int id, BlissPortalTerrain.Destination path, int stamp, boolean depthClip) {
+        var n = path.clipNormal();
+        glUniform1ui(parentView, id);
+        glUniform4f(exitPlane, (float)n.x(), (float)n.y(), (float)n.z(), (float)path.eye().subtract(path.exit()).dot(n));
+        glUniform1i(lodStamp, stamp);
+        glUniform1i(parentDepthClip, depthClip ? 1 : 0);
     }
 
     /** Draws one volume whose box minimum is at {@code (x, y, z)} relative to the eye. */

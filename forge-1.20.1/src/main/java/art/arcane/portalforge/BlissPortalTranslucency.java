@@ -103,6 +103,8 @@ final class BlissPortalTranslucency implements AutoCloseable {
             for (var batch : batches) {
                 var aperture = batch.view().aperture();
                 var path = batch.view().destination();
+                bind(6, mask.childSurfaceDepth(aperture));
+                if (path.depthClip()) bind(5, mask.surfaceDepth(aperture));
                 boolean reduced = batch.view().capture() && aperture.quality().density() < 1
                     && (!batch.view().hasLod() || voxy.supportsCroppedTranslucency());
                 var crop = reduced ? PortalCrop.forView(aperture, aperture.quality().density(), width, height) : null;
@@ -218,7 +220,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
                 glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "lodStamp"), glGetUniformLocation(id, "mirrored"),
                 glGetUniformLocation(id, "depthProjection"), glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "sourceCoordinates"));
             glUseProgram(id);
-            String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts", "entryDepth"};
+            String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts", "entryDepth", "childSurface"};
             for (int i = 0; i < samplers.length; i++) glUniform1i(glGetUniformLocation(id, samplers[i]), i);
             clearVao = glGenVertexArrays();
         }

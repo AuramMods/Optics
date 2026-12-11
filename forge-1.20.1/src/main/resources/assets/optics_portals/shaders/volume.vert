@@ -11,10 +11,13 @@ uniform vec2 jitter;
 
 #include "hull_noise.glsl"
 
+out vec3 apertureLocation;
+
 void main() {
     vec3 local = position;
     if (wisp.x > 0.0) local += wisp.x * displacement(position * 2.7 + vec3(wisp.z, wisp.y, -wisp.y*0.4));
     vec3 v = local + 2.0 * cross(rotation.xyz, cross(rotation.xyz, local) + rotation.w * local);
-    gl_Position = viewProjection * vec4(origin + v, 1.0);
+    apertureLocation = origin + v;
+    gl_Position = viewProjection * vec4(apertureLocation, 1.0);
     gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0 + jitter) * gl_Position.w;
 }
