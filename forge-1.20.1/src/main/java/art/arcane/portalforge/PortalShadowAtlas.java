@@ -80,7 +80,7 @@ final class PortalShadowAtlas implements AutoCloseable {
         return new Sample(tile.index + 1, new Matrix4f(tile.projection).mul(toDestination));
     }
 
-    Frame render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, PortalCreateGeometry create,
+    Frame render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, PortalCreateGeometry create, PortalLivingGeometry living,
                  int gameFrame, MemoryStack stack) {
         int requested = 0;
         int reused = 0;
@@ -102,7 +102,7 @@ final class PortalShadowAtlas implements AutoCloseable {
             } else {
                 draw(tile, cache, voxy, gameFrame, stack, visible, revision);
             }
-            if (visible != null && drawMotion(tile, create.in(tile.region.world()), stack, visible)) {
+            if (visible != null && drawMotion(tile, create.in(tile.region.world()), living, cache, stack, visible)) {
                 motionTiles |= 1 << tile.index;
             }
         }
@@ -204,15 +204,17 @@ final class PortalShadowAtlas implements AutoCloseable {
         }
     }
 
-    private boolean drawMotion(Tile tile, List<PortalCreateGeometry.Instance> instances, MemoryStack stack, Aperture visible) {
-        if (instances.isEmpty()) return false;
+    private boolean drawMotion(Tile tile, List<PortalCreateGeometry.Instance> instances, PortalLivingGeometry living,
+                               PortalTerrainCache cache, MemoryStack stack, Aperture visible) {
+        boolean actors = living.hasActors(tile.region.world());
+        if (instances.isEmpty() && !actors) return false;
         var anchor = tile.region.anchor();
         var casters = new ArrayList<MovingCaster>();
         for (var instance : instances) {
             var offset = instance.origin().subtract(anchor);
             if (instance.intersects(tile.frustum, offset)) casters.add(new MovingCaster(instance, offset));
         }
-        if (casters.isEmpty()) return false;
+        if (casters.isEmpty() && !actors) return false;
 
         prepare();
         if (motionFramebuffer == 0) {
@@ -223,25 +225,27 @@ final class PortalShadowAtlas implements AutoCloseable {
         int query = visible.query();
         if (glGetQueryObjecti(query, GL_QUERY_RESULT_AVAILABLE) != GL_FALSE
             && glGetQueryObjecti(query, GL_QUERY_RESULT) != GL_FALSE) {
-            drawMotion(tile, casters, stack, query);
+            drawMotion(tile, casters, living, cache, stack, query);
         } else {
             // When visibility comes from the previous frame, another aperture may now own the region.
             for (var aperture : tile.apertures) {
                 int current = aperture.query();
                 if (glGetQueryObjecti(current, GL_QUERY_RESULT_AVAILABLE) == GL_FALSE
                     || glGetQueryObjecti(current, GL_QUERY_RESULT) != GL_FALSE) {
-                    drawMotion(tile, casters, stack, current);
+                    drawMotion(tile, casters, living, cache, stack, current);
                 }
             }
         }
         return true;
     }
 
-    private void drawMotion(Tile tile, List<MovingCaster> casters, MemoryStack stack, int aperture) {
+    private void drawMotion(Tile tile, List<MovingCaster> casters, PortalLivingGeometry living,
+                            PortalTerrainCache cache, MemoryStack stack, int aperture) {
         glBeginConditionalRender(aperture, GL_QUERY_WAIT);
         try {
             clearAndBindCasters(tile, stack);
             for (var caster : casters) casterGeometry.draw(caster.instance(), caster.offset());
+            living.draw(tile.region.world(), tile.region.anchor(), null, tile.frustum, casterGeometry, cache);
         } finally {
             glEndConditionalRender();
         }

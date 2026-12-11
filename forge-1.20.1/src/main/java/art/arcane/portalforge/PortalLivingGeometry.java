@@ -1,0 +1,212 @@
+package art.arcane.portalforge;
+
+import art.arcane.optics.math.Vec3d;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.irisshaders.batchedentityrendering.impl.WrappableRenderType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
+import org.joml.FrustumIntersection;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import org.lwjgl.system.MemoryUtil;
+
+import static org.lwjgl.opengl.GL45C.*;
+
+/** Captures textured model quads once per visible actor per presentation, through its normal Forge renderer. */
+final class PortalLivingGeometry implements AutoCloseable {
+    private static final boolean PROBE = Boolean.getBoolean("optics.portal.entityProbe");
+    private final Map<UUID, Model> models = new HashMap<>();
+    private final Map<RenderType, Optional<ResourceLocation>> textures = new WeakHashMap<>();
+    private int frame;
+
+    void beginFrame() {
+        frame++;
+        models.values().removeIf(model -> {
+            if (frame - model.drawn <= 120) return false;
+            model.close();
+            return true;
+        });
+    }
+
+    boolean hasActors(ResourceLocation dimension) {
+        for (var actor : ClientPortalLiving.actors()) if (actor.pose.dimension().equals(dimension)) return true;
+        return false;
+    }
+
+    int draw(ResourceLocation dimension, Vec3d eye, BlissPortalTerrain.Destination scene, FrustumIntersection frustum,
+             PortalCreateGeometry.Program program, PortalTerrainCache cache) {
+        if (ClientPortalLiving.actors().isEmpty()) return 0;
+        var game = Minecraft.getInstance();
+        float partial = game.getFrameTime();
+        double now = game.level.getGameTime() + partial;
+        int draws = 0;
+        int previousTexture = glGetIntegeri(GL_TEXTURE_BINDING_2D, 0);
+        try {
+            for (var actor : ClientPortalLiving.actors()) {
+                if (!actor.pose.dimension().equals(dimension)) continue;
+                var local = actor.local(game.level);
+                var pos = local == null ? actor.position(now) : local.getPosition(partial);
+                float x = (float) (pos.x - eye.x());
+                float y = (float) (pos.y - eye.y());
+                float z = (float) (pos.z - eye.z());
+                var entity = local == null ? actor.remote(game.level, now) : local;
+                if (entity == null) continue;
+                float r = Math.max(entity.getBbWidth(), 1), height = entity.getBbHeight() + 1;
+                if (!frustum.testAab(x - r, y - 1, z - r, x + r, y + height, z + r)) continue;
+                if (scene != null) {
+                    var normal = scene.clipNormal();
+                    float exit = (float) ((pos.x - scene.exit().x()) * normal.x() + (pos.y - scene.exit().y()) * normal.y()
+                        + (pos.z - scene.exit().z()) * normal.z());
+                    if (exit > height + r * 2) continue;
+                    glUniform4f(program.exitPlane(), (float) normal.x(), (float) normal.y(), (float) normal.z(), exit);
+                }
+                Model model = models.computeIfAbsent(actor.id, ignored -> new Model());
+                if (model.drawn != frame) {
+                    model.drawn = frame;
+                    model.prepare(entity, partial, actor.pose.light(), textures, cache);
+                }
+                glUniform1i(program.rotating(), 0);
+                glUniform3f(program.sectionOffset(), x, y, z);
+                for (var batch : model.layers.entrySet()) {
+                    var layer = batch.getValue();
+                    if (layer.indices == 0) continue;
+                    glBindTextureUnit(0, game.getTextureManager().getTexture(batch.getKey()).getId());
+                    glBindVertexArray(layer.mesh.vao());
+                    glDrawElements(GL_TRIANGLES, layer.indices, GL_UNSIGNED_INT, 0L);
+                    draws++;
+                }
+            }
+        } finally { glBindTextureUnit(0, previousTexture); }
+        if (PROBE && scene != null && frame % 60 == 0)
+            com.mojang.logging.LogUtils.getLogger().info("Optics living models dimension={} draws={} gl={}", dimension, draws, glGetError());
+        return draws;
+    }
+
+    @Override public void close() {
+        models.values().forEach(Model::close);
+        models.clear();
+        textures.clear();
+    }
+
+    private static final class Model implements AutoCloseable {
+        int drawn = -1;
+        final Map<ResourceLocation, Layer> layers = new LinkedHashMap<>();
+
+        void prepare(LivingEntity entity, float partial, int packed, Map<RenderType, Optional<ResourceLocation>> textures,
+                     PortalTerrainCache cache) {
+            for (var layer : layers.values()) layer.clear();
+            var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+            var renderer = dispatcher.getRenderer(entity);
+            var pose = new PoseStack();
+            var offset = renderer.getRenderOffset(entity, partial);
+            pose.translate(offset.x, offset.y, offset.z);
+            renderer.render(entity, entity.getYRot(), partial, pose, type -> {
+                while (type instanceof WrappableRenderType wrapped) type = wrapped.unwrap();
+                if (type.mode() != VertexFormat.Mode.QUADS || type.format() != DefaultVertexFormat.NEW_ENTITY)
+                    return Layer.IGNORED;
+                var texture = textures.computeIfAbsent(type, Materials::texture);
+                return texture.isPresent() ? layers.computeIfAbsent(texture.get(), k -> new Layer()) : Layer.IGNORED;
+            }, LightTexture.pack(packed & 15, packed >>> 4));
+            layers.values().removeIf(layer -> {
+                if (layer.vertices != null && layer.vertices.position() != 0) {
+                    layer.upload(cache);
+                    return false;
+                }
+                layer.close();
+                return true;
+            });
+        }
+
+        @Override public void close() { layers.values().forEach(Layer::close); }
+    }
+
+    // A RenderType may select a skin, an armor sheet, the item atlas or a mod texture. Query its texture
+    // shard without running setupRenderState, which would replace the active portal program and depth state.
+    private static final class Materials {
+        static final Class<?> COMPOSITE;
+        static final Field STATE, TEXTURE;
+        static final Method RESOURCE;
+        static {
+            try { COMPOSITE = Class.forName(RenderType.class.getName() + "$CompositeRenderType"); }
+            catch (ClassNotFoundException e) { throw new IllegalStateException(e); }
+            STATE = ObfuscationReflectionHelper.findField(COMPOSITE, "f_110511_");
+            TEXTURE = ObfuscationReflectionHelper.findField(RenderType.CompositeState.class, "f_110576_");
+            RESOURCE = ObfuscationReflectionHelper.findMethod(RenderStateShard.EmptyTextureStateShard.class, "m_142706_");
+        }
+        @SuppressWarnings("unchecked")
+        static Optional<ResourceLocation> texture(RenderType type) {
+            if (!COMPOSITE.isInstance(type)) return Optional.empty();
+            try { return (Optional<ResourceLocation>) RESOURCE.invoke(TEXTURE.get(STATE.get(type))); }
+            catch (ReflectiveOperationException e) { throw new IllegalStateException("Cannot read entity layer texture", e); }
+        }
+    }
+
+    private static final class Layer implements VertexConsumer, AutoCloseable {
+        static final Layer IGNORED = new Layer();
+        ByteBuffer vertices;
+        PortalTerrainCache.GpuMesh mesh;
+        int indices, color = -1, light, normal;
+        float x, y, z, u, v;
+        void clear() { if (vertices != null) vertices.clear(); indices = 0; }
+        void upload(PortalTerrainCache cache) {
+            if (vertices == null || vertices.position() == 0) return;
+            vertices.flip();
+            indices = vertices.remaining() / (PortalTerrainMesh.STRIDE * 4) * 6;
+            mesh = cache.streamEntity(mesh, vertices);
+        }
+        @Override public VertexConsumer vertex(double x, double y, double z) {
+            this.x = (float) x;
+            this.y = (float) y;
+            this.z = (float) z;
+            return this;
+        }
+        @Override public VertexConsumer uv(float u, float v) {
+            this.u = u;
+            this.v = v;
+            return this;
+        }
+        @Override public VertexConsumer color(int red, int green, int blue, int alpha) {
+            color = red | green << 8 | blue << 16 | alpha << 24;
+            return this;
+        }
+        @Override public VertexConsumer overlayCoords(int u, int v) { return this; }
+        @Override public VertexConsumer uv2(int block, int sky) {
+            light = block | sky << 16;
+            return this;
+        }
+        @Override public VertexConsumer normal(float x, float y, float z) {
+            normal = (Math.round(x * 127) & 255) | (Math.round(y * 127) & 255) << 8 | (Math.round(z * 127) & 255) << 16;
+            return this;
+        }
+        @Override public void endVertex() {
+            if (this == IGNORED) return;
+            if (vertices == null) vertices = MemoryUtil.memAlloc(4096).order(ByteOrder.LITTLE_ENDIAN);
+            if (vertices.remaining() < PortalTerrainMesh.STRIDE)
+                vertices = MemoryUtil.memRealloc(vertices, vertices.capacity() * 2).order(ByteOrder.LITTLE_ENDIAN);
+            vertices.putFloat(x).putFloat(y).putFloat(z).putInt(color).putFloat(u).putFloat(v).putInt(light).putInt(normal);
+        }
+        @Override public void defaultColor(int r, int g, int b, int a) { color(r,g,b,a); }
+        @Override public void unsetDefaultColor() { color = -1; }
+        @Override public void close() {
+            if (mesh != null) mesh.release();
+            MemoryUtil.memFree(vertices);
+        }
+    }
+}

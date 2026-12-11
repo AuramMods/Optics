@@ -26,6 +26,12 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private static final String ENTRY = "me.cortex.voxy.client.core.PortalLodRenderer";
     private static final float NEAR = 0.5F;
     private static final float FAR = 48_000.0F;
+    private final java.util.function.Function<ResourceLocation, long[]> nearSections;
+
+    VoxyPortalTerrain(PortalTerrainCache cache) {
+        nearSections = cache::nearCoverage;
+    }
+
     private AutoCloseable renderer;
     private Method render;
     private Method renderVolume;
@@ -202,6 +208,11 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 prepareShadow = renderShadow = null;
             }
             renderer = (AutoCloseable) type.getConstructor().newInstance();
+            try {
+                type.getMethod("setNearSectionProvider", java.util.function.Function.class).invoke(renderer, nearSections);
+            } catch (NoSuchMethodException olderVersion) {
+                // These builds resolve only against near depth.
+            }
             return true;
         } catch (ClassNotFoundException unavailableVersion) {
             unavailable = true;

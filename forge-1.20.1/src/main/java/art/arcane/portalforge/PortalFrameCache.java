@@ -414,6 +414,8 @@ final class PortalFrameCache implements AutoCloseable {
     }
 
     private void releaseAtlas() {
+        if (PROBE && pool != null) com.mojang.logging.LogUtils.getLogger().info(
+            "Optics released HDR atlas bytes={} frame={}", (long) pool.w * pool.h * bytesPerTexel(), frame);
         resident.remove(this);
         glDeleteTextures(texture);
         glDeleteTextures(keys);

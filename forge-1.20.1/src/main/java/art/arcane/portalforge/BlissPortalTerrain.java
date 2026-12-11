@@ -32,8 +32,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private static final boolean NATIVE_CAPTURE_REFERENCE = Boolean.getBoolean("optics.portal.nativeCaptureReference");
     private final PortalCaptureTargets captures = new PortalCaptureTargets();
     private final PortalTerrainCache cache = new PortalTerrainCache();
+    private final PortalLivingGeometry living = new PortalLivingGeometry();
     private final PortalCreateGeometry create = new PortalCreateGeometry(cache);
-    private final VoxyPortalTerrain voxy = new VoxyPortalTerrain();
+    private final VoxyPortalTerrain voxy = new VoxyPortalTerrain(cache);
     private final BlissPortalTranslucency translucency = new BlissPortalTranslucency();
     private final PortalShadowAtlas shadows = new PortalShadowAtlas();
     private final PortalLightVolume lightVolume = new PortalLightVolume();
@@ -53,6 +54,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
         lighting.cache.begin(renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(), scale, projection);
         captures.beginFrame();
+        living.beginFrame();
         cache.collectChanges();
         translucency.beginFrame(frame);
         voxy.finish(frame);
@@ -163,7 +165,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     boolean capture = recentlyVisible && !DIRECT_REFERENCE
                         && (NATIVE_CAPTURE_REFERENCE || candidate.quality().density() < 1);
                     try (var viewStack = MemoryStack.stackPush()) {
-                        draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack, capture);
+                        draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack, capture, recentlyVisible);
                     }
                     var environment = ClientPortalViews.environment(candidate.root().target().id());
                     if (environment != null) {
@@ -192,7 +194,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     lighting.cache.track(candidate, requested);
                 }
                 ClientPortalViews.demand(demand);
-                lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, frame, stack));
+                lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, living, frame, stack));
                 lightVolume.update(frame);
                 lighting.lightVolumes(lightVolume.texture(), rfLighting.texture(), vaporLighting.texture());
                 lighting.weatherAtlas(weatherLighting.texture());
@@ -246,7 +248,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
-                         MemoryStack stack, boolean capture) {
+                         MemoryStack stack, boolean capture, boolean recentlyVisible) {
         glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
         try {
             clearDepth(candidate);
@@ -258,7 +260,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             if (capture) crop.sourceCoordinates(terrain.sourceCoordinates());
             int samples = PROBE && probeFrames % 60 == 0 ? glGenQueries() : 0;
             if (samples != 0) glBeginQuery(GL_SAMPLES_PASSED, samples);
-            int draws = drawGeometry(candidate, path, scale, jitterX, jitterY, stack);
+            int draws = drawGeometry(candidate, path, scale, jitterX, jitterY, stack, recentlyVisible);
             if (samples != 0) {
                 glEndQuery(GL_SAMPLES_PASSED);
                 LOGGER.info("Optics opaque samples path={} coverage={} density={} captured={} passed={} draws={}",
@@ -277,7 +279,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private int drawGeometry(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
-                             MemoryStack stack) {
+                             MemoryStack stack, boolean recentlyVisible) {
         int draws = 0;
         var frustum = new FrustumIntersection(path.projection());
         boolean bound = false;
@@ -315,6 +317,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
         if (!machinery.isEmpty()) {
             if (!bound) bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             draws += create.drawView(machinery, terrain.geometry(), path, frustum, dimension);
+        }
+        if (recentlyVisible && !ClientPortalLiving.actors().isEmpty()) {
+            bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
+            draws += living.draw(dimension, path.eye(), path, frustum, terrain.geometry(), cache);
         }
         return draws;
     }
@@ -429,6 +435,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         weatherLighting.close();
         translucency.close();
         voxy.close();
+        living.close();
         cache.close();
         if (framebuffer != null) {
             targets.destroyFramebuffer(framebuffer);

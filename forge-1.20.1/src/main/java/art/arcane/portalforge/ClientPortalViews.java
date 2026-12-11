@@ -255,6 +255,7 @@ public final class ClientPortalViews {
         captureGeneration++;
         snapshot = null;
         ClientPortalActors.reset();
+        ClientPortalLiving.reset();
         graph = null;
         targets = Map.of();
         links = Map.of();

@@ -1,0 +1,37 @@
+server gamemode spectator @p
+server gamerule doMobSpawning false
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server execute in minecraft:the_nether run forceload add 188 0 212 30
+server execute in minecraft:the_nether run fill 187 79 4 213 92 26 minecraft:gray_concrete
+server execute in minecraft:the_nether run fill 188 80 5 212 80 25 minecraft:sea_lantern
+server execute in minecraft:the_nether run fill 188 81 5 212 90 25 minecraft:air
+server execute in minecraft:the_nether run fill 190 81 19 210 89 19 minecraft:gray_concrete
+server fill 1 81 1 17 92 21 minecraft:air
+server optics create 5 81 8 south 197 81 8 north 7 5 destination minecraft:the_nether
+server execute positioned 5 81 8 run optics edge nearest plain
+server execute positioned 5 81 8 run optics style nearest density 0.5
+server tp @p 8.5 81.3 14.5 180 0
+hide-hud
+freeze-shader-time 0
+wait 12
+capture living-empty
+server execute in minecraft:the_nether run summon minecraft:sheep 200.5 81 13 {NoGravity:1b,Invulnerable:1b,Tags:["optics_actor_qa"],Color:14b,NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[90f,0f]}
+server execute in minecraft:the_nether run data get entity @e[tag=optics_actor_qa,limit=1] Pos
+server execute in minecraft:the_nether run summon minecraft:armor_stand 201.5 81 13 {Tags:["optics_stand_qa"],NoGravity:1b,ShowArms:1b,ArmorItems:[{},{},{id:"minecraft:diamond_chestplate",Count:1b},{id:"minecraft:diamond_helmet",Count:1b}]}
+wait 8
+server execute in minecraft:the_nether run data get entity @e[tag=optics_stand_qa,limit=1] Pos
+capture living-cropped
+server execute positioned 5 81 8 run optics style nearest density 1
+wait 4
+capture living-native
+server execute positioned 5 81 8 run optics style nearest ratio 0.5
+server execute in minecraft:the_nether run tp @e[tag=optics_actor_qa,limit=1] 202.5 81 13
+wait 8
+capture living-moved
+server execute in minecraft:the_nether run kill @e[tag=optics_stand_qa]
+server execute in minecraft:the_nether run kill @e[tag=optics_actor_qa]
+wait 5
+capture living-removed
+snapshot

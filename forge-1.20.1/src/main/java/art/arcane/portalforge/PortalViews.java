@@ -63,6 +63,7 @@ final class PortalViews {
     private final PortalStyleFeed styles = new PortalStyleFeed();
     private final PortalAppearanceFeed appearances = new PortalAppearanceFeed();
     private final PortalSceneDemand sceneDemand = new PortalSceneDemand();
+    private final PortalLivingFeed living = new PortalLivingFeed();
     private final PortalContraptions contraptions = new PortalContraptions();
 
     PortalViews() {
@@ -134,6 +135,7 @@ final class PortalViews {
         environments.refresh(player, active);
         sceneDemand.refresh(player, active);
         contraptions.refresh(player, active);
+        living.refresh(player, active);
     }
 
     void tick() {
@@ -150,6 +152,7 @@ final class PortalViews {
         environments.forget(player);
         sceneDemand.forget(player);
         contraptions.forget(player);
+        living.forget(player);
     }
 
     void clear() {
@@ -161,6 +164,7 @@ final class PortalViews {
         environments.clear();
         sceneDemand.clear();
         contraptions.clear();
+        living.clear();
     }
 
     /**

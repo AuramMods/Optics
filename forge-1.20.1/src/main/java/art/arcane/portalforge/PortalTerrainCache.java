@@ -226,6 +226,15 @@ final class PortalTerrainCache implements AutoCloseable {
         if (mesh != null) mesh.release();
     }
 
+    GpuMesh streamEntity(GpuMesh previous, ByteBuffer vertices) {
+        if (previous == null) return upload(vertices);
+        glBindVertexArray(previous.vao());
+        glBindBuffer(GL_ARRAY_BUFFER, previous.vbo());
+        glBufferData(GL_ARRAY_BUFFER, vertices, GL_STREAM_DRAW);
+        bindIndices(vertices.remaining() / (PortalTerrainMesh.STRIDE * 4));
+        return previous;
+    }
+
     private GpuMesh upload(ByteBuffer source) {
         return upload(source, false);
     }

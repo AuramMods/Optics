@@ -145,6 +145,8 @@ final class PortalCaptureTargets implements AutoCloseable {
     }
 
     private void releaseStorage() {
+        if (framebuffer != 0 && Boolean.getBoolean("optics.portal.captureProbe")) com.mojang.logging.LogUtils.getLogger()
+            .info("Optics released cropped G-buffer {}x{} lod={}", capacityWidth, capacityHeight, lodFramebuffer != 0);
         glDeleteFramebuffers(framebuffer);
         glDeleteTextures(textures);
         glDeleteFramebuffers(lodFramebuffer);

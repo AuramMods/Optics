@@ -1,10 +1,10 @@
 # Portals from another Forge mod
 
-Use Optics Portals 0.1.2 or later on the client and server. In a ForgeGradle development project, put the release jar in `libs/` and let ForgeGradle remap it into your workspace.
+Use Optics Portals 0.1.3 or later on the client and server. In a ForgeGradle development project, put the release jar in `libs/` and let ForgeGradle remap it into your workspace.
 
 ```groovy
 repositories { flatDir { dirs 'libs' } }
-dependencies { implementation fg.deobf('local:OpticsPortals:0.1.2') }
+dependencies { implementation fg.deobf('local:OpticsPortals:0.1.3') }
 ```
 
 Declare `optics_portals` as a dependency in your mod's `mods.toml`. Import the types from `art.arcane.portalforge.api`. Get the service on the logical server thread. A server tick handler, command, or queued server task can use it. Keep the returned endpoint or volume UUID in your own saved data if you need to find it again. The returned records describe the portal at the time of the call. Optics saves the portal itself and publishes changes to clients.
@@ -196,3 +196,9 @@ Use `style.withOutline(style.outline().withClassification(PortalOutline.Classifi
 `/optics style nearest effect auram:depth_tint 0 1 0 1` gradually tints destination materials green over the first 16 blocks past the entrance. The first three controls select the linear RGB color. The fourth chooses its strength. `/optics style nearest effect auram:hit_kind 0 0 0 1` colors near geometry green, Voxy geometry blue and sky purple during projection. Both are optional. An unrecognized ID leaves the base style active. Clear the selection with `effect off`.
 
 Use `style.withPackEffect(new PortalPackEffect(new ResourceLocation("auram", "depth_tint"), 0, 1, 0, 1))` or edit **Effects → Pack shader**. All four controls accept finite values in [0, 1]. The pack owns the installed GLSL for each ID. The server sends its resource ID and controls. See the [shader author guide](portal-shader-api.md).
+
+### Remote living models
+
+Visible destination regions stream the public model data and equipment of up to 128 living entities per observer within 32 blocks of the region centers. Locally tracked actors use their live client models. Cross-dimension actors use detached models with interpolated position and body angle. Textured Forge entity quads participate in near color and sunlight shadows. A mod renderer that draws directly through OpenGL, uses custom vertex formats, or relies on ticking a client-side companion entity needs its own integration. Items dropped in the world, particles, and non-living entities other than supported Create contraptions are outside this living-model feed.
+
+A fixed image grid applies to visible descendants. When two nested openings specify grids, the coarser projected grid supplies the sample positions and reconstruction filter. Shader hooks still receive the selected entrance’s own UVs.

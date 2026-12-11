@@ -39,6 +39,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     public static int captureKeys() { return active == null ? 0 : active.cache.keys(); }
     public static int previousCaptureColor() { return active == null ? 0 : active.cache.previousColor(); }
     public static int previousCaptureKeys() { return active == null ? 0 : active.cache.previousKeys(); }
+    private static final boolean CAPTURE_TRAFFIC = Boolean.getBoolean("optics.portal.captureTrafficProbe");
     private int lightingCounts;
     private int measuredFrames;
 
@@ -46,7 +47,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         if (active == null) return 0;
         if (active.lightingCounts == 0) {
             active.lightingCounts = org.lwjgl.opengl.GL45C.glCreateTextures(GL_TEXTURE_2D);
-            org.lwjgl.opengl.GL45C.glTextureStorage2D(active.lightingCounts, 1, GL_R32UI, 3, 1);
+            org.lwjgl.opengl.GL45C.glTextureStorage2D(active.lightingCounts, 1, GL_R32UI, CAPTURE_TRAFFIC ? 7 : 3, 1);
             active.clearLightingCounts();
         }
         return active.lightingCounts;
@@ -63,10 +64,15 @@ public final class BlissPortalLighting implements AutoCloseable {
             int pack = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             try (var stack = MemoryStack.stackPush()) {
-                var counts = stack.mallocInt(3);
+                var counts = stack.mallocInt(CAPTURE_TRAFFIC ? 7 : 3);
                 org.lwjgl.opengl.GL45C.glGetTextureImage(lightingCounts, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, counts);
                 com.mojang.logging.LogUtils.getLogger().info("Optics lighting samples shaded={} reconstructed={} held={} frames=60 gl={}",
                     counts.get(0), counts.get(1), counts.get(2), glGetError());
+                if (CAPTURE_TRAFFIC) {
+                    long read = 16L * Integer.toUnsignedLong(counts.get(3)) + 4L * Integer.toUnsignedLong(counts.get(4));
+                    long written = 16L * Integer.toUnsignedLong(counts.get(5)) + 4L * Integer.toUnsignedLong(counts.get(6));
+                    com.mojang.logging.LogUtils.getLogger().info("Optics HDR image traffic readBytes={} writtenBytes={} frames=60", read, written);
+                }
                 clearLightingCounts();
             } finally {
                 glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
@@ -217,13 +223,16 @@ public final class BlissPortalLighting implements AutoCloseable {
         float instability = style.instability().map(signal -> signal.at(tick)).orElse(0F);
         var visibleStyle = PortalStyleScreen.preview(source, style);
         int kind = candidate.root().volume() != null ? 3 : candidate.root().mirror() ? 2 : 1;
+        var parent = current[candidate.parentId()];
+        var samples = PortalProjectionSamples.of(candidate, visibleStyle, bindings[candidate.id()], cache.displayTime(),
+            parent == null ? null : parent.samples());
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
             path.sourceRotation(), sharesSky, lights, rf, vapor, weather, visibleStyle.grade(),
-            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], PortalProjectionSamples.of(candidate, visibleStyle, bindings[candidate.id()], cache.displayTime()));
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], samples);
     }
 
     private static int atmosphere(ResourceLocation dimension) {

@@ -287,7 +287,7 @@ public final class BlissPortalMask implements AutoCloseable {
         return new PortalSampling(density, ratio, hz, blur).within(parent);
     }
 
-    private static double gridDensity(PortalRenderStyle.Grid grid, Matrix3f m, boolean descendant) {
+    static double gridDensity(PortalRenderStyle.Grid grid, Matrix3f m, boolean descendant) {
         var center = m.transform(new Vector3f(0.5f, 0.5f, 1));
         if (center.z <= 0.001f) return 1;
         double x = center.x / center.z, y = center.y / center.z;
