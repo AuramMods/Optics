@@ -71,6 +71,7 @@ final class PortalAuthoring {
                     + mirrors + " mirror(s), " + volumes + " volume portal(s)."), false);
                 return store.pairCount() + volumes;
             }))
+            .then(PortalStyleCommands.command())
             .then(createCommand())
             .then(literal("inspect").executes(context -> inspect(context.getSource(), targeted(context.getSource())))
                 .then(literal("nearest").executes(context -> inspect(context.getSource(), nearest(context.getSource()))))

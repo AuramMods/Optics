@@ -4,6 +4,8 @@ import art.arcane.portalforge.api.OpticsPortalsApi;
 import art.arcane.portalforge.api.PortalEdge;
 import art.arcane.portalforge.api.PortalOpening;
 import art.arcane.portalforge.api.PortalPlacement;
+import art.arcane.portalforge.api.PortalRenderStyle;
+import art.arcane.portalforge.api.PortalInstability;
 import art.arcane.portalforge.api.PortalShape;
 import art.arcane.portalforge.api.PortalVolume;
 import com.mojang.authlib.GameProfile;
@@ -53,6 +55,8 @@ public final class AuthoringQa {
         }
         require(dispatcher.getRoot().getChild("optics").canUse(alice.createCommandSourceStack()), "Creative access");
         require(!dispatcher.getRoot().getChild("optics").canUse(guest.createCommandSourceStack()), "Survival command denial");
+        require(!dispatcher.getRoot().getChild("optics").getChild("style").canUse(alice.createCommandSourceStack().withPermission(0)),
+            "Creative without operator permission cannot change styles");
         require(click(guest, 0, 64, 0) == InteractionResult.FAIL, "Survival wand denial");
         expectConsumed(click(alice, 0, 64, 0));
         expectConsumed(click(bob, 0, 64, 16));
@@ -90,6 +94,24 @@ public final class AuthoringQa {
         require(house.volume().faceCount() == 10, "shared volume face");
         require(house.toTarget(Vec3.atCenterOf(entry.origin())).equals(Vec3.atCenterOf(house.targetOrigin())),
             "mapped volume position");
+        var inherited = portals.renderStyle(exit);
+        require(inherited.inherited(), "new endpoint inherits style");
+        var display = PortalRenderStyle.pixelGrid(48, 64).withCadence(new PortalRenderStyle.MaxFps(30));
+        var changed = portals.setRenderStyle(exit, display);
+        require(changed.equals(portals.setRenderStyle(exit, display)), "equal writes preserve revision");
+        require(portals.renderStyle(pair.first().id()).inherited(), "styles independent between paired ends");
+        var now = portals.gameTime();
+        var ramp = new PortalInstability(ResourceLocation.tryParse("optics_portals_authoring_qa:power"), 0, 1, now, 80);
+        var driven = portals.setInstability(exit, ramp);
+        require(driven.baseRevision() == changed.baseRevision() && driven.instability().orElseThrow().at(now + 40) == 0.5f,
+            "independent signal revision and interpolation");
+        portals.setDefaultRenderStyle(PortalRenderStyle.CLEAR);
+        require(portals.renderStyle(house.id()).inherited() && portals.renderStyle(house.id()).style().equals(PortalRenderStyle.CLEAR),
+            "volume inherits server default");
+        require(portals.renderStyle(exit).style().equals(display), "overridden endpoint keeps its style");
+        require(portals.resetRenderStyle(exit).style().equals(PortalRenderStyle.CLEAR), "reset to live default");
+        require(portals.renderStyle(exit).instability().isPresent(), "base reset preserves signal");
+        portals.setDefaultRenderStyle(PortalRenderStyle.ADAPTIVE);
         require(portals.remove(exit) && portals.find(pair.first().id()).isEmpty(), "remove both endpoints");
         require(portals.remove(mirror.first().id()) && portals.remove(house.id()), "remove mirror and volume");
     }

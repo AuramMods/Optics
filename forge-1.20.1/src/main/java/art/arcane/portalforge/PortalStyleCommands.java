@@ -1,0 +1,130 @@
+package art.arcane.portalforge;
+
+import art.arcane.portalforge.api.OpticsPortalsApi;
+import art.arcane.portalforge.api.PortalRenderStyle;
+import art.arcane.portalforge.api.PortalRenderStyle.*;
+import art.arcane.portalforge.api.PortalService;
+import art.arcane.portalforge.api.PortalStyleState;
+import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.UuidArgument;
+import net.minecraft.network.chat.Component;
+import java.util.UUID;
+import java.util.function.Function;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+final class PortalStyleCommands {
+    private PortalStyleCommands() {}
+
+    static LiteralArgumentBuilder<CommandSourceStack> command() {
+        return literal("style").requires(source -> source.hasPermission(2))
+            .then(fields(literal("defaults"), c -> null))
+            .then(fields(literal("nearest"), c -> nearest(c.getSource())))
+            .then(fields(argument("id", UuidArgument.uuid()), c -> UuidArgument.getUuid(c, "id")));
+    }
+
+    private static ArgumentBuilder<CommandSourceStack, ?> fields(ArgumentBuilder<CommandSourceStack, ?> root,
+            Function<CommandContext<CommandSourceStack>, UUID> target) {
+        root.executes(c -> edit(c, target, null));
+        root.then(literal("reset").executes(c -> edit(c, target, (ctx, style) -> null)));
+        var preset = literal("preset");
+        preset.then(literal("adaptive").executes(c -> edit(c, target, (ctx, s) -> PortalRenderStyle.ADAPTIVE)));
+        preset.then(literal("clear").executes(c -> edit(c, target, (ctx, s) -> PortalRenderStyle.CLEAR)));
+        preset.then(literal("pixel_mirror").executes(c -> edit(c, target, (ctx, s) -> PortalRenderStyle.pixelGrid(48, 64))));
+        root.then(preset);
+        root.then(literal("grid").then(argument("columns", IntegerArgumentType.integer(1, 4096))
+            .then(argument("rows", IntegerArgumentType.integer(1, 4096)).executes(c -> edit(c, target, (ctx, style) ->
+                style.withSampling(new Grid(IntegerArgumentType.getInteger(ctx, "columns"), IntegerArgumentType.getInteger(ctx, "rows"))))))));
+        root.then(number("density", 0, 1, target, (s, x) -> s.withSampling(new Density(x))));
+        root.then(number("fps", 0, 1000, target, (s, x) -> s.withCadence(new MaxFps(x))));
+        root.then(number("ratio", 0, 1, target, (s, x) -> s.withCadence(new FrameRatio(x))));
+        root.then(literal("cadence").then(literal("auto").executes(c -> edit(c, target, (ctx, s) -> s.withCadence(Rate.COVERAGE))))
+            .then(literal("every_frame").executes(c -> edit(c, target, (ctx, s) -> s.withCadence(Rate.EVERY_FRAME)))));
+        var hold = literal("hold");
+        for (var value : Hold.values()) hold.then(literal(value.name().toLowerCase(java.util.Locale.ROOT))
+            .executes(c -> edit(c, target, (ctx, s) -> s.withHold(value))));
+        root.then(hold);
+        var filter = literal("filter");
+        for (var value : Filter.values()) filter.then(literal(value.name().toLowerCase(java.util.Locale.ROOT))
+            .executes(c -> edit(c, target, (ctx, s) -> s.withFilter(value))));
+        root.then(filter);
+        root.then(literal("tint").then(argument("rgb", StringArgumentType.word()).executes(c -> edit(c, target,
+            (ctx, s) -> {
+                String rgb = StringArgumentType.getString(ctx, "rgb");
+                if (!rgb.matches("[0-9A-Fa-f]{6}")) throw new IllegalArgumentException("Use six hex digits for RGB.");
+                return s.withGrade(new Grade(Integer.parseInt(rgb, 16), s.grade().desaturation(), s.grade().exposure()));
+            }))));
+        root.then(number("desaturation", 0, 1, target, (s, x) -> s.withGrade(new Grade(s.grade().rgb(), x, s.grade().exposure()))));
+        root.then(number("exposure", -12, 12, target, (s, x) -> s.withGrade(new Grade(s.grade().rgb(), s.grade().desaturation(), x))));
+        return root;
+    }
+
+    private interface Mutation {
+        PortalRenderStyle apply(CommandContext<CommandSourceStack> context, PortalRenderStyle current);
+    }
+
+    private interface NumberField {
+        PortalRenderStyle set(PortalRenderStyle style, float value);
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> number(String field, float min, float max,
+            Function<CommandContext<CommandSourceStack>, UUID> target, NumberField setter) {
+        return literal(field).then(argument("value", FloatArgumentType.floatArg(min, max)).executes(c ->
+            edit(c, target, (ctx, s) -> setter.set(s, FloatArgumentType.getFloat(ctx, "value")))));
+    }
+
+    private static int edit(CommandContext<CommandSourceStack> c, Function<CommandContext<CommandSourceStack>, UUID> target,
+                            Mutation mutation) {
+        var source = c.getSource();
+        try {
+            UUID id = target.apply(c);
+            PortalService portals = OpticsPortalsApi.portals(source.getServer());
+            PortalStyleState state = id == null ? portals.defaultRenderStyle() : portals.renderStyle(id);
+            if (mutation != null) {
+                var next = mutation.apply(c, state.style());
+                if (id == null) state = portals.setDefaultRenderStyle(next == null ? PortalRenderStyle.ADAPTIVE : next);
+                else state = next == null ? portals.resetRenderStyle(id) : portals.setRenderStyle(id, next);
+            }
+            String description = "Portal style " + (id == null ? "defaults" : id) + (state.inherited() ? " (inherited)" : "")
+                + " revision " + state.baseRevision() + " " + PortalStyleCodec.write(state.style());
+            source.sendSuccess(() -> Component.literal(description), mutation != null);
+            return 1;
+        } catch (IllegalArgumentException e) {
+            source.sendFailure(Component.literal(e.getMessage()));
+            return 0;
+        }
+    }
+
+    static UUID nearest(CommandSourceStack source) {
+        var store = PortalStore.get(source.getServer());
+        var dimension = source.getLevel().dimension().location();
+        var eye = source.getPosition();
+        double time = PortalStore.time(source.getServer());
+        UUID nearest = null;
+        double best = 32 * 32;
+        for (var pair : store.pairs()) {
+            for (var end : pair.second() == null ? java.util.List.of(pair.first()) : java.util.List.of(pair.first(), pair.second())) {
+                if (!end.opening().dimension().equals(dimension)) continue;
+                var pose = PortalPose.of(end, time);
+                var offset = new org.joml.Vector3d(eye.x, eye.y, eye.z).sub(pose.center);
+                double x = Math.max(0, Math.abs(offset.dot(pose.tangent)) - pose.halfWidth);
+                double y = Math.max(0, Math.abs(offset.dot(pose.up)) - pose.halfHeight);
+                double z = offset.dot(pose.normal);
+                double d = x*x + y*y + z*z;
+                if (d <= best) { best = d; nearest = end.id(); }
+            }
+        }
+        for (var volume : store.volumesNear(dimension, eye.x, eye.y, eye.z, 32)) {
+            double d = volume.volume().bounds().distanceToSqr(eye);
+            if (d <= best) { best = d; nearest = volume.id(); }
+        }
+        if (nearest == null) throw new IllegalArgumentException("No portal within 32 blocks.");
+        return nearest;
+    }
+}

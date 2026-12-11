@@ -33,6 +33,7 @@ final class PortalStore extends SavedData {
     private final Map<ResourceLocation, Set<UUID>> placed = new LinkedHashMap<>();
     private final Map<UUID, VolumePortal> volumes = new LinkedHashMap<>();
     private final PortalRegistry<ResourceLocation> registry = new PortalRegistry<>();
+    final PortalStyles styles = new PortalStyles();
     private long revision;
 
     static PortalStore get(MinecraftServer server) {
@@ -179,6 +180,8 @@ final class PortalStore extends SavedData {
     void remove(PortalPair pair) {
         unregister(pair);
         pairs.remove(pair.first().id());
+        styles.remove(pair.first().id());
+        if (pair.second() != null) styles.remove(pair.second().id());
         if (pair.second() != null) firstBySecond.remove(pair.second().id());
         revision++;
         setDirty();
@@ -217,6 +220,7 @@ final class PortalStore extends SavedData {
     VolumePortal removeVolume(UUID id) {
         var removed = volumes.remove(id);
         if (removed != null) {
+            styles.remove(id);
             revision++;
             setDirty();
         }
@@ -319,6 +323,7 @@ final class PortalStore extends SavedData {
             var volume = VolumePortal.load(volumes.getCompound(i));
             store.volumes.put(volume.id(), volume);
         }
+        store.styles.load(tag.getCompound("renderStyles"));
         return store;
     }
 
@@ -334,6 +339,7 @@ final class PortalStore extends SavedData {
             volumes.values().forEach(volume -> savedVolumes.add(volume.save()));
             tag.put("volumes", savedVolumes);
         }
+        styles.save(tag);
         return tag;
     }
 }

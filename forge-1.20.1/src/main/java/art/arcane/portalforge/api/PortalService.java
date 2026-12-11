@@ -22,6 +22,18 @@ import java.util.UUID;
  * view-only and have their own IDs, events and methods.
  */
 public interface PortalService {
+    /** Resolved style and separately revisioned mod signal for a source endpoint or a volume. */
+    PortalStyleState renderStyle(UUID id);
+    PortalStyleState defaultRenderStyle();
+    PortalStyleState setDefaultRenderStyle(PortalRenderStyle style);
+    PortalStyleState setRenderStyle(UUID id, PortalRenderStyle style);
+    PortalStyleState resetRenderStyle(UUID id);
+    void setPairRenderStyle(UUID endpoint, PortalRenderStyle style);
+
+    /** A timed signal can be sent once, interpolated locally and resumed after a world save. */
+    PortalStyleState setInstability(UUID id, PortalInstability signal);
+    PortalStyleState clearInstability(UUID id);
+
     /** Links two openings. The view and travel go both ways. The default edge is {@link PortalEdge#WISPY}. */
     default PortalPairInfo link(PortalOpening first, PortalOpening second) {
         return link(first, second, PortalShape.FULL, PortalEdge.WISPY);

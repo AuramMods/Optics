@@ -1,0 +1,85 @@
+package art.arcane.portalforge.api;
+
+import java.util.Objects;
+
+/** Appearance of the destination viewed through one source endpoint or volume. */
+public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadence, Hold hold, Grade grade) {
+    public enum Filter { FILTERED, NEAREST }
+    public enum Hold { DEPTH_REPROJECTED, SURFACE_LOCKED }
+
+    /** Density relative to the game's internal viewport, or a grid fixed in the entrance's UV coordinates. */
+    public sealed interface Sampling permits Automatic, Density, Grid {}
+    public enum Automatic implements Sampling { COVERAGE }
+    public record Density(float scale) implements Sampling {
+        public Density {
+            if (!(scale > 0 && scale <= 1)) throw new IllegalArgumentException("Density must be in (0, 1].");
+        }
+    }
+    public record Grid(int columns, int rows) implements Sampling {
+        public Grid {
+            if (columns < 1 || rows < 1 || columns > 4096 || rows > 4096)
+                throw new IllegalArgumentException("Portal image dimensions must be between 1 and 4096.");
+        }
+    }
+
+    public sealed interface Cadence permits Rate, MaxFps, FrameRatio {}
+    public enum Rate implements Cadence { COVERAGE, EVERY_FRAME }
+    /** Average maximum refreshes per second, quantized to whole presentations. */
+    public record MaxFps(float hz) implements Cadence {
+        public MaxFps {
+            if (!(hz > 0 && hz <= 1000)) throw new IllegalArgumentException("Portal FPS must be in (0, 1000].");
+        }
+    }
+    /** Fraction of original game presentations, including when a parent holds the view. */
+    public record FrameRatio(float ratio) implements Cadence {
+        public FrameRatio {
+            if (!(ratio > 0 && ratio <= 1)) throw new IllegalArgumentException("Frame ratio must be in (0, 1].");
+        }
+    }
+
+    /** RGB tint in sRGB, desaturation from zero to one, and exposure in stops. */
+    public record Grade(int rgb, float desaturation, float exposure) {
+        public static final Grade IDENTITY = new Grade(0xffffff, 0, 0);
+        public Grade {
+            if (rgb < 0 || rgb > 0xffffff || !(desaturation >= 0 && desaturation <= 1)
+                || !(exposure >= -12 && exposure <= 12))
+                throw new IllegalArgumentException("Expected a 24-bit tint, desaturation 0..1 and exposure -12..12.");
+        }
+    }
+
+    public PortalRenderStyle {
+        Objects.requireNonNull(sampling);
+        Objects.requireNonNull(filter);
+        Objects.requireNonNull(cadence);
+        Objects.requireNonNull(hold);
+        Objects.requireNonNull(grade);
+    }
+
+    public static final PortalRenderStyle ADAPTIVE = new PortalRenderStyle(Automatic.COVERAGE, Filter.FILTERED,
+        Rate.COVERAGE, Hold.DEPTH_REPROJECTED, Grade.IDENTITY);
+    public static final PortalRenderStyle CLEAR = ADAPTIVE.withSampling(new Density(1)).withCadence(Rate.EVERY_FRAME);
+
+    public static PortalRenderStyle pixelGrid(int columns, int rows) {
+        return new PortalRenderStyle(new Grid(columns, rows), Filter.NEAREST, Rate.EVERY_FRAME, Hold.SURFACE_LOCKED, Grade.IDENTITY);
+    }
+
+    public PortalRenderStyle withSampling(Sampling value) {
+        return new PortalRenderStyle(value, filter, cadence, hold, grade);
+    }
+
+    public PortalRenderStyle withFilter(Filter value) {
+        return new PortalRenderStyle(sampling, value, cadence, hold, grade);
+    }
+
+    public PortalRenderStyle withCadence(Cadence value) {
+        return new PortalRenderStyle(sampling, filter, value, hold, grade);
+    }
+
+    public PortalRenderStyle withHold(Hold value) {
+        return new PortalRenderStyle(sampling, filter, cadence, value, grade);
+    }
+
+    public PortalRenderStyle withGrade(Grade value) {
+        return new PortalRenderStyle(sampling, filter, cadence, hold, value);
+    }
+}

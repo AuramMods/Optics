@@ -100,11 +100,18 @@ def main():
         invoke("setblock 0 100 0 minecraft:stone", r"Changed the block")
         volume = invoke("optics volume create 0 100 0 2 101 1 minecraft:the_nether 42 70 4 clockwise_90",
                         r"Created volume portal ([0-9a-f-]+) with 1 block").group(1)
+        invoke(f"optics style {second} preset pixel_mirror", r"columns:48")
+        invoke(f"optics style {second} fps 30", r"fps:30.0f")
+        invoke(f"optics style {first}", r" [0-9a-f-]+ \(inherited\)")
+        invoke(f"optics style {volume} desaturation 0.8", r"desaturation:0.8f")
         invoke("optics list", r"1 linked portal pair.*1 mirror.*1 volume portal")
     with server(str(args.java.resolve()), work, "restart.log") as invoke:
         invoke("optics list", r"1 linked portal pair.*1 mirror.*1 volume portal")
         invoke(f"optics inspect {second}", r"100 ticks \(sine, ping_pong\)")
         invoke(f"optics inspect {mirror}", r"Mirror")
+        invoke(f"optics style {second}", r"fps:30.0f")
+        invoke(f"optics style {volume}", r"desaturation:0.8f")
+        invoke(f"optics style {second} reset", r"\(inherited\)")
         invoke(f"optics volume inspect {volume}", r"shows minecraft:the_nether from 42, 70, 4, rotation clockwise_90")
         invoke(f"optics volume remove {volume}", r"Removed volume portal")
         invoke(f"optics remove {mirror}", r"Removed mirror")

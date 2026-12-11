@@ -3,6 +3,10 @@ package art.arcane.portalforge;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.portalforge.api.PortalEdge;
+import art.arcane.portalforge.api.PortalRenderStyle;
+import art.arcane.portalforge.api.PortalStyleState;
+import art.arcane.portalforge.api.PortalInstability;
+import art.arcane.portalforge.api.PortalStyleEvent;
 import art.arcane.portalforge.api.PortalEndpointInfo;
 import art.arcane.portalforge.api.PortalEvent;
 import art.arcane.portalforge.api.PortalMotion;
@@ -43,6 +47,76 @@ public final class PortalServiceImpl implements PortalService {
 
     private PortalStore store() {
         return PortalStore.get(server);
+    }
+
+    private UUID styleTarget(UUID id) {
+        if (id == null || (store().find(id) == null && store().volume(id) == null))
+            throw new IllegalArgumentException("No portal with ID " + id);
+        return id;
+    }
+
+    @Override
+    public PortalStyleState renderStyle(UUID id) {
+        return store().styles.get(styleTarget(id));
+    }
+
+    @Override
+    public PortalStyleState defaultRenderStyle() {
+        return store().styles.get(null);
+    }
+
+    @Override
+    public PortalStyleState setDefaultRenderStyle(PortalRenderStyle style) {
+        return setStyle(null, java.util.Objects.requireNonNull(style));
+    }
+
+    @Override
+    public PortalStyleState setRenderStyle(UUID id, PortalRenderStyle style) {
+        return setStyle(styleTarget(id), java.util.Objects.requireNonNull(style));
+    }
+
+    @Override
+    public PortalStyleState resetRenderStyle(UUID id) {
+        return setStyle(styleTarget(id), null);
+    }
+
+    @Override
+    public void setPairRenderStyle(UUID endpoint, PortalRenderStyle style) {
+        var pair = require(endpoint);
+        setRenderStyle(pair.first().id(), style);
+        if (pair.second() != null) setRenderStyle(pair.second().id(), style);
+    }
+
+    @Override
+    public PortalStyleState setInstability(UUID id, PortalInstability signal) {
+        return updateSignal(styleTarget(id), java.util.Objects.requireNonNull(signal));
+    }
+
+    @Override
+    public PortalStyleState clearInstability(UUID id) {
+        return updateSignal(styleTarget(id), null);
+    }
+
+    private PortalStyleState updateSignal(UUID id, PortalInstability value) {
+        var styles = store().styles;
+        var before = styles.get(id);
+        if (!styles.signal(id, value)) return before;
+        return styleChanged(id, before);
+    }
+
+    private PortalStyleState setStyle(UUID id, PortalRenderStyle style) {
+        var styles = store().styles;
+        var before = styles.get(id);
+        if (!styles.set(id, style)) return before;
+        return styleChanged(id, before);
+    }
+
+    private PortalStyleState styleChanged(UUID id, PortalStyleState before) {
+        var store = store();
+        var after = store.styles.get(id);
+        store.setDirty();
+        MinecraftForge.EVENT_BUS.post(new PortalStyleEvent(server, Optional.ofNullable(id), before, after));
+        return after;
     }
 
     @Override
