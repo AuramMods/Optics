@@ -7,6 +7,8 @@
     "PortalPlayerMovementMixin"
   ],
   "client": [
+    "AsyncPortalParticlesMixin",
+    "FancyPortalParticlesMixin",
     "BlissPortalFrameMixin",
     "BlissPortalImagesMixin",
     "BlissPortalSamplersMixin",

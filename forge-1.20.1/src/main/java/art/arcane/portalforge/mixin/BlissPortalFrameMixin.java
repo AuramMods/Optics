@@ -2,6 +2,7 @@ package art.arcane.portalforge.mixin;
 
 import art.arcane.portalforge.BlissPortalMask;
 import art.arcane.portalforge.BlissPortalLighting;
+import art.arcane.portalforge.BlissPortalParticles;
 import art.arcane.portalforge.BlissPortalTerrain;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
@@ -24,18 +25,21 @@ abstract class BlissPortalFrameMixin {
     @Unique private final BlissPortalMask optics$mask = new BlissPortalMask();
     @Unique private final BlissPortalTerrain optics$terrain = new BlissPortalTerrain();
     @Unique private final BlissPortalLighting optics$lighting = new BlissPortalLighting();
+    @Unique private boolean optics$blissFrame;
     @Unique private float optics$renderScale;
     @Unique private int optics$jitter;
 
     @Inject(method = "beginLevelRendering", at = @At("HEAD"))
     private void optics$clearPortalBindings(CallbackInfo ci) {
         optics$lighting.beginFrame();
+        String pack = Iris.getCurrentPackName();
+        optics$blissFrame = "AuramBliss".equals(pack) || "AuramBliss.zip".equals(pack);
+        BlissPortalParticles.beginFrame(optics$blissFrame);
     }
 
     @Inject(method = "beginTranslucents", at = @At("HEAD"))
     private void optics$resolveApertures(CallbackInfo ci) {
-        String pack = Iris.getCurrentPackName();
-        if (!"AuramBliss".equals(pack) && !"AuramBliss.zip".equals(pack)) {
+        if (!optics$blissFrame) {
             return;
         }
         var active = Iris.getCurrentPack().orElseThrow();
@@ -65,9 +69,11 @@ abstract class BlissPortalFrameMixin {
 
     @Inject(method = "beginTranslucents", at = @At("RETURN"))
     private void optics$drawDestinationTranslucents(CallbackInfo ci) {
-        if (!BlissPortalLighting.available()) return;
-        optics$terrain.renderTranslucents(optics$mask, CapturedRenderingState.INSTANCE.getGbufferProjection(),
-            optics$renderScale, optics$jitter, renderTargets, optics$lighting);
+        if (BlissPortalLighting.available()) {
+            optics$terrain.renderTranslucents(optics$mask, CapturedRenderingState.INSTANCE.getGbufferProjection(),
+                optics$renderScale, optics$jitter, renderTargets, optics$lighting);
+        }
+        BlissPortalParticles.drawPending();
     }
 
     @Inject(method = "finalizeLevelRendering", at = @At("RETURN"))
@@ -77,6 +83,7 @@ abstract class BlissPortalFrameMixin {
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void optics$releaseApertures(CallbackInfo ci) {
+        BlissPortalParticles.beginFrame(false);
         optics$lighting.close();
         optics$terrain.close();
         optics$mask.close();

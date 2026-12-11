@@ -71,6 +71,8 @@ Use `--lifecycle forge-1.20.1/qa/create-bearing.txt` with the same options to po
 
 Use `--lifecycle forge-1.20.1/qa/traversal.txt` with the Auram QA probe to move a Survival player through portal pairs. The replay checks that an obstructed exit sends the player back to the entry, that a rotated exit changes the player's position and facing, and that a Nether exit changes the player's dimension and position.
 
+Replay `qa/smooth-volume-particles.txt` with AuramBliss, the workshop QA mod, AsyncParticles and FancyBlockParticles. Run `python3 qa/verify_smooth_volume_particles.py /path/to/replay` to compare the bent outlines and check both airborne dust and block debris in front of and behind the opening. Use `qa/precipitation-aperture.txt` with AuramCore and Atum for driven sand and rain against a Nether destination.
+
 Use `qa/portal-volumes.txt` at 1280×720 with AuramBliss and Neo-Voxy. Run `python3 forge-1.20.1/qa/verify_portal_volumes.py /path/to/replay` to check the outside depth cut, inside view, live edits, mirror and floor traversal. The motion replay in `qa/portal-motion.txt` captures a rising exit, a tilted and spinning entrance, and player traversal through an offset opening. Both scenes build structures in a disposable world.
 
 For a matched native-density G-buffer comparison, generate the scene with `python3 forge-1.20.1/qa/verify_native_capture.py --scene`. Run it twice using the same save, options and camera with the terrain probe enabled. Use `-Doptics.portal.directReference=true` for the first run and `-Doptics.portal.nativeCaptureReference=true` for the second. Pass the two replay directories in that order to the same verifier. It checks actual draw routing, matched projected area, the remote wall's contrast and RGB difference.
