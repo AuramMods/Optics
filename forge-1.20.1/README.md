@@ -76,3 +76,5 @@ For a matched native-density G-buffer comparison, generate the scene with `pytho
 Use `qa/portal-living.txt` in a disposable world to compare a dyed sheep and equipped armor stand through an Overworld-to-Nether portal, move the sheep, then remove both actors. Run `python3 forge-1.20.1/qa/verify_portal_living.py /path/to/replay` at 1280×720 with the default textures. The fixture deliberately puts the actors in a freshly cleared room so stale opaque LODs are visible if the near-section handoff fails.
 
 For the nested pixel display, run the scene printed by `python3 forge-1.20.1/qa/verify_nested_grid.py --scene` at 1280×720, native scale, with TAA and motion blur off. Pass the replay directory to the same script to verify that the inner wall follows the outer display’s texel boundaries.
+
+Use `qa/rapid-return.txt` with the pack's AuramBliss probe and Atum installed to test two round trips between Atum and the Nether. The fixture sends normal player movement packets across the entrance and checks the rendered dimension after every crossing. Its spectator camera avoids displacement by nearby mobs.

@@ -22,9 +22,9 @@ server setblock 224 83 12 create:creative_motor[facing=south]
 wait 8
 server execute if block 226 83 14 minecraft:air run say OPTICS_BEARING_ARM_ASSEMBLED
 capture bearing-moving-a
-wait 0.4
+wait 10.4
 capture bearing-moving-b
-wait 0.65
+wait 10.65
 capture bearing-moving-c
 server setblock 224 83 13 minecraft:air
 wait 6

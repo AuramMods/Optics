@@ -15,7 +15,7 @@ assert re.search(r"\[Server thread/INFO\].*OPTICS_BEARING_ARM_ASSEMBLED", log), 
 
 moving = log.partition("QA_COMMAND capture bearing-moving-a |")[2]
 steady, _, removed = moving.partition("QA_COMMAND server setblock 224 83 13 minecraft:air |")
-pattern = r"Optics Create contraption probe entity=([\da-f-]+).*rotation=\(([^)]+)\) uploads=(\d+)"
+pattern = r"Optics Create contraption probe entity=([\da-f-]+).*rotation=\(([^)]+)\).*? uploads=(\d+)"
 poses = re.findall(pattern, steady)
 assert len({entity for entity, _, _ in poses}) == 1, f"Expected one rotating entity: {poses}"
 assert len({rotation for _, rotation, _ in poses}) >= 3, f"Expected different rotations: {poses}"

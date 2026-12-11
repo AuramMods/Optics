@@ -1,0 +1,29 @@
+server gamemode spectator @p
+server gamerule doMobSpawning false
+server execute in atum:atum run forceload add 61 -267 65 -262
+server execute in minecraft:the_nether run forceload add 1 -45 6 -39
+server execute in atum:atum run fill 61 69 -265 65 72 -261 minecraft:air
+server execute in atum:atum run fill 61 68 -265 65 68 -261 atum:limestone
+server execute in minecraft:the_nether run fill 1 87 -43 6 90 -39 minecraft:air
+server execute in minecraft:the_nether run fill 1 86 -43 6 86 -39 minecraft:netherrack
+server execute in minecraft:the_nether run optics create 3 86 -43 west 63 68 -265 west 4 5 destination atum:atum
+server execute in atum:atum run tp @p 62.75 69 -263.0 -90 0
+wait 18
+snapshot dimension=atum:atum
+server execute as @a at @s if dimension atum:atum run say QA_START_ATUM
+portal-step 64.25 69 -263
+wait 1
+server execute as @a at @s if dimension minecraft:the_nether run say QA_CROSSED_TO_NETHER
+snapshot pack=AuramBliss dimension=minecraft:the_nether
+portal-step 2.75 87 -41
+wait 1
+server execute as @a at @s if dimension atum:atum run say QA_RETURNED_TO_ATUM
+snapshot pack=AuramBliss dimension=atum:atum
+portal-step 64.25 69 -263
+wait 1
+server execute as @a at @s if dimension minecraft:the_nether run say QA_CROSSED_TO_NETHER_AGAIN
+snapshot pack=AuramBliss dimension=minecraft:the_nether
+portal-step 2.75 87 -41
+wait 1
+server execute as @a at @s if dimension atum:atum run say QA_RETURNED_TO_ATUM_AGAIN
+snapshot pack=AuramBliss dimension=atum:atum
