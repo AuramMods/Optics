@@ -166,7 +166,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     int distance = 0;
                     if (recentlyVisible) {
                         distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
-                            nearDepth, scale, jitterX, jitterY);
+                            nearDepth, scale, jitterX, jitterY, capture ? captures : null, clearVao);
                     } else {
                         // Draw queries do not suppress Voxy's compute traversal. Wait for asynchronous coverage.
                         voxy.keepResident(candidate.path().key(), frame);
