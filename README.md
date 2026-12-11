@@ -18,4 +18,6 @@ To create a 3 × 4 test pair in the current dimension, run this command in a dis
 
 Add `destination minecraft:the_nether` to put the second opening in the Nether. Aim at an opening within block reach and run `/optics inspect`, `/optics edge plain`, or `/optics remove`. You can also pass an endpoint UUID from the link message, for example `/optics remove <uuid>`. Run `/optics edge wispy` to restore the animated edge.
 
+For moving endpoints, mirrors, rotated openings, and block-built windows, see the [Forge portal API and command examples](forge-1.20.1/portal-api.md).
+
 See [LICENSE](LICENSE).

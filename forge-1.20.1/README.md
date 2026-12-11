@@ -2,6 +2,8 @@
 
 Build from the Optics root with `./gradlew -p forge-1.20.1 build`. The production jar is `forge-1.20.1/build/libs/OpticsPortals-<version>.jar`. The build compiles the checked-out Optics sources into the mod, relocates them, then downgrades and reobfuscates the archive for Java 17 and Forge 47.4.10.
 
+See the [portal API guide](portal-api.md) for Java and command examples covering animation, rotation, mirrors, shapes and block-built windows.
+
 ## Make a test pair
 
 1. In Creative mode or as an operator, get the **Portal Wand** from Tools & Utilities or run `/optics wand`.
@@ -66,3 +68,5 @@ With Create 6.0.8 installed, run `--lifecycle forge-1.20.1/qa/create-rotation.tx
 Use `--lifecycle forge-1.20.1/qa/create-bearing.txt` with the same options to power and remove a Create bearing beyond the player's chunk range. Run `python3 forge-1.20.1/qa/verify_create_bearing.py /path/to/replay/console.log` to check the moving wool tip and resident mesh.
 
 Use `--lifecycle forge-1.20.1/qa/traversal.txt` with the Auram QA probe to move a Survival player through portal pairs. The replay checks that an obstructed exit sends the player back to the entry, that a rotated exit changes the player's position and facing, and that a Nether exit changes the player's dimension and position.
+
+Use `qa/portal-volumes.txt` at 1280×720 with AuramBliss and Neo-Voxy. Run `python3 forge-1.20.1/qa/verify_portal_volumes.py /path/to/replay` to check the outside depth cut, inside view, live edits, mirror and floor traversal. The motion replay in `qa/portal-motion.txt` captures a rising exit, a tilted and spinning entrance, and player traversal through an offset opening. Both scenes build structures in a disposable world.

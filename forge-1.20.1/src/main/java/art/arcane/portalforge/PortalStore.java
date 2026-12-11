@@ -1,6 +1,9 @@
 package art.arcane.portalforge;
 
+import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalCrossing;
 import art.arcane.optics.portal.PortalRegistry;
+import art.arcane.portalforge.api.PortalMotion;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -10,20 +13,35 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
+import org.joml.Vector3d;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Saved pairs, mirrors and volume portals. The Optics registry indexes each endpoint at its block-aligned anchor; endpoints with a
+ * placement are also tracked here so crossings can test their live pose.
+ */
 final class PortalStore extends SavedData {
     private final Map<UUID, PortalPair> pairs = new LinkedHashMap<>();
     private final Map<UUID, UUID> firstBySecond = new LinkedHashMap<>();
+    private final Map<ResourceLocation, Set<UUID>> placed = new LinkedHashMap<>();
+    private final Map<UUID, VolumePortal> volumes = new LinkedHashMap<>();
     private final PortalRegistry<ResourceLocation> registry = new PortalRegistry<>();
     private long revision;
 
     static PortalStore get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(PortalStore::load, PortalStore::new,
             OpticsPortals.ID);
+    }
+
+    static double time(MinecraftServer server) {
+        return server.overworld().getGameTime();
     }
 
     PortalRegistry<ResourceLocation> registry() {
@@ -34,12 +52,17 @@ final class PortalStore extends SavedData {
         return pairs.size();
     }
 
+    List<PortalPair> pairs() {
+        return List.copyOf(pairs.values());
+    }
+
     long revision() {
         return revision;
     }
 
     PortalViews.Root link(UUID id) {
         PortalPair pair = find(id);
+        if (pair.mirror()) return new PortalViews.Root(pair.first(), pair.first(), pair.wispy());
         return pair.first().id().equals(id) ? new PortalViews.Root(pair.first(), pair.second(), pair.wispy())
             : new PortalViews.Root(pair.second(), pair.first(), pair.wispy());
     }
@@ -49,15 +72,27 @@ final class PortalStore extends SavedData {
     }
 
     PortalPair create(MinecraftServer server, PortalPair.Opening first, PortalPair.Opening second, boolean wispy) {
+        return create(server, first, second, PortalAppearance.defaults(wispy));
+    }
+
+    PortalPair create(MinecraftServer server, PortalPair.Opening first, PortalPair.Opening second, PortalAppearance appearance) {
         validateOpening(server, first);
         validateOpening(server, second);
-        PortalPair pair = PortalPair.create(first, second, wispy);
+        PortalPair pair = PortalPair.create(first, second, appearance);
         add(pair);
         setDirty();
         return pair;
     }
 
-    private static void validateOpening(MinecraftServer server, PortalPair.Opening opening) {
+    PortalPair createMirror(MinecraftServer server, PortalPair.Opening opening, PortalAppearance appearance) {
+        validateOpening(server, opening);
+        PortalPair pair = PortalPair.mirror(opening, appearance);
+        add(pair);
+        setDirty();
+        return pair;
+    }
+
+    static void validateOpening(MinecraftServer server, PortalPair.Opening opening) {
         ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, opening.dimension()));
         if (level == null || !level.isInWorldBounds(opening.origin()) || !level.isInWorldBounds(opening.farCorner())
             || !level.getWorldBorder().isWithinBounds(opening.origin())
@@ -69,49 +104,220 @@ final class PortalStore extends SavedData {
     private void add(PortalPair pair) {
         PortalPair.End first = pair.first();
         PortalPair.End second = pair.second();
-        if (find(first.id()) != null || find(second.id()) != null) {
+        if (find(first.id()) != null || second != null && find(second.id()) != null) {
             throw new IllegalArgumentException("Duplicate portal endpoint ID.");
         }
-        var a = first.opening().definition(first.id(), second.id(), pair.appearance().shape());
-        var b = second.opening().definition(second.id(), first.id(), pair.appearance().shape());
-        registry.add(first.opening().dimension(), a);
-        registry.add(second.opening().dimension(), b);
+        register(pair);
         pairs.put(first.id(), pair);
-        firstBySecond.put(second.id(), first.id());
+        if (second != null) firstBySecond.put(second.id(), first.id());
         revision++;
+    }
+
+    private void register(PortalPair pair) {
+        var shape = pair.appearance().shape();
+        var first = pair.first();
+        var second = pair.second();
+        registry.add(first.opening().dimension(), first.opening().definition(first.id(),
+            second == null ? null : second.id(), shape));
+        track(first);
+        if (second != null) {
+            registry.add(second.opening().dimension(), second.opening().definition(second.id(), first.id(), shape));
+            track(second);
+        }
+    }
+
+    private void unregister(PortalPair pair) {
+        registry.remove(pair.first().id());
+        untrack(pair.first());
+        if (pair.second() != null) {
+            registry.remove(pair.second().id());
+            untrack(pair.second());
+        }
+    }
+
+    private void track(PortalPair.End end) {
+        if (end.motion().isRest()) return;
+        placed.computeIfAbsent(end.opening().dimension(), ignored -> new LinkedHashSet<>()).add(end.id());
+    }
+
+    private void untrack(PortalPair.End end) {
+        var ids = placed.get(end.opening().dimension());
+        if (ids != null && ids.remove(end.id()) && ids.isEmpty()) placed.remove(end.opening().dimension());
+    }
+
+    private void replace(PortalPair previous, PortalPair next) {
+        unregister(previous);
+        register(next);
+        pairs.put(next.first().id(), next);
+        revision++;
+        setDirty();
     }
 
     void setAppearance(PortalPair pair, PortalAppearance appearance) {
         if (pair.appearance().equals(appearance)) return;
-        if (!pair.appearance().shape().equals(appearance.shape())) {
-            var first = pair.first();
-            var second = pair.second();
-            var a = first.opening().definition(first.id(), second.id(), appearance.shape());
-            var b = second.opening().definition(second.id(), first.id(), appearance.shape());
-            registry.remove(first.id());
-            registry.remove(second.id());
-            registry.add(first.opening().dimension(), a);
-            registry.add(second.opening().dimension(), b);
-        }
-        pairs.put(pair.first().id(), new PortalPair(pair.first(), pair.second(), appearance));
+        replace(pair, new PortalPair(pair.first(), pair.second(), appearance));
+    }
+
+    PortalPair setMotion(PortalPair pair, UUID endpoint, PortalMotion motion) {
+        var end = pair.end(endpoint);
+        if (end == null) throw new IllegalArgumentException("The endpoint does not belong to this pair.");
+        if (end.motion().equals(motion)) return pair;
+        var next = pair.with(end.withMotion(motion));
+        replace(pair, next);
+        return next;
+    }
+
+    PortalPair move(MinecraftServer server, PortalPair pair, UUID endpoint, PortalPair.Opening opening, PortalMotion motion) {
+        validateOpening(server, opening);
+        var end = pair.end(endpoint);
+        if (end == null) throw new IllegalArgumentException("The endpoint does not belong to this pair.");
+        var next = pair.with(new PortalPair.End(end.id(), opening, motion));
+        replace(pair, next);
+        return next;
+    }
+
+    void remove(PortalPair pair) {
+        unregister(pair);
+        pairs.remove(pair.first().id());
+        if (pair.second() != null) firstBySecond.remove(pair.second().id());
         revision++;
         setDirty();
     }
 
-    void remove(PortalPair pair) {
-        registry.remove(pair.first().id());
-        registry.remove(pair.second().id());
-        pairs.remove(pair.first().id());
-        firstBySecond.remove(pair.second().id());
+    List<VolumePortal> volumes() {
+        return List.copyOf(volumes.values());
+    }
+
+    VolumePortal volume(UUID id) {
+        return id == null ? null : volumes.get(id);
+    }
+
+    VolumePortal createVolume(MinecraftServer server, VolumePortal volume) {
+        validateVolume(server, volume);
+        if (volumes.containsKey(volume.id()) || find(volume.id()) != null) {
+            throw new IllegalArgumentException("Duplicate portal ID.");
+        }
+        volumes.put(volume.id(), volume);
         revision++;
         setDirty();
+        return volume;
     }
+
+    VolumePortal replaceVolume(MinecraftServer server, VolumePortal next) {
+        var previous = volumes.get(next.id());
+        if (previous == null) throw new IllegalArgumentException("No volume portal " + next.id() + ".");
+        if (previous.equals(next)) return previous;
+        validateVolume(server, next);
+        volumes.put(next.id(), next);
+        revision++;
+        setDirty();
+        return next;
+    }
+
+    VolumePortal removeVolume(UUID id) {
+        var removed = volumes.remove(id);
+        if (removed != null) {
+            revision++;
+            setDirty();
+        }
+        return removed;
+    }
+
+    /** Volumes in {@code dimension} whose box is within {@code range} blocks of {@code point}, nearest first. */
+    List<VolumePortal> volumesNear(ResourceLocation dimension, double x, double y, double z, double range) {
+        var result = new ArrayList<VolumePortal>();
+        for (var volume : volumes.values()) {
+            if (!volume.dimension().equals(dimension)) continue;
+            if (distanceSquared(volume, x, y, z) <= range * range) result.add(volume);
+        }
+        result.sort(java.util.Comparator.<VolumePortal>comparingDouble(volume -> distanceSquared(volume, x, y, z))
+            .thenComparing(VolumePortal::id));
+        return result;
+    }
+
+    private static double distanceSquared(VolumePortal volume, double x, double y, double z) {
+        var bounds = volume.volume().bounds();
+        double dx = Math.max(0, Math.max(bounds.minX - x, x - bounds.maxX));
+        double dy = Math.max(0, Math.max(bounds.minY - y, y - bounds.maxY));
+        double dz = Math.max(0, Math.max(bounds.minZ - z, z - bounds.maxZ));
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private static void validateVolume(MinecraftServer server, VolumePortal volume) {
+        var source = volume.volume();
+        inBounds(server, volume.dimension(), source.origin(), source.farCorner(), "The volume");
+        inBounds(server, volume.targetDimension(), volume.targetOrigin(), volume.targetFarCorner(), "The volume's destination");
+    }
+
+    private static void inBounds(MinecraftServer server, ResourceLocation dimension, net.minecraft.core.BlockPos min,
+                                 net.minecraft.core.BlockPos max, String what) {
+        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
+        if (level == null) throw new IllegalArgumentException("Unknown dimension " + dimension + ".");
+        if (!level.isInWorldBounds(min) || !level.isInWorldBounds(max) || !level.getWorldBorder().isWithinBounds(min)
+            || !level.getWorldBorder().isWithinBounds(max)) {
+            throw new IllegalArgumentException(what + " is outside the world's bounds.");
+        }
+    }
+
+    /**
+     * The first endpoint a segment crosses at its live pose. Coordinates in the result are in the endpoint's
+     * unplaced space, where its Optics definition applies.
+     */
+    Hit firstCrossing(net.minecraft.server.level.ServerPlayer player, double time, Vec3d start, Vec3d end, Vec3d velocity, Vec3d look,
+                      boolean includeMirrors) {
+        var dimension = player.serverLevel().dimension().location();
+        boolean posed = PortalViews.supportsPoses(player);
+        var movable = placed.getOrDefault(dimension, Set.of());
+        Hit best = null;
+        var fixed = new ArrayList<PortalCrossing>();
+        registry.crossings(dimension, start, end, velocity, look, fixed);
+        for (var crossing : fixed) {
+            var id = crossing.portal().id();
+            var pair = find(id);
+            if (movable.contains(id) || !includeMirrors && pair.mirror()) continue;
+            if (!posed && (pair.mirror() || !pair.target(id).motion().isRest())) continue;
+            best = new Hit(pair, pair.end(id), PortalPose.of(pair.end(id), time), crossing);
+            break;
+        }
+        if (!posed) return best;
+        for (var id : movable) {
+            var pair = find(id);
+            if (!includeMirrors && pair.mirror()) continue;
+            var endpoint = pair.end(id);
+            var pose = PortalPose.of(endpoint, time);
+            var unplace = pose.unplace();
+            var crossing = registry.get(id).crossing(point(unplace, start), point(unplace, end),
+                velocity == null ? null : direction(unplace, velocity), look == null ? null : direction(unplace, look));
+            if (crossing != null && (best == null || crossing.fraction() < best.crossing().fraction())) {
+                best = new Hit(pair, endpoint, pose, crossing);
+            }
+        }
+        return best;
+    }
+
+    private static Vec3d point(org.joml.Matrix4x3d transform, Vec3d point) {
+        var result = transform.transformPosition(new Vector3d(point.x(), point.y(), point.z()));
+        return new Vec3d(result.x, result.y, result.z);
+    }
+
+    private static Vec3d direction(org.joml.Matrix4x3d transform, Vec3d vector) {
+        var result = transform.transformDirection(new Vector3d(vector.x(), vector.y(), vector.z()));
+        return new Vec3d(result.x, result.y, result.z);
+    }
+
+    /** A crossing of {@code endpoint} at {@code pose}. {@code crossing} is in the endpoint's unplaced space. */
+    record Hit(PortalPair pair, PortalPair.End endpoint, PortalPose pose, PortalCrossing crossing) {}
 
     private static PortalStore load(CompoundTag tag) {
         PortalStore store = new PortalStore();
         ListTag saved = tag.getList("pairs", Tag.TAG_COMPOUND);
         for (int i = 0; i < saved.size(); i++) {
             store.add(PortalPair.load(saved.getCompound(i)));
+        }
+        ListTag volumes = tag.getList("volumes", Tag.TAG_COMPOUND);
+        for (int i = 0; i < volumes.size(); i++) {
+            var volume = VolumePortal.load(volumes.getCompound(i));
+            store.volumes.put(volume.id(), volume);
         }
         return store;
     }
@@ -123,6 +329,11 @@ final class PortalStore extends SavedData {
             saved.add(pair.save());
         }
         tag.put("pairs", saved);
+        if (!volumes.isEmpty()) {
+            ListTag savedVolumes = new ListTag();
+            volumes.values().forEach(volume -> savedVolumes.add(volume.save()));
+            tag.put("volumes", savedVolumes);
+        }
         return tag;
     }
 }

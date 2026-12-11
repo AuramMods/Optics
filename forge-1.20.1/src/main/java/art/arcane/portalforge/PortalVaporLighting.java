@@ -32,7 +32,7 @@ final class PortalVaporLighting implements AutoCloseable {
         var opening = view.root().target().opening();
         try {
             var dimension = opening.dimension();
-            var exit = opening.origin();
+            var exit = view.root().target().sceneBlock(ClientPortalViews.animationTime());
             if (!(boolean) needsTerrain.invoke(volumes, dimension, exit)) return null;
             var key = new PortalSection.Key(dimension, SectionPos.asLong(exit));
             var region = regions.computeIfAbsent(key, Region::new);

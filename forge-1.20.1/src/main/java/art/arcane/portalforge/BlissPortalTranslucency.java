@@ -19,7 +19,7 @@ import static org.lwjgl.opengl.GL45C.*;
 /** Accumulates destination glass and water after Iris snapshots opaque depth. */
 final class BlissPortalTranslucency implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int TEXTURE_COUNT = 5;
+    private static final int TEXTURE_COUNT = 6;
     private static final int[] FLAGS = {GL_DEPTH_TEST, GL_CULL_FACE, GL_STENCIL_TEST, GL_SCISSOR_TEST};
     private final List<View> views = new ArrayList<>();
     private int framebuffer;
@@ -88,6 +88,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
             bind(2, opaqueDepth);
             bind(3, lodDistances);
             bind(4, contexts);
+            bind(5, mask.entryDepth());
             glUniform2f(program.depthProjection(), projection.m22(), projection.m32());
             glUniform1i(program.lodStamp(), BlissPortalLighting.lodDistanceStamp());
             glUniform1f(program.scale(), scale);
@@ -100,6 +101,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
                 glUniform1ui(program.owner(), aperture.id());
                 glUniformMatrix4fv(program.projection(), false, path.projection().get(matrix));
                 glUniform1i(program.mirrored(), path.sourceRotation().determinant() < 0 ? 1 : 0);
+                glUniform1i(program.depthClip(), path.depthClip() ? 1 : 0);
                 var normal = path.clipNormal();
                 glBeginConditionalRender(aperture.query(), GL_QUERY_WAIT);
                 try {
@@ -142,7 +144,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
             float exit = (float) ((section.minBlockX() - path.exit().x()) * normal.x()
                 + (section.minBlockY() - path.exit().y()) * normal.y()
                 + (section.minBlockZ() - path.exit().z()) * normal.z());
-            if (exit + Math.min(0, 16 * normal.x()) + Math.min(0, 16 * normal.z()) > 0) continue;
+            if (exit + Math.min(0, 16 * normal.x()) + Math.min(0, 16 * normal.y()) + Math.min(0, 16 * normal.z()) > 0) continue;
             result.add(new Draw(entry.getValue(), x, y, z, exit));
         }
         return result;
@@ -154,9 +156,9 @@ final class BlissPortalTranslucency implements AutoCloseable {
             program = new Program(id, glGetUniformLocation(id, "destinationProjection"), glGetUniformLocation(id, "sectionOffset"),
                 glGetUniformLocation(id, "exitPlane"), glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
                 glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "lodStamp"), glGetUniformLocation(id, "mirrored"),
-                glGetUniformLocation(id, "depthProjection"));
+                glGetUniformLocation(id, "depthProjection"), glGetUniformLocation(id, "depthClip"));
             glUseProgram(id);
-            String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts"};
+            String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts", "entryDepth"};
             for (int i = 0; i < samplers.length; i++) glUniform1i(glGetUniformLocation(id, samplers[i]), i);
             clearVao = glGenVertexArrays();
         }
@@ -217,7 +219,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
     private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit) {}
     private record Batch(View view, List<Draw> draws) {}
     private record Program(int id, int projection, int offset, int exit, int scale, int jitter, int owner, int lodStamp,
-                           int mirrored, int depthProjection) {}
+                           int mirrored, int depthProjection, int depthClip) {}
 
     private static final class DrawState implements AutoCloseable {
         private final MemoryStack stack = MemoryStack.stackPush();

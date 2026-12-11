@@ -5,7 +5,9 @@ uniform usampler2D owners;
 uniform sampler2D opaqueDepth;
 uniform sampler2D lodDistances;
 uniform sampler2D contexts;
+uniform sampler2D entryDepth;
 uniform uint viewId;
+uniform bool depthClip;
 uniform int lodStamp;
 uniform bool mirrored;
 uniform vec2 depthProjection;
@@ -46,6 +48,7 @@ void main() {
     }
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     if (distanceToExit > 0.0001) discard;
+    if (depthClip && gl_FragCoord.z <= texelFetch(entryDepth, pixel, 0).r + 2.0 / 16777215.0) discard;
     int view = int(viewId);
     int winner = int(texelFetch(owners, pixel, 0).r);
     vec4 environment = texelFetch(contexts, ivec2(3, view), 0);

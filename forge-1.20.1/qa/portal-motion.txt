@@ -1,0 +1,79 @@
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set 6000
+server weather clear
+server gamemode spectator @p
+server execute in minecraft:overworld run tp @p 2001.5 181 2010 180 0
+wait 8
+server execute in minecraft:overworld run forceload add 1984 1984 2063 2031
+wait 4
+server execute in minecraft:overworld run fill 1990 180 1990 2020 200 2020 minecraft:air
+server execute in minecraft:overworld run fill 1990 179 1990 2020 179 2020 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 2030 180 1985 2055 200 2025 minecraft:air
+server execute in minecraft:overworld run fill 2030 179 1985 2055 179 2025 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 2033 180 2012 2050 192 2012 minecraft:white_concrete
+server execute in minecraft:overworld run fill 2039 180 2012 2043 184 2012 minecraft:red_concrete
+server execute in minecraft:overworld run fill 2044 185 2012 2048 189 2012 minecraft:blue_concrete
+server execute in minecraft:overworld run fill 2034 185 2012 2038 189 2012 minecraft:lime_concrete
+server execute in minecraft:overworld run fill 2041 180 2006 2041 186 2006 minecraft:gold_block
+server execute in minecraft:overworld run optics create 2000 181 2000 south 2040 181 2000 north 3 4
+server execute in minecraft:overworld positioned 2001 181 2000 run optics edge nearest plain
+hide-hud
+wait 10
+capture rest
+server execute in minecraft:overworld positioned 2041 182 2000 run optics place nearest 3 0 0
+wait 4
+capture exit-offset-x
+server execute in minecraft:overworld positioned 2041 182 2000 run optics place nearest 0 0 0 25 0 0
+wait 4
+capture exit-yaw-25
+server execute in minecraft:overworld positioned 2041 182 2000 run optics rest nearest
+wait 3
+server execute in minecraft:overworld positioned 2041 182 2000 run optics animate nearest 0 4 0 0 0 0 200 linear
+wait 2
+capture exit-rising-a
+wait 3
+capture exit-rising-b
+wait 8
+capture exit-risen
+server execute in minecraft:overworld positioned 2041 182 2000 run optics inspect nearest
+server execute in minecraft:overworld positioned 2041 182 2000 run optics rest nearest
+server execute in minecraft:overworld positioned 2001 182 2000 run optics place nearest 0 0 0 45 19 0
+wait 4
+capture entry-yaw45-pitch19
+server execute in minecraft:overworld positioned 2001 182 2000 run optics place nearest 0 0 0 0 0 30
+wait 4
+capture entry-roll-30
+server execute in minecraft:overworld positioned 2001 182 2000 run optics animate nearest 0 0 0 0 0 360 80 linear loop
+wait 2
+capture entry-spin-a
+wait 1
+capture entry-spin-b
+server execute in minecraft:overworld positioned 2001 182 2000 run optics rest nearest
+server execute in minecraft:overworld run fill 1998 180 2006 1998 184 2006 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 1999 180 2008 1999 181 2008 minecraft:orange_concrete
+server execute in minecraft:overworld run fill 1993 180 2002 1993 186 2008 minecraft:stone_bricks
+server execute in minecraft:overworld run optics mirror 1994 181 2003 east 4 4
+server execute in minecraft:overworld run tp @p 2000.5 181 2004.5 95 5
+wait 8
+capture mirror
+server execute in minecraft:overworld positioned 1995 182 2004 run optics place nearest 0 0 0 0 0 20
+wait 4
+capture mirror-rolled
+server execute in minecraft:overworld positioned 1995 182 2004 run optics remove nearest
+server execute in minecraft:overworld run tp @p 2001.5 181 2010 180 0
+wait 2
+server execute in minecraft:overworld run fill 1995 180 1990 2010 180 2004 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 2036 180 1995 2047 180 2006 minecraft:smooth_quartz
+server gamemode survival @p
+server execute in minecraft:overworld positioned 2001 182 2000 run optics place nearest 0 0 -3
+server execute in minecraft:overworld run tp @p 2001.5 181 2001.0 180 0
+wait 3
+move-player 2001.5 181 2000.0
+wait 3
+server execute in minecraft:overworld if entity @p[x=2001.5,y=181,z=2000.0,distance=..0.3] run say OPTICS_ANCHOR_IGNORED
+server execute in minecraft:overworld run tp @p 2001.5 181 1998.1 180 0
+wait 3
+move-player 2001.5 181 1997.0
+wait 4
+server execute in minecraft:overworld if entity @p[x=2041.5,y=181,z=2001.0,distance=..0.3] run say OPTICS_PLACED_TRAVERSAL

@@ -70,7 +70,8 @@ final class PortalEnvironments {
             }
             Capture captured = captures.get(target.id());
             if (captured == null || tick - captured.tick() >= UPDATE_TICKS) {
-                BlockPos position = center(opening);
+                BlockPos position = target.sceneBlock(world.getGameTime());
+                if (root.volume() == null) position = position.offset(center(opening).subtract(opening.origin()));
                 var chunk = world.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(position.getX()),
                     SectionPos.blockToSectionCoord(position.getZ()));
                 if (chunk == null) {

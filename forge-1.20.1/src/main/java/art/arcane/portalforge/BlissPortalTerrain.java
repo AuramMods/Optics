@@ -26,6 +26,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean PROBE = Boolean.getBoolean("optics.portal.terrainProbe");
     private static final int[] TERRAIN_TARGETS = {1, 8, 15};
+    private static final int ENTRY_DEPTH_UNIT = 4;
 
     private final PortalTerrainCache cache = new PortalTerrainCache();
     private final PortalCreateGeometry create = new PortalCreateGeometry(cache);
@@ -90,6 +91,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
             glActiveTexture(GL_TEXTURE1);
             int texture1 = glGetInteger(GL_TEXTURE_BINDING_2D);
             int sampler1 = glGetInteger(GL_SAMPLER_BINDING);
+            glActiveTexture(GL_TEXTURE0 + ENTRY_DEPTH_UNIT);
+            int entryTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+            int entrySampler = glGetInteger(GL_SAMPLER_BINDING);
+            glActiveTexture(GL_TEXTURE1);
             try {
                 cache.updateMeshes();
                 if (cache.sections().isEmpty()) {
@@ -110,6 +115,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 glDepthMask(true);
                 glBindSampler(1, 0);
                 glBindTexture(GL_TEXTURE_2D, mask.texture());
+                glActiveTexture(GL_TEXTURE0 + ENTRY_DEPTH_UNIT);
+                glBindSampler(ENTRY_DEPTH_UNIT, 0);
+                glBindTexture(GL_TEXTURE_2D, mask.entryDepth());
                 glActiveTexture(GL_TEXTURE0);
                 glBindSampler(0, 0);
                 var game = Minecraft.getInstance();
@@ -173,6 +181,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     inspect(mask, draws, scale);
                 }
             } finally {
+                glActiveTexture(GL_TEXTURE0 + ENTRY_DEPTH_UNIT);
+                glBindTexture(GL_TEXTURE_2D, entryTexture);
+                glBindSampler(ENTRY_DEPTH_UNIT, entrySampler);
                 glActiveTexture(GL_TEXTURE1);
                 glBindTexture(GL_TEXTURE_2D, texture1);
                 glBindSampler(1, sampler1);
@@ -238,7 +249,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             float distance = (float) ((section.minBlockX() - path.exit().x()) * plane.x()
                 + (section.minBlockY() - path.exit().y()) * plane.y()
                 + (section.minBlockZ() - path.exit().z()) * plane.z());
-            if (distance + Math.min(0, 16 * plane.x()) + Math.min(0, 16 * plane.z()) > 0) {
+            if (distance + Math.min(0, 16 * plane.x()) + Math.min(0, 16 * plane.y()) + Math.min(0, 16 * plane.z()) > 0) {
                 continue;
             }
             if (!bound) {
@@ -269,6 +280,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         glUniformMatrix4fv(terrain.projection(), false, path.projection().get(stack.mallocFloat(16)));
         glUniformMatrix3fv(terrain.sourceRotation(), false, path.sourceRotation().get(stack.mallocFloat(9)));
         glUniformMatrix3fv(terrain.viewRotation(), false, path.viewRotation().get(stack.mallocFloat(9)));
+        glUniform1i(terrain.depthClip(), path.depthClip() ? 1 : 0);
     }
 
     private static void draw(PortalTerrainCache.GpuMesh mesh) {
@@ -278,7 +290,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     private boolean hasCenter(PortalViews.Root link) {
         var target = link.target().opening();
-        return cache.sections().containsKey(new PortalSection.Key(target.dimension(), SectionPos.asLong(target.origin())));
+        return cache.sections().containsKey(new PortalSection.Key(target.dimension(), SectionPos.asLong(link.target().sceneBlock(ClientPortalViews.animationTime()))));
     }
 
     private void clearCycle(BlissPortalMask.View candidate) {
@@ -310,10 +322,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
             terrain = new TerrainProgram(id, glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "destinationProjection"),
                 glGetUniformLocation(id, "sourceRotation"), glGetUniformLocation(id, "viewRotation"),
                 glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
-                PortalCreateGeometry.Program.of(id));
+                glGetUniformLocation(id, "depthClip"), PortalCreateGeometry.Program.of(id));
             glUseProgram(id);
             glUniform1i(glGetUniformLocation(id, "owners"), 1);
             glUniform1i(glGetUniformLocation(id, "blockAtlas"), 0);
+            glUniform1i(glGetUniformLocation(id, "entryDepth"), ENTRY_DEPTH_UNIT);
             clearProgram = BlissPortalMask.link("terrain_depth.vert", "terrain_depth.frag");
             clearView = glGetUniformLocation(clearProgram, "viewId");
             glUseProgram(clearProgram);
@@ -383,35 +396,74 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private record TerrainProgram(int id, int viewId, int projection, int sourceRotation, int viewRotation,
-                                  int scale, int jitter, PortalCreateGeometry.Program geometry) {}
+                                  int scale, int jitter, int depthClip, PortalCreateGeometry.Program geometry) {}
 
+    /**
+     * The virtual camera for one view. Destination geometry is kept where {@code dot(p - exit, clipNormal) <= 0}.
+     * {@code focus} is a stable point in the destination for cached regions. With {@code depthClip}, destination
+     * fragments in front of the mask's entry depth are also dropped, which cuts a volume's view to its surface.
+     */
     record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
-                               Matrix3f sourceRotation, Matrix3f viewRotation) {
+                               Matrix3f sourceRotation, Matrix3f viewRotation, Vec3d focus, boolean depthClip) {
         static Destination of(BlissPortalMask.View candidate, Vec3d rootEye, Matrix4fc projectionView, Matrix4fc view) {
             var root = candidate.root();
+            if (root.volume() != null) return volume(root.volume(), rootEye, projectionView, view);
             var parent = candidate.parentScene();
             var eye = parent == null ? rootEye : parent.eye();
-            var source = root.source().opening().definition(root.source().id(), root.target().id());
-            var target = root.target().opening().definition(root.target().id(), root.source().id());
-            boolean front = candidate.path().front();
-            var toward = source.toward(target, front);
-            var inverse = toward.inverse();
-            var x = inverse.direction(new Vec3d(1, 0, 0));
-            var y = inverse.direction(new Vec3d(0, 1, 0));
-            var z = inverse.direction(new Vec3d(0, 0, 1));
-            var rotation = new Matrix3f((float) x.x(), (float) x.y(), (float) x.z(), (float) y.x(), (float) y.y(),
-                (float) y.z(), (float) z.x(), (float) z.y(), (float) z.z());
-            float scale = (float) toward.scale();
+            double time = ClientPortalViews.animationTime();
+            var source = PortalPose.of(root.source(), time);
+            var target = root.mirror() ? source : PortalPose.of(root.target(), time);
+            var link = PortalPose.link(root.source(), source, root.target(), target, candidate.path().front());
+            // The view matrices map destination directions back to the source, the inverse of the link rotation.
+            var inverse = link.rotation().transpose(new org.joml.Matrix3d());
+            var rotation = new Matrix3f((float) inverse.m00, (float) inverse.m01, (float) inverse.m02,
+                (float) inverse.m10, (float) inverse.m11, (float) inverse.m12,
+                (float) inverse.m20, (float) inverse.m21, (float) inverse.m22);
+            float scale = (float) link.scale();
             if (parent != null) {
                 parent.sourceRotation().mul(rotation, rotation);
                 scale *= parent.sourceToDestinationScale();
             }
-            var targetDirection = root.target().opening().facing();
-            int sign = front ? 1 : -1;
-            var clip = new Vec3d(sign * targetDirection.getStepX(), 0, sign * targetDirection.getStepZ());
-            return new Destination(toward.point(eye), target.origin(), clip, scale,
+            var virtualEye = link.point(eye.x(), eye.y(), eye.z());
+            var exit = new Vec3d(link.exit().x, link.exit().y, link.exit().z);
+            var clip = link.clipNormal();
+            return new Destination(new Vec3d(virtualEye.x, virtualEye.y, virtualEye.z), exit,
+                new Vec3d(clip.x, clip.y, clip.z), scale,
                 new Matrix4f(projectionView).mul(new Matrix4f(rotation)).scale(1.0F / scale),
-                rotation, new Matrix3f(view).mul(rotation));
+                rotation, new Matrix3f(view).mul(rotation), exit, false);
+        }
+
+        /**
+         * A volume maps rigidly onto its destination box. From outside the box, the exact cut is per pixel at the
+         * surface depth, and the plane only has to keep everything at or beyond the box's nearest corner, so it faces
+         * the camera from there. From inside the box nothing is cut.
+         */
+        private static Destination volume(VolumePortal volume, Vec3d eye, Matrix4fc projectionView, Matrix4fc view) {
+            var turn = volume.rotationMatrix();
+            var back = turn.transpose(new org.joml.Matrix3d());
+            var rotation = new Matrix3f((float) back.m00, (float) back.m01, (float) back.m02,
+                (float) back.m10, (float) back.m11, (float) back.m12,
+                (float) back.m20, (float) back.m21, (float) back.m22);
+            var forward = view.positiveZ(new org.joml.Vector3f()).negate().normalize();
+            var bounds = volume.volume().bounds();
+            double nearest = Double.POSITIVE_INFINITY;
+            for (int i = 0; i < 8; i++) {
+                double x = (i & 1) == 0 ? bounds.minX : bounds.maxX;
+                double y = (i & 2) == 0 ? bounds.minY : bounds.maxY;
+                double z = (i & 4) == 0 ? bounds.minZ : bounds.maxZ;
+                nearest = Math.min(nearest, (x - eye.x()) * forward.x + (y - eye.y()) * forward.y + (z - eye.z()) * forward.z);
+            }
+            nearest = Math.max(0, nearest);
+            var plane = volume.toTarget(eye.x() + forward.x * nearest, eye.y() + forward.y * nearest,
+                eye.z() + forward.z * nearest);
+            var clip = turn.transform(new org.joml.Vector3d(-forward.x, -forward.y, -forward.z));
+            var virtualEye = volume.toTarget(eye.x(), eye.y(), eye.z());
+            var focus = volume.targetCenter();
+            // Inside the box, as in a hollow house, the view starts at the eye as if standing at the destination.
+            boolean depthClip = !bounds.contains(eye.x(), eye.y(), eye.z());
+            return new Destination(new Vec3d(virtualEye.x, virtualEye.y, virtualEye.z), new Vec3d(plane.x, plane.y, plane.z),
+                new Vec3d(clip.x, clip.y, clip.z), 1.0F, new Matrix4f(projectionView).mul(new Matrix4f(rotation)),
+                rotation, new Matrix3f(view).mul(rotation), new Vec3d(focus.x, focus.y, focus.z), depthClip);
         }
     }
 }

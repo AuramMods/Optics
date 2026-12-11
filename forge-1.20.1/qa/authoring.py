@@ -85,7 +85,7 @@ def main():
     )
     with server(str(args.java.resolve()), work, "create.log") as invoke:
         invoke("optics list", r"0 linked portal pair")
-        invoke("optics create 0 64 4 east 18 64 4 invalid 2 3", r"Use a wall-facing opening")
+        invoke("optics create 0 64 4 east 18 64 4 invalid 2 3", r"Use north, south, east or west")
         invoke("optics create 0 64 4 east 0 64 4 east 2 3", r"Select two different openings")
         match = invoke("optics create 0 64 4 east 18 64 4 west 2 3",
                        r"Linked portal ([0-9a-f-]+) to ([0-9a-f-]+)")
@@ -94,9 +94,20 @@ def main():
         invoke(f"optics edge {second} plain", r"Portal edge set to plain")
         invoke(f"optics shape {second} ring(1,0.35)", r"Portal shape set to ring\(outer=1,inner=0.35\)")
         invoke(f"optics edge {first} wispy 0.25 1.5", r"Portal edge set to wispy")
-        invoke("optics list", r"1 linked portal pair")
+        invoke(f"optics animate {second} 0 3.5 0 45 19 0 100 sine ping_pong", r"Animating portal endpoint")
+        mirror = invoke("optics mirror 8 64 0 north 3 4", r"Created mirror ([0-9a-f-]+)").group(1)
+        invoke("forceload add 0 0", r"forceload|force load")
+        invoke("setblock 0 100 0 minecraft:stone", r"Changed the block")
+        volume = invoke("optics volume create 0 100 0 2 101 1 minecraft:the_nether 42 70 4 clockwise_90",
+                        r"Created volume portal ([0-9a-f-]+) with 1 block").group(1)
+        invoke("optics list", r"1 linked portal pair.*1 mirror.*1 volume portal")
     with server(str(args.java.resolve()), work, "restart.log") as invoke:
-        invoke("optics list", r"1 linked portal pair")
+        invoke("optics list", r"1 linked portal pair.*1 mirror.*1 volume portal")
+        invoke(f"optics inspect {second}", r"100 ticks \(sine, ping_pong\)")
+        invoke(f"optics inspect {mirror}", r"Mirror")
+        invoke(f"optics volume inspect {volume}", r"shows minecraft:the_nether from 42, 70, 4, rotation clockwise_90")
+        invoke(f"optics volume remove {volume}", r"Removed volume portal")
+        invoke(f"optics remove {mirror}", r"Removed mirror")
         invoke(f"optics inspect {first}", r"Edge: wispy \(amplitude 0.25, speed 1.5\)")
         invoke(f"optics inspect {second}", r"Shape: ring\(outer=1,inner=0.35\)")
         invoke(f"optics edge {second} plain", r"Portal edge set to plain")

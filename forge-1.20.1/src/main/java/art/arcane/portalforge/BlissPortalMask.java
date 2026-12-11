@@ -56,6 +56,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private final Map<UUID, Visibility> visibility = new HashMap<>();
     private long queryFrame;
     private final PortalShapeTextures shapes = new PortalShapeTextures();
+    private final PortalHulls hulls = new PortalHulls();
     private int probeFrames;
     private int nextView;
     private ChildTargets children;
@@ -75,6 +76,7 @@ public final class BlissPortalMask implements AutoCloseable {
                      float scale, int jitterFrame, float time) {
         var game = Minecraft.getInstance();
         collectVisibility();
+        hulls.collect();
         visibleCandidates.clear();
         nextView = PortalViews.MAX_ROOTS + 1;
         if (game.level == null || failed) {
@@ -161,8 +163,16 @@ public final class BlissPortalMask implements AutoCloseable {
                 glUniform1f(uniforms.scale(), scale);
                 glUniform1f(uniforms.time(), time);
                 glUniform2f(uniforms.jitter(), jitterX, jitterY);
-                for (int i = 0; i < apertures.size(); i++) {
-                    View candidate = apertures.get(i);
+                for (View candidate : apertures) {
+                    if (candidate.aperture().volume() == null) drawCandidate(candidate);
+                }
+                boolean hullsBound = false;
+                for (View candidate : apertures) {
+                    if (candidate.aperture().volume() == null) continue;
+                    if (!hullsBound) {
+                        hulls.begin(viewProjection, scale, jitterX, jitterY);
+                        hullsBound = true;
+                    }
                     drawCandidate(candidate);
                 }
                 if (READBACK_PROBE && probeFrames++ % 60 == 0) {
@@ -249,6 +259,7 @@ public final class BlissPortalMask implements AutoCloseable {
     void refine(View parent, BlissPortalTerrain.Destination path, int nearDepth, int farDistance, int stamp,
                 float scale, float jitterX, float jitterY, float time, Set<UUID> demand,
                 Predicate<PortalViews.Root> ready) {
+        if (parent.root().volume() != null) return; // A volume's view does not show further portals.
         var exit = parent.root().target();
         var links = ClientPortalViews.links(exit.opening().dimension());
         if (links.isEmpty() || nextView > MAX_VIEWS) return;
@@ -258,7 +269,8 @@ public final class BlissPortalMask implements AutoCloseable {
         for (var link : links) {
             if (nextView > MAX_VIEWS) break;
             UUID source = link.source().id();
-            if (source.equals(exit.id()) || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
+            if (link.volume() != null || source.equals(exit.id())
+                || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
             var aperture = Aperture.of(link, eye, nextView);
             double clipDistance = path.eye().subtract(path.exit()).dot(path.clipNormal());
             if (!aperture.intersects(frustum) || aperture.behindExit(path.clipNormal(), clipDistance)) continue;
@@ -345,7 +357,12 @@ public final class BlissPortalMask implements AutoCloseable {
         while (queries.size() <= index) queries.add(glGenQueries());
         int query = queries.get(index);
         glBeginQuery(GL_ANY_SAMPLES_PASSED, query);
-        aperture.draw(uniforms, shape != 0);
+        if (aperture.volume() != null) {
+            hulls.draw(aperture.volume().volume(), aperture.x() - aperture.halfWidth(), aperture.y() - aperture.halfHeight(),
+                aperture.z() - aperture.halfDepth(), aperture.id());
+        } else {
+            aperture.draw(uniforms, shape != 0);
+        }
         glEndQuery(GL_ANY_SAMPLES_PASSED);
         pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
@@ -401,7 +418,7 @@ public final class BlissPortalMask implements AutoCloseable {
         if (program == 0) {
             program = link("aperture.vert", "aperture.frag");
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
-                location("tangent"), location("halfSize"), location("amplitude"), location("renderScale"),
+                location("tangent"), location("up"), location("halfSize"), location("amplitude"), location("renderScale"),
                 location("jitter"), location("time"), location("seed"), location("viewId"),
                 location("parentView"), location("exitPlane"), location("lodStamp"), location("edgeShape"));
             glUseProgram(program);
@@ -477,6 +494,7 @@ public final class BlissPortalMask implements AutoCloseable {
     @Override
     public void close() {
         shapes.close();
+        hulls.close();
         if (children != null) {
             children.close();
             children = null;
@@ -549,7 +567,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    private record Uniforms(int localDepth, int viewProjection, int center, int tangent, int halfSize,
+    private record Uniforms(int localDepth, int viewProjection, int center, int tangent, int up, int halfSize,
                             int amplitude, int scale, int jitter, int time, int seed, int viewId,
                             int parentView, int exitPlane, int lodStamp, int edgeShape) {}
 
@@ -565,9 +583,8 @@ public final class BlissPortalMask implements AutoCloseable {
     record Path(UUID key, UUID endpoint, boolean front, Path parent, boolean repeated, int depth) {
         static Path enter(Path parent, PortalViews.Root link, Vec3 eye) {
             var source = link.source();
-            var normal = source.opening().facing();
-            var center = Vec3.atCenterOf(source.opening().origin());
-            boolean front = (eye.x - center.x) * normal.getStepX() + (eye.z - center.z) * normal.getStepZ() >= 0;
+            boolean front = link.volume() != null
+                || PortalPose.of(source, ClientPortalViews.animationTime()).side(eye.x, eye.y, eye.z) >= 0;
             for (Path step = parent; step != null; step = step.parent) {
                 if (step.endpoint.equals(source.id()) && step.front == front) {
                     return new Path(step.key, source.id(), front, parent, true, parent.depth + 1);
@@ -593,9 +610,8 @@ public final class BlissPortalMask implements AutoCloseable {
         Vector4f entryPlane() {
             if (parentScene == null) return null; // The root aperture's rasterized depth is already available.
             // An unfolded ray crosses this plane at dot(plane.xyz, ray) * distance = plane.w.
-            var normal = parentScene.sourceRotation().transform(new Vector3f(aperture.alongX() ? 0 : 1,
-                0, aperture.alongX() ? 1 : 0));
-            float offset = aperture.alongX() ? aperture.z() : aperture.x();
+            var normal = parentScene.sourceRotation().transform(new Vector3f(aperture.nx(), aperture.ny(), aperture.nz()));
+            float offset = aperture.x() * aperture.nx() + aperture.y() * aperture.ny() + aperture.z() * aperture.nz();
             return new Vector4f(normal, offset / parentScene.sourceToDestinationScale());
         }
     }
@@ -604,33 +620,51 @@ public final class BlissPortalMask implements AutoCloseable {
 
     private record Visibility(long frame, boolean visible) {}
 
-    private record Aperture(float x, float y, float z, boolean alongX, float halfWidth, float halfHeight,
-                            float amplitude, float speed, ShapeDescriptor shape, float seed, int id) {
+    /**
+     * An endpoint's opening relative to the eye. U runs along {@code t}, V along {@code u}, and {@code n} faces out.
+     * A volume's aperture is its box: centred at {@code (x, y, z)} with world axes and half extents.
+     */
+    private record Aperture(float x, float y, float z, float tx, float ty, float tz, float ux, float uy, float uz,
+                            float nx, float ny, float nz, float halfWidth, float halfHeight, float halfDepth,
+                            float amplitude, float speed, ShapeDescriptor shape, float seed, int id, VolumePortal volume) {
         static Aperture of(PortalViews.Root root, Vec3 eye, int id) {
-            var opening = root.source().opening();
-            var origin = opening.origin();
-            boolean alongX = opening.facing().getStepZ() != 0;
-            float halfWidth = opening.width() * 0.5F;
-            float halfHeight = opening.height() * 0.5F;
+            if (root.volume() != null) {
+                var box = root.volume().volume();
+                var center = root.volume().sourceCenter();
+                return new Aperture((float) (center.x - eye.x), (float) (center.y - eye.y), (float) (center.z - eye.z),
+                    1, 0, 0, 0, 1, 0, 0, 0, 1, box.sizeX() / 2.0F, box.sizeY() / 2.0F, box.sizeZ() / 2.0F,
+                    0, 0, ShapeDescriptor.FULL, 0, id, root.volume());
+            }
+            var pose = PortalPose.of(root.source(), ClientPortalViews.animationTime());
             var appearance = ClientPortalViews.appearance(root);
-            return new Aperture((float) (origin.getX() + (alongX ? halfWidth : 0.5F) - eye.x),
-                (float) (origin.getY() + halfHeight - eye.y),
-                (float) (origin.getZ() + (alongX ? 0.5F : halfWidth) - eye.z),
-                alongX, halfWidth, halfHeight, appearance.amplitude(), appearance.speed(), appearance.shape(),
-                (root.source().id().hashCode() & 0xFFFF) / 169.0F, id);
+            var t = pose.tangent;
+            var u = pose.up;
+            var n = pose.normal;
+            return new Aperture((float) (pose.center.x - eye.x), (float) (pose.center.y - eye.y),
+                (float) (pose.center.z - eye.z), (float) t.x, (float) t.y, (float) t.z, (float) u.x, (float) u.y,
+                (float) u.z, (float) n.x, (float) n.y, (float) n.z, (float) pose.halfWidth, (float) pose.halfHeight, 0,
+                appearance.amplitude(), appearance.speed(), appearance.shape(),
+                (root.source().id().hashCode() & 0xFFFF) / 169.0F, id, null);
         }
 
         boolean intersects(FrustumIntersection frustum) {
-            float padding = amplitude + 0.01F;
-            float dx = (alongX ? halfWidth : 0.0F) + padding;
-            float dy = halfHeight + padding;
-            float dz = (alongX ? 0.0F : halfWidth) + padding;
+            if (volume != null) {
+                return frustum.testAab(x - halfWidth - 0.01F, y - halfHeight - 0.01F, z - halfDepth - 0.01F,
+                    x + halfWidth + 0.01F, y + halfHeight + 0.01F, z + halfDepth + 0.01F);
+            }
+            float width = halfWidth + amplitude + 0.01F;
+            float height = halfHeight + amplitude + 0.01F;
+            float dx = Math.abs(tx) * width + Math.abs(ux) * height;
+            float dy = Math.abs(ty) * width + Math.abs(uy) * height;
+            float dz = Math.abs(tz) * width + Math.abs(uz) * height;
             return frustum.testAab(x - dx, y - dy, z - dz, x + dx, y + dy, z + dz);
         }
 
+        /** True if every point of the opening is on the hidden side of the parent's exit plane. */
         boolean behindExit(Vec3d normal, double eyeDistance) {
-            double horizontal = alongX ? normal.x() : normal.z();
-            return x * normal.x() + z * normal.z() + eyeDistance - Math.abs(horizontal) * (halfWidth + amplitude) >= -0.001;
+            double reach = Math.abs(tx * normal.x() + ty * normal.y() + tz * normal.z()) * (halfWidth + amplitude)
+                + Math.abs(ux * normal.x() + uy * normal.y() + uz * normal.z()) * (halfHeight + amplitude);
+            return x * normal.x() + y * normal.y() + z * normal.z() + eyeDistance - reach >= -0.001;
         }
 
         Bounds bounds(Matrix4fc transform, int width, int height, float scale, float jitterX, float jitterY) {
@@ -639,10 +673,13 @@ public final class BlissPortalMask implements AutoCloseable {
             float maxX = 0;
             float maxY = 0;
             var point = new Vector4f();
-            for (int i = 0; i < 4; i++) {
+            int corners = volume == null ? 4 : 8;
+            for (int i = 0; i < corners; i++) {
                 float u = ((i & 1) * 2 - 1) * (halfWidth + amplitude);
-                float v = ((i >> 1) * 2 - 1) * (halfHeight + amplitude);
-                transform.transform(point.set(x + (alongX ? u : 0), y + v, z + (alongX ? 0 : u), 1));
+                float v = ((i >> 1 & 1) * 2 - 1) * (halfHeight + amplitude);
+                float w = ((i >> 2) * 2 - 1) * halfDepth;
+                transform.transform(point.set(x + tx * u + ux * v + nx * w, y + ty * u + uy * v + ny * w,
+                    z + tz * u + uz * v + nz * w, 1));
                 if (point.w <= 0.001F) {
                     return new Bounds(0, 0, width, height);
                 }
@@ -662,7 +699,8 @@ public final class BlissPortalMask implements AutoCloseable {
 
         void draw(Uniforms uniforms, boolean shaped) {
             glUniform3f(uniforms.center(), x, y, z);
-            glUniform3f(uniforms.tangent(), alongX ? 1.0F : 0.0F, 0.0F, alongX ? 0.0F : 1.0F);
+            glUniform3f(uniforms.tangent(), tx, ty, tz);
+            glUniform3f(uniforms.up(), ux, uy, uz);
             glUniform2f(uniforms.halfSize(), halfWidth, halfHeight);
             glUniform1f(uniforms.amplitude(), amplitude);
             glUniform1f(uniforms.seed(), seed);

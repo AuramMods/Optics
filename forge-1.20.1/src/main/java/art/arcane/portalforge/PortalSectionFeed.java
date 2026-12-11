@@ -49,13 +49,14 @@ final class PortalSectionFeed {
         var active = new ArrayList<PortalViews.Root>();
         var destinations = new LinkedHashMap<PortalSection.Key, ServerLevel>();
         var server = player.serverLevel().getServer();
+        long tick = server.overworld().getGameTime();
         for (PortalViews.Root root : roots) {
             var target = root.target().opening();
             ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, target.dimension()));
             if (level == null) {
                 continue;
             }
-            destinations.putIfAbsent(new PortalSection.Key(target.dimension(), SectionPos.asLong(target.origin())), level);
+            destinations.putIfAbsent(new PortalSection.Key(target.dimension(), SectionPos.asLong(root.target().sceneBlock(tick))), level);
             active.add(root);
         }
         // Centers are necessary to start a nested view and have priority over another view's outer ring.
@@ -66,7 +67,7 @@ final class PortalSectionFeed {
             addViewSections(wanted, entry.getValue(), SectionPos.of(entry.getKey().section()), limit);
         }
         active.removeIf(root -> !wanted.contains(new PortalSection.Key(root.target().opening().dimension(),
-            SectionPos.asLong(root.target().opening().origin()))));
+            SectionPos.asLong(root.target().sceneBlock(tick)))));
         Set<PortalSection.Key> previous = demand.getOrDefault(player, Set.of());
         if (wanted.equals(previous)) {
             return active;

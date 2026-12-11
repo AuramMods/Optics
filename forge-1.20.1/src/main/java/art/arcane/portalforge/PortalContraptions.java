@@ -110,8 +110,9 @@ final class PortalContraptions {
             var opening = view.target().opening();
             var dimension = ResourceKey.create(Registries.DIMENSION, opening.dimension());
             var level = server.getLevel(dimension);
-            if (level == null || !regions.add(new Region(level, opening.origin()))) continue;
-            var center = Vec3.atCenterOf(opening.origin());
+            var block = view.target().sceneBlock(server.overworld().getGameTime());
+            if (level == null || !regions.add(new Region(level, block))) continue;
+            var center = Vec3.atCenterOf(block);
             var region = new AABB(center, center).inflate(RANGE, 64, RANGE);
             areas.computeIfAbsent(level, ignored -> new ArrayList<>()).add(region);
             level.getEntitiesOfClass(Api.CREATE.type(), region, Entity::isAlive).stream()

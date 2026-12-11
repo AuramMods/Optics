@@ -1,0 +1,71 @@
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set 6000
+server weather clear
+server gamemode spectator @p
+server execute in minecraft:overworld run tp @p 2003.5 181 2016 180 0
+wait 8
+server execute in minecraft:overworld run forceload add 1984 1984 2100 2031
+wait 4
+server execute in minecraft:overworld run fill 1990 180 1990 2020 200 2020 minecraft:air
+server execute in minecraft:overworld run fill 1990 179 1990 2020 179 2020 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 2030 180 1985 2055 200 2025 minecraft:air
+server execute in minecraft:overworld run fill 2030 179 1985 2055 179 2025 minecraft:smooth_quartz
+server execute in minecraft:overworld run fill 2058 180 1985 2090 200 2025 minecraft:air
+server execute in minecraft:overworld run fill 2058 179 1985 2090 179 2025 minecraft:lime_concrete
+server execute in minecraft:overworld run fill 2058 180 1988 2090 192 1988 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2073 180 2001 2073 182 2001 minecraft:orange_concrete
+server execute in minecraft:overworld run fill 2067 180 1996 2067 187 1996 minecraft:blue_concrete
+server execute in minecraft:overworld run fill 2079 180 1996 2079 187 1996 minecraft:blue_concrete
+server execute in minecraft:overworld run fill 2073 180 1993 2073 189 1993 minecraft:gold_block
+server execute in minecraft:overworld run fill 2071 182 2007 2072 183 2007 minecraft:red_concrete
+server execute in minecraft:overworld run optics create 2012 181 2012 south 2044 181 1990 north 3 3
+server execute in minecraft:overworld positioned 2013 182 2012 run optics place nearest 0 0 0 0 -90 0
+server execute in minecraft:overworld positioned 2013 182 2012 run optics inspect nearest
+hide-hud
+server gamemode survival @p
+server execute in minecraft:overworld run tp @p 2013.5 184.5 2012.5 180 0
+wait 6
+server execute in minecraft:overworld if entity @p[x=2043,y=179,z=1988,dx=5,dy=8,dz=13] run say OPTICS_FLOOR_TRAVERSAL
+server execute in minecraft:overworld run data get entity @p Pos
+server execute in minecraft:overworld positioned 2013 182 2012 run optics remove nearest
+server gamemode spectator @p
+server execute in minecraft:overworld run fill 2000 180 2000 2006 184 2006 minecraft:stone_bricks hollow
+server execute in minecraft:overworld run tp @p 2003.5 181 2016 180 0
+wait 4
+capture house-plain
+server execute in minecraft:overworld run optics volume create 2000 180 2000 2006 184 2006 minecraft:overworld 2070 180 2000
+server execute in minecraft:overworld positioned 2003 181 2003 run optics volume inspect nearest
+wait 8
+capture house-front
+server execute in minecraft:overworld run tp @p 2014.5 184 2014.5 135 12
+wait 4
+capture house-corner
+server execute in minecraft:overworld run tp @p 2003.5 193 2013.5 180 50
+wait 4
+capture house-above
+server execute in minecraft:overworld run tp @p 2003.5 181 2004.5 180 0
+wait 4
+capture house-inside
+server execute in minecraft:overworld run tp @p 2003.5 181 2004.5 0 -55
+wait 4
+capture house-inside-up
+server execute in minecraft:overworld run tp @p 2003.5 181 2016 180 0
+server execute in minecraft:overworld positioned 2003 181 2003 run optics volume live nearest true
+server execute in minecraft:overworld run fill 2004 182 2000 2006 184 2006 minecraft:air
+wait 4
+capture house-notched
+server execute in minecraft:overworld positioned 2003 181 2003 run optics volume inspect nearest
+server execute in minecraft:overworld positioned 2003 181 2003 run optics volume retarget nearest minecraft:overworld 2070 180 2000 clockwise_90
+wait 6
+capture house-cw90
+server execute in minecraft:overworld positioned 2003 181 2003 run optics volume remove nearest
+wait 3
+capture house-removed
+server execute in minecraft:overworld run fill 1998 180 2006 1998 184 2006 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 1993 180 2002 1993 186 2008 minecraft:stone_bricks
+server execute in minecraft:overworld run optics mirror 1994 181 2003 east 4 4
+server execute in minecraft:overworld run tp @p 1999.5 182 2004.5 95 5
+wait 8
+capture mirror
+server execute in minecraft:overworld run optics list

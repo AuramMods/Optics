@@ -32,7 +32,7 @@ final class PortalSceneDemand {
         var areas = new LinkedHashMap<ResourceLocation, Set<BlockPos>>();
         for (var view : watched) {
             var exit = view.target().opening();
-            areas.computeIfAbsent(exit.dimension(), ignored -> new LinkedHashSet<>()).add(exit.origin());
+            areas.computeIfAbsent(exit.dimension(), ignored -> new LinkedHashSet<>()).add(view.target().sceneBlock(player.level().getGameTime()));
         }
         if (areas.equals(sent.getOrDefault(player, Map.of()))) return;
         send(player, areas);

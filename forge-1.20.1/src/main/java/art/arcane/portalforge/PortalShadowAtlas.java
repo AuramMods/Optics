@@ -64,7 +64,7 @@ final class PortalShadowAtlas implements AutoCloseable {
     Sample request(BlissPortalMask.View view, BlissPortalTerrain.Destination path, float sunAngle) {
         if (Math.cos(sunAngle) <= 0.0) return null;
         var opening = view.root().target().opening();
-        var anchor = path.exit();
+        var anchor = path.focus();
         var region = new Region(opening.dimension(), cell(anchor.x()), cell(anchor.y()), cell(anchor.z()),
             (int) Math.round(sunAngle / SUN_STEP) & (SUN_STEPS - 1));
         var tile = regions.get(region);

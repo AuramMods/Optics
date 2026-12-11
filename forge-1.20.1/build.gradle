@@ -25,7 +25,7 @@ legacyForge.version = '1.20.1-47.4.10'
 sourceSets.main.java.srcDir('../src/main/java')
 sourceSets {
     qa {
-        compileClasspath += main.compileClasspath
+        compileClasspath += main.compileClasspath + main.output
     }
 }
 dependencies {

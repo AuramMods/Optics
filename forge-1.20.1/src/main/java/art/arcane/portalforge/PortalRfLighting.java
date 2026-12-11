@@ -19,7 +19,7 @@ final class PortalRfLighting implements AutoCloseable {
         if (!open()) return null;
         var opening = view.root().target().opening();
         try {
-            var region = (int[]) visible.invoke(volumes, opening.dimension(), opening.origin(), frame);
+            var region = (int[]) visible.invoke(volumes, opening.dimension(), view.root().target().sceneBlock(ClientPortalViews.animationTime()), frame);
             if (region == null) return null;
             var eye = path.eye();
             var origin = new Vector4f((float) (eye.x() - region[0]), (float) (eye.y() - region[1]),

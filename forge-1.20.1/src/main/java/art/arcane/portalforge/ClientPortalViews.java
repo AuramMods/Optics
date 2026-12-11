@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import com.mojang.logging.LogUtils;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
@@ -26,7 +27,7 @@ public final class ClientPortalViews {
     private static final Map<UUID, PortalAppearance> APPEARANCES = new HashMap<>();
     private static PortalViews.Snapshot snapshot;
     private static PortalGraph.Snapshot graph;
-    private static Map<UUID, PortalPair.Opening> targets = Map.of();
+    private static Map<UUID, PortalPair.End> targets = Map.of();
     private static Map<ResourceLocation, List<PortalViews.Root>> links = Map.of();
     private static Set<UUID> lastDemand = Set.of();
     private static long lastDemandRevision;
@@ -48,18 +49,27 @@ public final class ClientPortalViews {
     }
 
     private static void rebuildTargets() {
-        var known = new LinkedHashMap<UUID, PortalPair.Opening>();
+        var known = new LinkedHashMap<UUID, PortalPair.End>();
         if (snapshot != null) {
-            snapshot.roots().forEach(root -> known.put(root.target().id(), root.target().opening()));
+            snapshot.roots().forEach(root -> known.put(root.target().id(), root.target()));
             if (graph != null && graph.dimension().equals(snapshot.dimension())) {
-                graph.links().forEach(link -> known.put(link.target().id(), link.target().opening()));
+                graph.links().forEach(link -> known.put(link.target().id(), link.target()));
             }
         }
         if (!known.equals(targets)) {
             targets = known;
-            ENVIRONMENTS.keySet().retainAll(targets.keySet());
+            ENVIRONMENTS.entrySet().removeIf(entry -> {
+                var target = targets.get(entry.getKey());
+                return target == null || !target.opening().dimension().toString().equals(entry.getValue().state().world().dimensionKey());
+            });
             sectionGeneration++;
         }
+    }
+
+    /** Game time with the partial tick. Endpoint motions are evaluated at this time on the client. */
+    static double animationTime() {
+        var game = Minecraft.getInstance();
+        return game.level == null ? 0 : game.level.getGameTime() + (double) game.getFrameTime();
     }
 
     static List<PortalViews.Root> roots(ResourceLocation dimension) {
@@ -117,7 +127,7 @@ public final class ClientPortalViews {
 
     static void updateEnvironment(PortalEnvironments.Sample sample) {
         var target = targets.get(sample.target());
-        if (target == null || !target.dimension().toString().equals(sample.state().world().dimensionKey())) {
+        if (target == null || !target.opening().dimension().toString().equals(sample.state().world().dimensionKey())) {
             return;
         }
         var previous = ENVIRONMENTS.get(sample.target());
@@ -138,12 +148,12 @@ public final class ClientPortalViews {
         PortalEnvironments.Sample nearest = null;
         int distance = Integer.MAX_VALUE;
         for (var entry : targets.entrySet()) {
-            var opening = entry.getValue();
+            var end = entry.getValue();
             var sample = ENVIRONMENTS.get(entry.getKey());
-            if (sample == null || !opening.dimension().equals(key.dimension())) {
+            if (sample == null || !end.opening().dimension().equals(key.dimension())) {
                 continue;
             }
-            var center = SectionPos.of(opening.origin());
+            var center = SectionPos.of(end.sceneBlock(animationTime()));
             int dx = Math.abs(section.x() - center.x());
             int dy = Math.abs(section.y() - center.y());
             int dz = Math.abs(section.z() - center.z());

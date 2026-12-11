@@ -1,44 +1,77 @@
 package art.arcane.portalforge;
 
+import art.arcane.optics.frame.QuarterTurn;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.portal.PortalDefinition;
 import art.arcane.optics.shape.ShapeDescriptor;
+import art.arcane.portalforge.api.PortalMotion;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
 
+/** A linked pair of endpoints, or a mirror when {@code second} is null. */
 record PortalPair(End first, End second, PortalAppearance appearance) {
     PortalPair {
-        if (first.id().equals(second.id()) || first.opening().equals(second.opening())) {
+        if (second != null && (first.id().equals(second.id()) || first.opening().equals(second.opening()))) {
             throw new IllegalArgumentException("Select two different openings.");
         }
     }
 
     static PortalPair create(Opening first, Opening second, boolean wispy) {
-        return new PortalPair(new End(UUID.randomUUID(), first), new End(UUID.randomUUID(), second),
-            PortalAppearance.defaults(wispy));
+        return create(first, second, PortalAppearance.defaults(wispy));
+    }
+
+    static PortalPair create(Opening first, Opening second, PortalAppearance appearance) {
+        return new PortalPair(new End(UUID.randomUUID(), first), new End(UUID.randomUUID(), second), appearance);
+    }
+
+    static PortalPair mirror(Opening opening, PortalAppearance appearance) {
+        return new PortalPair(new End(UUID.randomUUID(), opening), null, appearance);
+    }
+
+    boolean mirror() {
+        return second == null;
     }
 
     boolean wispy() {
         return appearance.wispy();
     }
 
+    End end(UUID id) {
+        if (first.id().equals(id)) return first;
+        return second != null && second.id().equals(id) ? second : null;
+    }
+
+    /** The endpoint seen through {@code id}: the other end, or the mirror itself. */
+    End target(UUID id) {
+        if (second == null) return first;
+        return first.id().equals(id) ? second : first;
+    }
+
+    PortalPair with(End end) {
+        if (first.id().equals(end.id())) return new PortalPair(end, second, appearance);
+        if (second != null && second.id().equals(end.id())) return new PortalPair(first, end, appearance);
+        throw new IllegalArgumentException("The endpoint does not belong to this pair.");
+    }
+
     CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.put("first", first.save());
-        tag.put("second", second.save());
+        if (second != null) tag.put("second", second.save());
+        else tag.putBoolean("mirror", true);
         tag.putBoolean("wispy", wispy());
         if (appearance.needsExtension()) tag.put("appearance", appearance.save());
         return tag;
     }
 
     static PortalPair load(CompoundTag tag) {
-        return new PortalPair(End.load(tag.getCompound("first")), End.load(tag.getCompound("second")),
-            PortalAppearance.load(tag));
+        End second = tag.getBoolean("mirror") ? null : End.load(tag.getCompound("second"));
+        return new PortalPair(End.load(tag.getCompound("first")), second, PortalAppearance.load(tag));
     }
 
     record Opening(ResourceLocation dimension, BlockPos origin, Direction facing, int width, int height) {
@@ -72,10 +105,12 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             return definition(id, target, ShapeDescriptor.FULL);
         }
 
+        /** The anchor definition. A null target, or a target equal to {@code id}, makes a mirror. */
         PortalDefinition definition(UUID id, UUID target, ShapeDescriptor shape) {
             Face normal = Face.closest(facing.getStepX(), facing.getStepY(), facing.getStepZ());
-            return PortalDefinition.builder().id(id).facing(normal)
-                .origin(origin.getX(), origin.getY(), origin.getZ()).size(width, height).shape(shape).linkTo(target).build();
+            var builder = PortalDefinition.builder().id(id).facing(normal)
+                .origin(origin.getX(), origin.getY(), origin.getZ()).size(width, height).shape(shape);
+            return (target == null || target.equals(id) ? builder.mirror(QuarterTurn.DEGREES_0) : builder.linkTo(target)).build();
         }
 
         BlockPos farCorner() {
@@ -88,7 +123,27 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
         }
     }
 
-    record End(UUID id, Opening opening) {
+    record End(UUID id, Opening opening, PortalMotion motion) {
+        End {
+            if (motion == null) motion = PortalMotion.REST;
+        }
+
+        End(UUID id, Opening opening) {
+            this(id, opening, PortalMotion.REST);
+        }
+
+        End withMotion(PortalMotion next) {
+            return new End(id, opening, next);
+        }
+
+        /** Block used to request scene data. Rotating around the pivot does not move the requested region. */
+        BlockPos sceneBlock(double tick) {
+            if (motion.isRest()) return opening.origin();
+            var pose = motion.at(tick);
+            return opening.origin().offset(net.minecraft.util.Mth.floor(0.5 + pose.x()),
+                net.minecraft.util.Mth.floor(0.5 + pose.y()), net.minecraft.util.Mth.floor(0.5 + pose.z()));
+        }
+
         CompoundTag save() {
             CompoundTag tag = new CompoundTag();
             tag.putUUID("id", id);
@@ -97,6 +152,7 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             tag.putString("facing", opening.facing().getName());
             tag.putInt("width", opening.width());
             tag.putInt("height", opening.height());
+            if (!motion.isRest()) tag.put("motion", PortalCodecs.saveMotion(motion));
             return tag;
         }
 
@@ -105,8 +161,10 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             if (facing == null) {
                 throw new IllegalArgumentException("Invalid stored portal direction");
             }
+            var motion = tag.contains("motion", Tag.TAG_COMPOUND) ? PortalCodecs.loadMotion(tag.getCompound("motion"))
+                : PortalMotion.REST;
             return new End(tag.getUUID("id"), new Opening(ResourceLocation.tryParse(tag.getString("dimension")),
-                NbtUtils.readBlockPos(tag.getCompound("origin")), facing, tag.getInt("width"), tag.getInt("height")));
+                NbtUtils.readBlockPos(tag.getCompound("origin")), facing, tag.getInt("width"), tag.getInt("height")), motion);
         }
     }
 }

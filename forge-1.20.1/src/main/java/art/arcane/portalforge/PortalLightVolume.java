@@ -42,7 +42,7 @@ final class PortalLightVolume implements AutoCloseable {
     Region request(BlissPortalMask.View view, int frame) {
         if (unavailable) return null;
         var opening = view.root().target().opening();
-        var center = SectionPos.of(opening.origin());
+        var center = SectionPos.of(view.root().target().sceneBlock(ClientPortalViews.animationTime()));
         var origin = SectionPos.of(center.x() - 1, center.y() - 1, center.z() - 1);
         int available = -1;
         for (int slot = 0; slot < regions.length; slot++) {

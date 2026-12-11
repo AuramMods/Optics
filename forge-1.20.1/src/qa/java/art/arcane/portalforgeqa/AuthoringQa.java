@@ -1,5 +1,11 @@
 package art.arcane.portalforgeqa;
 
+import art.arcane.portalforge.api.OpticsPortalsApi;
+import art.arcane.portalforge.api.PortalEdge;
+import art.arcane.portalforge.api.PortalOpening;
+import art.arcane.portalforge.api.PortalPlacement;
+import art.arcane.portalforge.api.PortalShape;
+import art.arcane.portalforge.api.PortalVolume;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -63,7 +69,29 @@ public final class AuthoringQa {
         expectConsumed(click(alice, 0, 64, 8));
         expectConsumed(click(alice, 0, 66, 9));
         require(server.getCommands().performPrefixedCommand(source, "optics list") == 2, "Alice's pair after reset");
+        exerciseApi(server.overworld());
         System.out.println("OPTICS_AUTHORING_QA wand passed");
+    }
+
+    // Runs as an external Forge mod against the remapped Java 17 release artifact.
+    private static void exerciseApi(ServerLevel level) {
+        var portals = OpticsPortalsApi.portals(level.getServer());
+        var entry = new PortalOpening(level.dimension(), new BlockPos(64, 80, 0), Direction.SOUTH, 3, 4);
+        var pair = portals.link(entry, entry.movedTo(new BlockPos(96, 80, 0)),
+            PortalShape.ellipse(1, 0.55).sheared(0.3), PortalEdge.PLAIN);
+        var exit = pair.second().id();
+        var tilt = PortalPlacement.offset(0, 3.5, 0).withRotation(45, 19, 0);
+        var moving = portals.animate(exit, tilt, 100);
+        require(moving.second().placementAt(portals.gameTime() + 100).equals(tilt), "animated exit");
+        var mirror = portals.mirror(entry.movedTo(new BlockPos(80, 80, 0)));
+        require(mirror.isMirror() && mirror.target(mirror.first().id()).equals(mirror.first()), "mirror");
+        var cells = PortalVolume.of(level.dimension(), java.util.List.of(entry.origin(), entry.origin().above()));
+        var house = portals.volume(cells, level.dimension(), new BlockPos(24, 80, 0));
+        require(house.volume().faceCount() == 10, "shared volume face");
+        require(house.toTarget(Vec3.atCenterOf(entry.origin())).equals(Vec3.atCenterOf(house.targetOrigin())),
+            "mapped volume position");
+        require(portals.remove(exit) && portals.find(pair.first().id()).isEmpty(), "remove both endpoints");
+        require(portals.remove(mirror.first().id()) && portals.remove(house.id()), "remove mirror and volume");
     }
 
     private static InteractionResult click(Tester player, int x, int y, int z) {

@@ -12,7 +12,14 @@ import org.joml.Vector4i;
 import org.joml.Vector4ic;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.UUID;
+
+import static org.lwjgl.opengl.GL11C.GL_CCW;
+import static org.lwjgl.opengl.GL11C.GL_CW;
+import static org.lwjgl.opengl.GL11C.GL_FRONT_FACE;
+import static org.lwjgl.opengl.GL11C.glGetInteger;
+import static org.lwjgl.opengl.GL11C.glFrontFace;
 
 /** Optional boundary to the Voxy version that supports direct Optics draws. */
 final class VoxyPortalTerrain implements AutoCloseable {
@@ -21,6 +28,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private static final float FAR = 48_000.0F;
     private AutoCloseable renderer;
     private Method render;
+    private Method renderVolume;
     private Method renderTranslucent;
     private Method keepResident;
     private Method prepareShadow;
@@ -49,14 +57,26 @@ final class VoxyPortalTerrain implements AutoCloseable {
         var normal = path.clipNormal();
         float distance = (float) path.eye().subtract(path.exit()).dot(normal);
         var plane = new Vector4f((float) normal.x(), (float) normal.y(), (float) normal.z(), distance);
+        // A mirror's view reflects screen-space winding, so any face culling Voxy keeps enabled must flip with it.
+        boolean mirrored = path.sourceRotation().determinant() < 0;
+        int winding = mirrored ? glGetInteger(GL_FRONT_FACE) : GL_CCW;
+        if (mirrored) glFrontFace(winding == GL_CCW ? GL_CW : GL_CCW);
         try {
-            return (int) render.invoke(renderer, candidate.path().key(), target.opening().dimension(),
+            Object[] arguments = {candidate.path().key(), target.opening().dimension(),
                 dimension.minY(), dimension.minY() + dimension.height(), frame, stamp, projection, cullingProjection, destinationView,
                 path.eye().x(), path.eye().y(), path.eye().z(), path.projection(), path.sourceRotation(), plane, viewport,
-                width, height, mask.texture(), nearDepth, candidate.id(), candidate.query());
+                width, height, mask.texture(), nearDepth, candidate.id(), candidate.query()};
+            if (path.depthClip() && renderVolume != null) {
+                var volumeArguments = Arrays.copyOf(arguments, arguments.length + 1);
+                volumeArguments[arguments.length] = mask.entryDepth();
+                return (int) renderVolume.invoke(renderer, volumeArguments);
+            }
+            return (int) render.invoke(renderer, arguments);
         } catch (ReflectiveOperationException failure) {
             disable(failure);
             return 0;
+        } finally {
+            if (mirrored) glFrontFace(winding);
         }
     }
 
@@ -120,6 +140,14 @@ final class VoxyPortalTerrain implements AutoCloseable {
             render = type.getMethod("render", UUID.class, ResourceLocation.class, int.class, int.class, int.class, int.class,
                 Matrix4fc.class, Matrix4fc.class, Matrix4fc.class, double.class, double.class, double.class, Matrix4fc.class, Matrix3fc.class,
                 Vector4fc.class, Vector4ic.class, int.class, int.class, int.class, int.class, int.class, int.class);
+            var signature = render.getParameterTypes();
+            var volumeSignature = Arrays.copyOf(signature, signature.length + 1);
+            volumeSignature[signature.length] = int.class;
+            try {
+                renderVolume = type.getMethod("render", volumeSignature);
+            } catch (NoSuchMethodException olderVersion) {
+                renderVolume = null;
+            }
             finish = type.getMethod("finish", int.class);
             try {
                 keepResident = type.getMethod("keepResident", UUID.class, int.class);
