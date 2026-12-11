@@ -3,6 +3,7 @@ package art.arcane.portalforge;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalSurface;
 import art.arcane.portalforge.api.PortalHistory;
+import art.arcane.portalforge.api.PortalPackEffect;
 import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
 import art.arcane.portalforge.api.PortalQualityCurve.Point;
@@ -30,7 +31,7 @@ final class PortalStyleScreen extends Screen {
     private boolean pending;
     private boolean conflict;
     private boolean unavailable;
-    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP, COATING, HISTORY }
+    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP, COATING, HISTORY, PACK }
     private EffectPage effectPage = EffectPage.COLOR;
     private PortalQualityCurve.Size point;
     private Tab tab = Tab.IMAGE;
@@ -284,8 +285,8 @@ final class PortalStyleScreen extends Screen {
     }
 
     private void effectFields() {
-        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; case COATING -> "Coating"; case HISTORY -> "History"; },
-            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COATING; case COATING -> EffectPage.HISTORY; case HISTORY -> EffectPage.COLOR; });
+        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; case COATING -> "Coating"; case HISTORY -> "History"; case PACK -> "Pack shader"; },
+            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COATING; case COATING -> EffectPage.HISTORY; case HISTORY -> EffectPage.PACK; case PACK -> EffectPage.COLOR; });
         var fx = draft.imageEffects();
         switch (effectPage) {
             case COLOR -> gradeFields();
@@ -298,6 +299,21 @@ final class PortalStyleScreen extends Screen {
             case HAZE -> {
                 field("Haze RGB", "%06x".formatted(fx.hazeRgb()), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(PortalStyleCommands.rgb(x), draft.imageEffects().haze()))));
                 number("Strength", fx.haze(), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(draft.imageEffects().hazeRgb(), x))));
+            }
+            case PACK -> {
+                var effect = draft.packEffect();
+                field("Effect ID", effect.id().toString(), text -> {
+                    var id = ResourceLocation.tryParse(text);
+                    if (id == null || id.getPath().isEmpty()) throw new IllegalArgumentException();
+                    var v = draft.packEffect();
+                    change(draft.withPackEffect(new PortalPackEffect(id, v.x(), v.y(), v.z(), v.w())));
+                });
+                field("X Y Z W", effect.x() + " " + effect.y() + " " + effect.z() + " " + effect.w(), text -> {
+                    var values = text.trim().split("\\s+");
+                    if (values.length != 4) throw new IllegalArgumentException();
+                    change(draft.withPackEffect(new PortalPackEffect(draft.packEffect().id(), Float.parseFloat(values[0]),
+                        Float.parseFloat(values[1]), Float.parseFloat(values[2]), Float.parseFloat(values[3]))));
+                });
             }
             case COATING -> coatingFields();
             case HISTORY -> {

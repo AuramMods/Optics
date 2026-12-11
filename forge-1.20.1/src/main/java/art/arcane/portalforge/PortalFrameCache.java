@@ -95,6 +95,9 @@ final class PortalFrameCache implements AutoCloseable {
     private static final boolean PROBE = Boolean.getBoolean("optics.portal.captureProbe");
     private int refreshed, held, presented;
 
+    private final long timelineOrigin = System.nanoTime();
+    float displayTime() { return (nanos - timelineOrigin) * 1e-9F; }
+
     void begin(int width, int height, float scale, Matrix4fc projection) {
         long nextGeneration = ClientPortalViews.captureGeneration();
         var world = Minecraft.getInstance().level;

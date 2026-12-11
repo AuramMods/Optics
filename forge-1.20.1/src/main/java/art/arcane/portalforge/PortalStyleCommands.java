@@ -8,6 +8,7 @@ import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
 import art.arcane.portalforge.api.PortalSurface;
 import art.arcane.portalforge.api.PortalHistory;
+import art.arcane.portalforge.api.PortalPackEffect;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import art.arcane.portalforge.api.PortalStyleState;
 import com.mojang.brigadier.arguments.FloatArgumentType;
@@ -130,6 +131,14 @@ final class PortalStyleCommands {
             .then(argument("fade", FloatArgumentType.floatArg(0, 10)).then(argument("halfLife", FloatArgumentType.floatArg(0, 30))
                 .then(argument("shutter", FloatArgumentType.floatArg(0, 2)).executes(c -> edit(c, target, (ctx, s) ->
                     s.withHistory(new PortalHistory(value(ctx, "fade"), value(ctx, "halfLife"), value(ctx, "shutter")))))))));
+        var params = argument("x", FloatArgumentType.floatArg(0, 1))
+            .then(argument("y", FloatArgumentType.floatArg(0, 1))
+            .then(argument("z", FloatArgumentType.floatArg(0, 1))
+            .then(argument("w", FloatArgumentType.floatArg(0, 1)).executes(c -> edit(c, target, (ctx, s) ->
+                s.withPackEffect(new PortalPackEffect(ResourceLocationArgument.getId(ctx, "effect"),
+                    value(ctx, "x"), value(ctx, "y"), value(ctx, "z"), value(ctx, "w"))))))));
+        root.then(literal("effect").then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withPackEffect(PortalPackEffect.NONE))))
+            .then(argument("effect", ResourceLocationArgument.id()).then(params)));
         var curve = literal("curve");
         for (var size : PortalQualityCurve.Size.values()) {
             curve.then(literal(size.name().toLowerCase(java.util.Locale.ROOT))

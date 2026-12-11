@@ -190,3 +190,9 @@ The Java equivalent is `style.withHistory(new PortalHistory(fadeSeconds, trailHa
 `/optics style nearest classification tiles` lets the GPU certify 8×8 interiors of an isolated planar opening. The rasterizer writes the depth of each winning fragment. Occluder intersections and uncertain edge tiles use the exact test. Overlapping roots, children, stepped outlines, shaped cutouts, host masks and volumes use exact ownership throughout. Select `classification exact` for the reference path. This control is independent of both image sampling and silhouette pixelation.
 
 Use `style.withOutline(style.outline().withClassification(PortalOutline.Classification.TILES))` in Java, or **Refresh → Ownership** in the editor. The diagnostic JVM option `-Doptics.portal.compareTiles=true` compares the tiled and exact owner/depth buffers at the same camera, jitter and animation time every 40 presentations with an eligible opening. Either mismatch value gives the first differing pixel index. Both read `-1` for identical buffers.
+
+### Shader-pack effects
+
+`/optics style nearest effect auram:depth_tint 0 1 0 1` gradually tints destination materials green over the first 16 blocks past the entrance. The first three controls select the linear RGB color. The fourth chooses its strength. `/optics style nearest effect auram:hit_kind 0 0 0 1` colors near geometry green, Voxy geometry blue and sky purple during projection. Both are optional. An unrecognized ID leaves the base style active. Clear the selection with `effect off`.
+
+Use `style.withPackEffect(new PortalPackEffect(new ResourceLocation("auram", "depth_tint"), 0, 1, 0, 1))` or edit **Effects → Pack shader**. All four controls accept finite values in [0, 1]. The pack owns the installed GLSL for each ID. The server sends its resource ID and controls. See the [shader author guide](portal-shader-api.md).

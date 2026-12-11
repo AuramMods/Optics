@@ -1,0 +1,44 @@
+# Matched square apertures at the same angular size, followed by a camera approach.
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set 6000
+server weather clear
+server gamemode spectator @p
+server execute in minecraft:overworld run tp @p 2000.5 179.88 2010.5 180 0
+wait 8
+server execute in minecraft:overworld run forceload add 1984 1984 2063 2031
+server execute in minecraft:overworld run fill 1990 178 1990 2010 192 2025 minecraft:air
+server execute in minecraft:overworld run fill 2030 178 1990 2050 192 2020 minecraft:air
+server execute in minecraft:overworld run fill 2032 178 1996 2048 190 1996 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2032 178 2004 2048 190 2004 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2040 178 1996 2040 190 1996 minecraft:yellow_concrete
+server execute in minecraft:overworld run fill 2040 178 2004 2040 190 2004 minecraft:yellow_concrete
+hide-hud
+wait 5
+server execute in minecraft:overworld run optics create 2000 181 2000 south 2040 181 2000 north 2 2
+server execute in minecraft:overworld positioned 2000 181 2000 run optics edge nearest plain
+server execute in minecraft:overworld run tp @p 2001 180.38 2006.5 180 0
+server execute positioned 2000 181 2000 run optics style nearest preset clear
+wait 8
+capture material-clear
+server execute positioned 2000 181 2000 run optics style nearest effect auram:depth_tint 0 1 0 1
+wait 4
+capture material-near
+server fill 2032 178 1996 2048 190 1996 minecraft:air
+server fill 2032 178 2004 2048 190 2004 minecraft:air
+server fill 2032 178 1986 2048 190 1986 minecraft:magenta_concrete
+server fill 2032 178 2014 2048 190 2014 minecraft:magenta_concrete
+wait 5
+capture material-far
+server execute positioned 2000 181 2000 run optics style nearest effect auram:hit_kind 0 0 0 1
+wait 4
+capture kind-live
+server execute positioned 2000 181 2000 run optics style nearest fps 0.25
+wait 2
+capture kind-held
+server execute positioned 2000 181 2000 run optics style nearest effect fixture:missing 1 1 1 1
+wait 5
+capture material-unknown
+server execute positioned 2000 181 2000 run optics style nearest effect off
+wait 3
+capture material-off

@@ -5,6 +5,7 @@ import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
 import art.arcane.portalforge.api.PortalSurface;
 import art.arcane.portalforge.api.PortalHistory;
+import art.arcane.portalforge.api.PortalPackEffect;
 import art.arcane.portalforge.api.PortalImageEffects;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
@@ -81,6 +82,16 @@ final class PortalStyleCodec {
             h.putFloat("shutter", history.shutter());
             tag.put("history", h);
         }
+        var effect = style.packEffect();
+        if (!effect.equals(PortalPackEffect.NONE)) {
+            var values = new CompoundTag();
+            values.putString("id", effect.id().toString());
+            values.putFloat("x", effect.x());
+            values.putFloat("y", effect.y());
+            values.putFloat("z", effect.z());
+            values.putFloat("w", effect.w());
+            tag.put("packEffect", values);
+        }
         return tag;
     }
 
@@ -132,8 +143,14 @@ final class PortalStyleCodec {
         }
         var h = tag.getCompound("history");
         var history = new PortalHistory(h.getFloat("fade"), h.getFloat("halfLife"), h.getFloat("shutter"));
+        var effect = PortalPackEffect.NONE;
+        if (tag.contains("packEffect")) {
+            var e = tag.getCompound("packEffect");
+            effect = new PortalPackEffect(new ResourceLocation(e.getString("id")),
+                e.getFloat("x"), e.getFloat("y"), e.getFloat("z"), e.getFloat("w"));
+        }
         return new PortalRenderStyle(sampling, Filter.valueOf(tag.getString("filter")), cadence,
-            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects, surface, history);
+            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects, surface, history, effect);
     }
 
     static CompoundTag writeSignal(PortalInstability signal) {

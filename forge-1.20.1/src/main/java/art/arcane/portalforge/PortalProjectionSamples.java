@@ -4,17 +4,18 @@ import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalImageEffects;
 import art.arcane.portalforge.api.PortalSurface;
 import art.arcane.portalforge.api.PortalHistory;
+import art.arcane.portalforge.api.PortalPackEffect;
 import org.joml.Matrix3f;
 
 import java.nio.FloatBuffer;
 
 /** Describes the same sample lattice to Bliss lighting and reconstruction. Coordinates use the internal viewport. */
 record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gridY, float density,
-                               float blur, boolean nearest, BlissPortalMask.Bounds crop, PortalImageEffects effects, PortalSurface surface, PortalHistory history, PortalFrameCache.Previous previous) {
-    static final int COLUMNS = 22;
+                               float blur, boolean nearest, BlissPortalMask.Bounds crop, PortalImageEffects effects, PortalSurface surface, PortalHistory history, PortalFrameCache.Previous previous, PortalPackEffect packEffect, float displayTime, float captureTime) {
+    static final int COLUMNS = 25;
     private static final boolean REFERENCE = Boolean.getBoolean("optics.portal.directReference");
 
-    static PortalProjectionSamples of(BlissPortalMask.View view, PortalRenderStyle style, PortalFrameCache.Binding capture) {
+    static PortalProjectionSamples of(BlissPortalMask.View view, PortalRenderStyle style, PortalFrameCache.Binding capture, float displayTime) {
         var matrix = view.uvToPixel();
         var inverse = matrix != null && Math.abs(matrix.determinant()) > 1e-6f ? matrix.invert(new Matrix3f()) : null;
         var grid = style.sampling() instanceof PortalRenderStyle.Grid size && inverse != null ? size : null;
@@ -28,7 +29,8 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
         float blurRadius = (float) Math.min(8, Math.hypot(view.quality().blur(), Math.hypot(effects.blur(), grazing)));
         return new PortalProjectionSamples(matrix, inverse, grid == null ? 0 : grid.columns(), grid == null ? 0 : grid.rows(),
             REFERENCE ? 1 : (float) view.quality().density(), REFERENCE ? 0 : blurRadius,
-            style.filter() == PortalRenderStyle.Filter.NEAREST, view.bounds(), effects, style.surface(), style.history(), capture == null ? null : capture.previous());
+            style.filter() == PortalRenderStyle.Filter.NEAREST, view.bounds(), effects, style.surface(), style.history(), capture == null ? null : capture.previous(),
+            style.packEffect(), displayTime, capture == null ? displayTime : displayTime - capture.age());
     }
 
     void write(FloatBuffer out) {
@@ -58,6 +60,10 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
             var offset = previous.motion().offset();
             out.put(offset.x).put(offset.y).put(offset.z).put(0);
         }
+        long key = packEffect.shaderKey();
+        for (int shift = 0; shift < 64; shift += 16) out.put((key >>> shift) & 0xffff);
+        out.put(packEffect.x()).put(packEffect.y()).put(packEffect.z()).put(packEffect.w());
+        out.put(displayTime).put(captureTime).put(0).put(0);
     }
 
     private static void matrix(FloatBuffer out, Matrix3f m) {

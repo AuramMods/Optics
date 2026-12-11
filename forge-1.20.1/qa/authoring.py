@@ -105,6 +105,9 @@ def main():
                         r"Created volume portal ([0-9a-f-]+) with 1 block").group(1)
         invoke(f"optics style {second} preset pixel_mirror", r"columns:48")
         invoke(f"optics style {second} fps 30", r"fps:30.0f")
+        invoke(f"optics style {second} history 1 2 0.5", r"halfLife:2.0f")
+        invoke(f"optics style {second} classification tiles", r"coverageTiles:1b")
+        invoke(f"optics style {second} effect auram:depth_tint 1 0 0.5 0.25", r"auram:depth_tint")
         invoke(f"optics style {second} haze ffaadd 0.4", r"haze:0.4f")
         invoke(f"optics style {second} grazing 35 75 3", r"grazingBlur:3.0f")
         invoke(f"optics style {second} warp 1 8 2", r"instabilityWarp:8.0f")
@@ -118,7 +121,7 @@ def main():
         invoke(f"optics inspect {mirror}", r"view-only up face of minecraft:diamond_ore")
         invoke(f"optics style {mirror}", r"maskSprites")
         style = invoke(f"optics style {second}", r"Portal style .*fps:30.0f.*").group()
-        assert all(field in style for field in ("grazingBlur:3.0f", "instabilityWarp:8.0f", "ratio:0.6f", "haze:0.4f")), style
+        assert all(field in style for field in ("halfLife:2.0f", "coverageTiles:1b", "auram:depth_tint", "w:0.25f", "grazingBlur:3.0f", "instabilityWarp:8.0f", "ratio:0.6f", "haze:0.4f")), style
         invoke(f"optics style {volume}", r"desaturation:0.8f")
         invoke(f"optics style {second} reset", r"\(inherited\)")
         invoke(f"optics volume inspect {volume}", r"shows minecraft:the_nether from 42, 70, 4, rotation clockwise_90")

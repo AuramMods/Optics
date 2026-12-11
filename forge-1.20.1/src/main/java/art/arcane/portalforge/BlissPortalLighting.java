@@ -222,7 +222,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
             path.sourceRotation(), sharesSky, lights, rf, vapor, weather, visibleStyle.grade(),
-            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], PortalProjectionSamples.of(candidate, visibleStyle, bindings[candidate.id()]));
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], PortalProjectionSamples.of(candidate, visibleStyle, bindings[candidate.id()], cache.displayTime()));
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -494,7 +494,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             float exposure = (float) Math.pow(2, grade.exposure());
             row.put(linear(grade.rgb() >> 16) * exposure).put(linear(grade.rgb() >> 8) * exposure)
                 .put(linear(grade.rgb()) * exposure).put(grade.desaturation());
-            row.put(coverage).put(instability).put(kind).put(0);
+            row.put(coverage).put(instability).put(kind).put(samples != null && samples.packEffect().shaderKey() != 0 ? 1 : 0);
             if (capture == null) {
                 for (int i = 0; i < 40; i++) row.put(0);
             } else {
