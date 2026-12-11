@@ -23,3 +23,5 @@ For volumes, `AURAM_OPTICS_VOLUME_GRID` exposes `opticsVolumeMatrix(view, 62)` f
 
 
 AuramBliss reads the image filter from context texel 45. Its components are the nearest flag, lattice owner, Gaussian flag and stabilized-grid flag. Both new flags default to zero with older mod builds. The stabilized grid uses unjittered destination geometry while the aperture and ownership continue to follow the current TAA sample. Gaussian taps and TAA history taps require matching portal ownership.
+
+AuramBliss exposes `opticsPortalSourceDepth(pixel)` under `AURAM_OPTICS_PORTALS`. Pass internal framebuffer coordinates including the active render scale and TAA offset. It returns the visible root opening’s device depth, or 1.0 for local scenery. Source particles compare fragment depth against it. Local rain, snow and sand shorten their weather ray to the nearer of the opening and the scene surface.

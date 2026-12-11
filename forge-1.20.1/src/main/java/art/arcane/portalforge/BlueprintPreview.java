@@ -45,7 +45,7 @@ final class BlueprintPreview implements AutoCloseable {
             var normal = u.cross(v);
             if (normal.lengthSqr() < 1e-12) normal = u.cross(c.subtract(a));
             float shade = (float)((175 + 65 * normal.normalize().dot(LIGHT)) / 255);
-            if (plan.ellipsoid() != null) {
+            if (plan.ellipsoid() != null || plan.shape() == PortalBlueprint.Shape.SMOOTH_VOLUMETRIC) {
                 quad(data,a,b,c,d,shade);
                 return;
             }
@@ -86,9 +86,14 @@ final class BlueprintPreview implements AutoCloseable {
             v = plan.ellipsoid().surface(v.normalize()).subtract(center);
         }
         halfWidth = (float)u.length(); halfHeight = (float)v.length();
+        glUseProgram(program);
+        var unitU = u.normalize();
+        var unitV = v.normalize();
+        glUniform3f(glGetUniformLocation(program,"axisU"),(float)unitU.x,(float)unitU.y,(float)unitU.z);
+        glUniform3f(glGetUniformLocation(program,"axisV"),(float)unitV.x,(float)unitV.y,(float)unitV.z);
         for (int corner : new int[]{0,1,3,0,3,2}) {
-            float x = ((corner & 1) == 0 ? -1 : 1) * (halfWidth + PortalEdge.MAX_AMPLITUDE);
-            float y = ((corner & 2) == 0 ? -1 : 1) * (halfHeight + PortalEdge.MAX_AMPLITUDE);
+            float x = ((corner & 1) == 0 ? -1 : 1) * halfWidth;
+            float y = ((corner & 2) == 0 ? -1 : 1) * halfHeight;
             vertex(data,center.add(u.scale(x/halfWidth)).add(v.scale(y/halfHeight)),0.78f,x,y);
         }
     }

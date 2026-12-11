@@ -13,7 +13,9 @@ import java.util.Objects;
 
 /** The exact markers and fitted local geometry shown by the wand before it consumes any blocks. */
 public final class PortalBlueprint {
-    public enum Shape { CUBIC, PARABOLIC, VOLUMETRIC }
+    public enum Shape { CUBIC, PARABOLIC, VOLUMETRIC, SMOOTH_VOLUMETRIC;
+        public boolean usesMarkerVolume() { return this == VOLUMETRIC || this == SMOOTH_VOLUMETRIC; }
+    }
 
     private final PortalVolume markers;
     private final Shape shape;
@@ -26,7 +28,7 @@ public final class PortalBlueprint {
         this.shape = Objects.requireNonNull(shape);
         Objects.requireNonNull(clickedFace);
         if (markers.isEmpty()) throw new IllegalArgumentException("A blueprint needs at least one portal marker.");
-        planar = shape != Shape.VOLUMETRIC && (markers.sizeX() == 1 || markers.sizeY() == 1 || markers.sizeZ() == 1);
+        planar = !shape.usesMarkerVolume() && (markers.sizeX() == 1 || markers.sizeY() == 1 || markers.sizeZ() == 1);
         if (!planar || clickedFace.getAxis().choose(markers.sizeX(), markers.sizeY(), markers.sizeZ()) == 1)
             front = clickedFace;
         else if (markers.sizeZ() == 1) front = Direction.SOUTH;
@@ -40,6 +42,13 @@ public final class PortalBlueprint {
     public Direction front() { return front; }
     public boolean planar() { return planar; }
     public PortalEllipsoid ellipsoid() { return ellipsoid; }
+    private SmoothVolumeSurface surface;
+    /** The immutable local boundary of a Smooth Volumetric blueprint. */
+    public synchronized SmoothVolumeSurface smoothSurface() {
+        if (shape != Shape.SMOOTH_VOLUMETRIC) throw new IllegalStateException("Requires a smooth volumetric blueprint.");
+        if (surface == null) surface = new SmoothVolumeSurface(markers);
+        return surface;
+    }
     public Vec3 localCenter() {
         return ellipsoid == null ? new Vec3(markers.sizeX() * 0.5, markers.sizeY() * 0.5, markers.sizeZ() * 0.5)
             : ellipsoid.center();
@@ -75,7 +84,7 @@ public final class PortalBlueprint {
                 if (!level.hasChunkAt(next))
                     throw new IllegalArgumentException("Part of the selection borders an unloaded chunk. Load the area and try again.");
                 var state = level.getBlockState(next);
-                if (state.is(marker) || shape == Shape.VOLUMETRIC && state.is(support)) queue.addLast(next);
+                if (state.is(marker) || shape.usesMarkerVolume() && state.is(support)) queue.addLast(next);
             }
         }
         return new PortalBlueprint(PortalVolume.of(level.dimension(), cells), shape, clickedFace);

@@ -64,8 +64,8 @@ void main() {
         float r = length(q);
         distanceToEdge = (r - 1.0) / max(length(q / halfSize) / max(r, 1e-5), 1e-5);
     } else if (edgeShape.y > 0.0) {
-        // The distance field includes half a block of padding on each side.
-        vec2 shapeUv = outlinePosition / (2.0 * halfSize + 1.0) + 0.5;
+        // Match PortalShapeTextures, retaining the original padding for small wisps.
+        vec2 shapeUv = outlinePosition / (2.0 * (halfSize + max(0.5, ceil(amplitude * 2.0) * 0.5))) + 0.5;
         distanceToEdge = max(distanceToEdge, textureLod(shapeDistances, shapeUv, 0.0).r);
     }
     if (distanceToEdge > amplitude) discard;

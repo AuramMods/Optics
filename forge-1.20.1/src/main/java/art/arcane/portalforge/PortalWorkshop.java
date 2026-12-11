@@ -115,7 +115,7 @@ final class PortalWorkshop {
     }
 
     private void open(ServerPlayer p, BlockPos seed, PortalBlueprint plan, AuthoredPortal editing) {
-        if (!CHANNEL.isRemotePresent(p.connection.connection)) {
+        if (p.connection.connection.channel() == null || !CHANNEL.isRemotePresent(p.connection.connection)) {
             p.sendSystemMessage(Component.literal("Install the matching Optics workshop client to edit this portal."));
             return;
         }

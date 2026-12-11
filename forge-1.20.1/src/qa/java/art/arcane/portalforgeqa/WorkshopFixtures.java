@@ -33,13 +33,16 @@ final class WorkshopFixtures {
             } else pair(api,a,b);
             return;
         }
-        var parts = scene.split("_");
-        var shape = PortalBlueprint.Shape.valueOf(parts[0]);
-        var kind = AuthoredPortal.Kind.valueOf(parts[1]);
+        boolean bent = scene.endsWith("_BENT");
+        String name = bent ? scene.substring(0,scene.length()-5) : scene;
+        int split = name.lastIndexOf('_');
+        var shape = PortalBlueprint.Shape.valueOf(name.substring(0,split));
+        var kind = AuthoredPortal.Kind.valueOf(name.substring(split+1));
         var start = new BlockPos(14,101,16);
         var cells = new ArrayList<BlockPos>();
         for (int x=0; x<5; x++) for (int y=0; y<4; y++) for (int z=0; z<3; z++) {
-            if (shape == PortalBlueprint.Shape.VOLUMETRIC && x==2) continue;
+            if (bent && (y > x || y < x-1 || z > 1)) continue;
+            if (!bent && shape.usesMarkerVolume() && x==2) continue;
             if (shape == PortalBlueprint.Shape.PARABOLIC && x>0 && y>0 && x+y>=5) continue;
             cells.add(start.offset(x,y,z));
         }

@@ -555,7 +555,7 @@ public final class BlissPortalMask implements AutoCloseable {
         List<PortalHostQuads.Quad> quads = List.of();
         int shape = 0;
         if (!aperture.shape().isFull()) {
-            shape = shapes.texture(candidate.root(), aperture.shape());
+            shape = shapes.texture(candidate.root(), aperture.shape(), aperture.amplitude());
             if (shape == 0) return;
             glBindTextureUnit(3, shape);
         }
@@ -1007,7 +1007,8 @@ public final class BlissPortalMask implements AutoCloseable {
                 maxX = Math.max(maxX, pixelX);
                 maxY = Math.max(maxY, pixelY);
             }
-            boolean surrounded = volume != null && Math.abs(x*tx+y*ty+z*tz) < halfWidth && Math.abs(x*ux+y*uy+z*uz) < halfHeight && Math.abs(x*nx+y*ny+z*nz) < halfDepth;
+            boolean surrounded = volume != null && Math.abs(x*tx+y*ty+z*tz) < halfWidth + amplitude
+                && Math.abs(x*ux+y*uy+z*uz) < halfHeight + amplitude && Math.abs(x*nx+y*ny+z*nz) < halfDepth + amplitude;
             var footprint = surrounded ? parent : parent.opening(clip);
             Matrix3f uvToPixel = null;
             if (volume == null) {

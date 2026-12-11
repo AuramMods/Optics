@@ -21,6 +21,7 @@ final class BlueprintMesh {
                     boxFace(out, bp.front(), offset, extent);
                 } else for (var side : Direction.values()) boxFace(out, side, Vec3.ZERO, extent);
             }
+            case SMOOTH_VOLUMETRIC -> bp.smoothSurface().forEachFace(out::quad);
             case VOLUMETRIC -> {
                 var one = new Vec3(1, 1, 1);
                 for (var cell : cells.blocks()) {

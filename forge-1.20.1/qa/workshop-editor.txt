@@ -19,6 +19,9 @@ capture workshop-parabolic
 server optics_editor_qa press Parabolic
 wait 1
 capture workshop-volume
+server optics_editor_qa press Volumetric
+wait 1
+capture workshop-smooth-volume
 server optics_editor_qa press Cancel
 server execute if block 16 102 17 optics_portals:portal_block run say OPTICS_WORKSHOP_CANCEL_PRESERVED
 server optics_editor_qa wand

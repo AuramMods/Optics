@@ -70,7 +70,7 @@ final class PortalHulls implements AutoCloseable {
         var edge = portal.edge();
         glUniform3f(wisp,edge.amplitude(),time*edge.speed(),(portal.id().hashCode() & 0xffff)/169f);
         glUniform4f(rotation,(float)pose.x(),(float)pose.y(),(float)pose.z(),(float)pose.w());
-        if (edge.isWispy() && detailed && plan.shape() != PortalBlueprint.Shape.PARABOLIC) {
+        if (edge.isWispy() && detailed && (plan.shape() == PortalBlueprint.Shape.CUBIC || plan.shape() == PortalBlueprint.Shape.VOLUMETRIC)) {
             var key = new Detailed(facet == null ? plan : facet);
             draw(meshes.computeIfAbsent(key,ignored -> detailed(plan,facet)),x,y,z,id);
             return;

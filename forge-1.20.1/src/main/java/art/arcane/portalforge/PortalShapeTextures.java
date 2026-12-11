@@ -18,9 +18,10 @@ final class PortalShapeTextures implements AutoCloseable {
     private final LinkedHashMap<Key, Integer> textures = new LinkedHashMap<>(16, 0.75F, true);
     private Pending pending;
 
-    int texture(PortalViews.Root root, ShapeDescriptor descriptor) {
+    int texture(PortalViews.Root root, ShapeDescriptor descriptor, float amplitude) {
         var opening = root.source().opening();
-        var key = new Key(opening.width(), opening.height(), opening.facing(), descriptor);
+        float padding = Math.max(0.5f, (float)Math.ceil(amplitude * 2) * 0.5f);
+        var key = new Key(opening.width(), opening.height(), opening.facing(), descriptor, padding);
         if (pending != null && pending.pixels().isDone()) {
             var finished = pending;
             pending = null;
@@ -38,7 +39,7 @@ final class PortalShapeTextures implements AutoCloseable {
     private static Pixels sample(PortalViews.Root root, Key key) {
         var source = root.source();
         var plane = source.opening().definition(source.id(), root.target().id(), key.shape()).planeShape();
-        float padding = PortalAppearance.MAX_AMPLITUDE;
+        float padding = key.padding();
         float paddedWidth = key.columns() + padding * 2;
         float paddedHeight = key.rows() + padding * 2;
         int width = Math.min(MAX_EDGE, (int) (paddedWidth * TEXELS_PER_BLOCK));
@@ -90,7 +91,7 @@ final class PortalShapeTextures implements AutoCloseable {
         textures.clear();
     }
 
-    private record Key(int columns, int rows, Direction facing, ShapeDescriptor shape) {}
+    private record Key(int columns, int rows, Direction facing, ShapeDescriptor shape, float padding) {}
     private record Pending(Key key, CompletableFuture<Pixels> pixels) {}
     private record Pixels(int width, int height, float[] samples) {}
 }

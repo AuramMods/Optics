@@ -5,7 +5,7 @@ Use matching Optics Portals clients and servers on Forge 1.20.1. Enable AuramBli
 ## Build a pair
 
 1. Place five Portal Blocks in a horizontal row. Stack three more above one end to make a vertical L. Right-click a marker with the gold wand.
-2. Leave **Cubic** selected to fill the rectangle. Drag the preview to inspect it. Click the shape button to cycle to **Parabolic** or **Volumetric**. For a point or a line, use **Front** to choose the plane. A floor or ceiling works too.
+2. Leave **Cubic** selected to fill the rectangle. Drag the preview to inspect it. Click the shape button to cycle to **Parabolic**, **Volumetric** or **Smooth Volumetric**. For a point or a line, use **Front** to choose the plane. A floor or ceiling works too.
 3. Enter a name, leave the type on **Portal**, and click **Create**. The selected markers disappear and a dark opening takes their place. Cancel preserves all the markers. Terrain inside the fitted outline and all support blocks stay in the world.
 4. Build and name a second end. Wand-click either opening, choose **Link to…**, and select its peer by name and location. Links work across dimensions. Destination sections begin loading when the entrance is in view. A dark opening becomes a destination view once its center section is available.
 5. Walk through. In controls, clear **Allow traversal** and press **Apply** to make that entrance view-only. The opposite entrance retains its own setting. **Unlink** is in the link picker. Relinking disconnects both previous partners.
@@ -19,14 +19,19 @@ Use matching Optics Portals clients and servers on Forge 1.20.1. Enable AuramBli
 | Cubic | The inclusive marker bounds. A single layer fills a rectangle. A deeper selection fills a box. |
 | Parabolic | A fitted ellipse or ellipsoid enclosing the block corners. An asymmetric selection can tilt the fit. A solid cube of side *s* produces a sphere of radius √3 × *s*/2. |
 | Volumetric | Exactly the marked cells. A shell can surround the viewer. A doorway or the gap between two islands keeps its own line of sight. |
+| Smooth Volumetric | Rounds the boundary of the marked cells, including bends and inside corners. The preview, projection, wand and traversal use the same fitted mesh. |
 
-Only face neighbors connect. In Volumetric mode a chain of Portal Support Blocks can bridge islands. Supports remain physical, contribute no portal faces and do not travel with the portal. Each connected selection fits inside 32 blocks per axis and supports up to 16,384 exposed marker faces. The workshop reports unloaded boundaries or an oversized selection before conversion.
+Only face neighbors connect. In either volumetric mode a chain of Portal Support Blocks can bridge islands. Supports remain physical, contribute no portal faces and do not travel with the portal. Each connected selection fits inside 32 blocks per axis and supports up to 16,384 exposed marker faces. The workshop reports unloaded boundaries or an oversized selection before conversion.
+
+![The same bent markers rendered as an exact volume, a smooth volume and a curved mirror](qa/evidence/workshop/smooth-volumetric.jpg)
 
 ![Nine rendered workshop configurations](qa/evidence/workshop/shapes.jpg)
 
 ## Mirrors and viewers
 
 **Mirror** activates as soon as you create it. Walk around a planar mirror to see the reflection from the other side. Each coplanar group of cubic and voxel faces reflects the observer's eye and directions across that group's plane. Disconnected coplanar faces share a camera. The GPU writes the nearest surface depth and ownership, then shades the visible destination geometry in the normal Bliss presentation.
+
+A Smooth Volumetric mirror groups triangles into up to 26 normal directions and reflects each group across a plane through its area-weighted center. Separated patches facing the same direction share that plane.
 
 An ellipsoid uses the fitted surface mesh for coverage and up to 26 tangent planes for reflection. At each patch, the plane touches the ellipsoid where its outward normal equals the patch direction. Reflected objects can jump at patch boundaries. The screenshots compare the exact box reflection with that approximation. A single planar camera loses the change in reflection across a corner. Screen-space reflections alone also lose objects behind the observer. A finer tangent partition increases the number of destination cameras, draw submissions and cropped captures.
 
@@ -40,7 +45,7 @@ Mine the camera in creative to recover the binding. The viewer goes dark until p
 
 ## Tune and move an opening
 
-Wand-click the opening to rename it or adjust **Wisps** (width in blocks) and **Speed**. **Appearance…** opens the shared style editor. **Image** controls projection resolution, filtering and the three screen-coverage points. **Outline** controls planar masking and edge steps. **Refresh** selects adaptive cadence, every frame, an FPS cap or a frame ratio. Under **Effects**, cycle the effect selector to **Softness** or **Angle quality** for grazing blur or incidence-dependent density and cadence. The style editor's Apply returns to the parent draft. Apply or Create there saves the changes. Operator style commands and mod-driven instability signals use the same service.
+Wand-click the opening to rename it or adjust **Wisps** (width from 0 to 100 blocks, default 0.16) and **Speed**. **Appearance…** opens the shared style editor. **Image** controls projection resolution, filtering and the three screen-coverage points. **Outline** controls planar masking and edge steps. **Refresh** selects adaptive cadence, every frame, an FPS cap or a frame ratio. Under **Effects**, cycle the effect selector to **Softness** or **Angle quality** for grazing blur or incidence-dependent density and cadence. The style editor's Apply returns to the parent draft. Apply or Create there saves the changes. Operator style commands and mod-driven instability signals use the same service.
 
 **Pick Up** preserves the opening's offset from your eye, including its rotation. Move, turn or pitch. Scroll to adjust reach. Click either mouse button with the wand to place it. Changing slots, losing the wand, dying or disconnecting settles it. You can carry an opening through another portal or teleport between dimensions. Its partner, viewer camera and physical supports stay where they were.
 

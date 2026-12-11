@@ -1,0 +1,36 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server time set noon
+server execute in minecraft:the_nether run forceload add 0 0 20 20
+server execute in atum:atum run forceload add 0 0 20 20
+wait 5
+server execute in minecraft:the_nether run fill 0 70 0 20 86 20 minecraft:air
+server execute in minecraft:the_nether run fill 0 73 0 20 73 20 minecraft:black_concrete
+server execute in minecraft:the_nether run fill 0 74 2 20 85 2 minecraft:blue_concrete
+server execute in atum:atum run fill 0 74 4 20 87 20 minecraft:air
+server execute in atum:atum run fill 0 73 4 20 73 20 minecraft:sandstone
+server execute in atum:atum run optics create 6 74 10 south 6 74 10 north 8 6 destination minecraft:the_nether
+server execute in atum:atum run tp @p 10 74 15.5 180 0
+server execute as @p at @s run weather resume
+server execute as @p at @s run weather affect wind 100 0 8 180
+server execute as @p at @s run weather affect precipitation 100 8 180
+hide-hud
+wait 12
+capture sand-far
+server execute in atum:atum run tp @p 10 74 11.2 180 0
+wait 3
+capture sand-near
+snapshot pack=AuramBliss dimension=atum:atum
+server execute in minecraft:overworld run forceload add 0 0 20 20
+server execute in minecraft:overworld run fill 0 100 0 20 100 20 minecraft:smooth_quartz
+server execute in minecraft:overworld run optics create 6 101 10 south 6 74 12 north 8 6 destination minecraft:the_nether
+server execute in minecraft:overworld run tp @p 10 101 15.5 180 0
+server execute as @p at @s run weather resume
+server execute as @p at @s run weather affect precipitation 100 8 180
+wait 12
+capture rain-far
+server execute in minecraft:overworld run tp @p 10 101 11.2 180 0
+wait 3
+capture rain-near
+snapshot pack=AuramBliss dimension=minecraft:overworld

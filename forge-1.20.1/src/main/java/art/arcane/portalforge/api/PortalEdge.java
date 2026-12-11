@@ -5,7 +5,7 @@ package art.arcane.portalforge.api;
  * wisps in place.
  */
 public record PortalEdge(float amplitude, float speed) {
-    public static final float MAX_AMPLITUDE = 0.5F;
+    public static final float MAX_AMPLITUDE = 100F;
     public static final float MAX_SPEED = 8.0F;
     public static final float DEFAULT_AMPLITUDE = 0.16F;
     public static final float DEFAULT_SPEED = 0.65F;
@@ -15,7 +15,7 @@ public record PortalEdge(float amplitude, float speed) {
     public PortalEdge {
         if (!Float.isFinite(amplitude) || amplitude < 0 || amplitude > MAX_AMPLITUDE
             || !Float.isFinite(speed) || speed < 0 || speed > MAX_SPEED) {
-            throw new IllegalArgumentException("Use an edge amplitude from 0 to 0.5 blocks and a speed from 0 to 8.");
+            throw new IllegalArgumentException("Use an edge amplitude from 0 to 100 blocks and a speed from 0 to 8.");
         }
     }
 

@@ -8,7 +8,7 @@ import net.minecraft.network.FriendlyByteBuf;
 record PortalAppearance(ShapeDescriptor shape, float amplitude, float speed) {
     static final float DEFAULT_AMPLITUDE = 0.16F;
     static final float DEFAULT_SPEED = 0.65F;
-    static final float MAX_AMPLITUDE = 0.5F;
+    static final float MAX_AMPLITUDE = art.arcane.portalforge.api.PortalEdge.MAX_AMPLITUDE;
     static final float MAX_SPEED = 8.0F;
     private static final PortalAppearance PLAIN = new PortalAppearance(ShapeDescriptor.FULL, 0, DEFAULT_SPEED);
     private static final PortalAppearance WISPY = new PortalAppearance(ShapeDescriptor.FULL, DEFAULT_AMPLITUDE, DEFAULT_SPEED);

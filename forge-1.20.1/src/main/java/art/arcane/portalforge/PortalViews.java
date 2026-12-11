@@ -106,7 +106,9 @@ final class PortalViews {
     }
 
     static boolean supportsPoses(ServerPlayer player) {
-        return POSED_VIEWS.isRemotePresent(player.connection.connection);
+        // Forge automation players have a packet listener but no Netty channel.
+        var connection = player.connection.connection;
+        return connection.channel() != null && POSED_VIEWS.isRemotePresent(connection);
     }
 
     void refresh(ServerPlayer player) {

@@ -29,7 +29,7 @@ The command below creates two openings in the current dimension. Each coordinate
 /optics shape <endpoint-uuid> full
 ```
 
-Aim at either opening within block interaction reach to change the edge without a UUID. Use `/optics shape aim` followed by the shape to change the opening you're aiming at. Wisps accept an amplitude of 0 to 0.5 blocks and an animation speed of 0 to 8. A speed of zero freezes the edge pattern. The server saves both settings with the pair. To edit a ring by aim, point at the rim.
+Aim at either opening within block interaction reach to change the edge without a UUID. Use `/optics shape aim` followed by the shape to change the opening you're aiming at. Wisps accept an amplitude of 0 to 100 blocks and an animation speed of 0 to 8. A speed of zero freezes the edge pattern. The server saves both settings with the pair. To edit a ring by aim, point at the rim.
 
 Optics resolves aperture ownership on the GPU and draws streamed opaque and cutout destination terrain into AuramBliss's main G-buffer. Paths share resident section meshes. The server supplies time, weather, and dimension metadata on an optional channel. Near meshes use the biome sampled at the destination opening for tint.
 

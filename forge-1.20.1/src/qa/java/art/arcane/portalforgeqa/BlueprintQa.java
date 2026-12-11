@@ -1,5 +1,6 @@
 package art.arcane.portalforgeqa;
 
+import art.arcane.portalforge.api.BlueprintIntersection;
 import art.arcane.portalforge.api.PortalBlueprint;
 import art.arcane.portalforge.api.PortalBlueprint.Shape;
 import art.arcane.portalforge.api.PortalVolume;
@@ -29,6 +30,19 @@ final class BlueprintQa {
         var v = PortalBlueprint.select(level, p, Direction.SOUTH, Shape.VOLUMETRIC, marker, support);
         check(!v.planar() && v.markers().cellCount() == 4 && !v.markers().contains(p.east(2))
             && !v.markers().contains(p.east(4).above()), "support bridges islands but contributes no surface");
+        var smooth = PortalBlueprint.select(level,p,Direction.SOUTH,Shape.SMOOTH_VOLUMETRIC,marker,support);
+        check(!smooth.planar() && smooth.markers().equals(v.markers()), "smooth selection preserves support-only gap");
+        check(BlueprintIntersection.first(smooth,new Vec3(2.5,0.5,-1),new Vec3(2.5,0.5,2)) == null, "smooth support is not a portal");
+        var start = new Vec3(3.02,0.02,-1);
+        var end = start.add(0,0,3);
+        check(BlueprintIntersection.first(v,start,end) != null && BlueprintIntersection.first(smooth,start,end) == null,
+            "rounded silhouette opens the exact voxel corner");
+        var center = new Vec3(3.5,0.5,0.5);
+        var cornerRay = center.add(1,1,1);
+        var into = BlueprintIntersection.first(smooth,cornerRay,center);
+        var out = BlueprintIntersection.first(smooth,center,cornerRay);
+        check(into != null && out != null && Math.abs(into.fraction()+out.fraction()-1) < 1e-8 &&
+            into.normal().dot(new Vec3(1,1,1).normalize()) > 0.9, "smooth mesh gives the same angled entry and exit");
         var cube = new PortalBlueprint(PortalVolume.box(level.dimension(), p, p.offset(3, 3, 3)), Shape.PARABOLIC, Direction.UP);
         check(!cube.planar() && cube.localCenter().distanceTo(new Vec3(2, 2, 2)) < 1e-9, "cube center");
         check(Math.abs(cube.ellipsoid().surface(new Vec3(1, 0, 0)).x - 2 - Math.sqrt(12)) < 1e-8, "circumsphere");

@@ -97,12 +97,13 @@ final class WorkshopScreen extends Screen {
         var field = text(x + 32,y,formWidth-32,"Name",name,64);
         field.setResponder(v -> { name = v; validity(); });
         int row = y + 22;
-        var type = button(x,row,half,title(kind),() -> {
+        int typeWidth = Math.min(half, 56);
+        var type = button(x,row,typeWidth,title(kind),() -> {
             kind = AuthoredPortal.Kind.values()[(kind.ordinal()+1)%AuthoredPortal.Kind.values().length];
             rebuildWidgets();
         });
         type.active = id == null;
-        button(x+half+4,row,half,title(blueprint.shape()),() -> requestPreview(
+        button(x+typeWidth+4,row,formWidth-typeWidth-4,title(blueprint.shape()),() -> requestPreview(
             PortalBlueprint.Shape.values()[(blueprint.shape().ordinal()+1)%PortalBlueprint.Shape.values().length],blueprint.front())).active = id == null && !pending;
         row += 22;
         button(x,row,formWidth,"Front · " + title(blueprint.front()),() -> {
@@ -169,6 +170,7 @@ final class WorkshopScreen extends Screen {
     }
 
     private static String title(Enum<?> value) {
+        if (value == PortalBlueprint.Shape.SMOOTH_VOLUMETRIC) return "Smooth Volumetric";
         var s = value.name().toLowerCase(Locale.ROOT);
         return Character.toUpperCase(s.charAt(0))+s.substring(1);
     }
