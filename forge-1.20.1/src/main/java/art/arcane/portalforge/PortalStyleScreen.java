@@ -2,6 +2,7 @@ package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalSurface;
+import art.arcane.portalforge.api.PortalHistory;
 import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
 import art.arcane.portalforge.api.PortalQualityCurve.Point;
@@ -29,7 +30,7 @@ final class PortalStyleScreen extends Screen {
     private boolean pending;
     private boolean conflict;
     private boolean unavailable;
-    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP, COATING }
+    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP, COATING, HISTORY }
     private EffectPage effectPage = EffectPage.COLOR;
     private PortalQualityCurve.Size point;
     private Tab tab = Tab.IMAGE;
@@ -280,8 +281,8 @@ final class PortalStyleScreen extends Screen {
     }
 
     private void effectFields() {
-        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; case COATING -> "Coating"; },
-            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COATING; case COATING -> EffectPage.COLOR; });
+        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; case COATING -> "Coating"; case HISTORY -> "History"; },
+            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COATING; case COATING -> EffectPage.HISTORY; case HISTORY -> EffectPage.COLOR; });
         var fx = draft.imageEffects();
         switch (effectPage) {
             case COLOR -> gradeFields();
@@ -296,6 +297,12 @@ final class PortalStyleScreen extends Screen {
                 number("Strength", fx.haze(), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(draft.imageEffects().hazeRgb(), x))));
             }
             case COATING -> coatingFields();
+            case HISTORY -> {
+                var h = draft.history();
+                number("Fade (s)", h.fadeSeconds(), x -> change(draft.withHistory(new PortalHistory(x, draft.history().trailHalfLife(), draft.history().shutter()))));
+                number("Half-life (s)", h.trailHalfLife(), x -> change(draft.withHistory(new PortalHistory(draft.history().fadeSeconds(), x, draft.history().shutter()))));
+                number("Shutter", h.shutter(), x -> change(draft.withHistory(new PortalHistory(draft.history().fadeSeconds(), draft.history().trailHalfLife(), x))));
+            }
             case WARP -> {
                 number("Warp (px)", fx.warp(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(x, draft.imageEffects().instabilityWarp(), draft.imageEffects().warpHz()))));
                 number("Unstable (px)", fx.instabilityWarp(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(draft.imageEffects().warp(), x, draft.imageEffects().warpHz()))));

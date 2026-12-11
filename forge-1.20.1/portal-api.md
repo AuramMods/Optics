@@ -178,3 +178,9 @@ Each face uses the positions and UVs of the quads selected by its block model at
 After strength, supply roughness, Fresnel strength, an sRGB miss color and one of `normal`, `add`, `multiply`, or `screen`. Fresnel strength 0 gives a constant weight, while 1 concentrates the reflection at grazing angles. Roughness widens the sampling footprint at a hit and rejects neighbors at different depths. The trace uses visible opaque pixels belonging to the immediate parent view. A ray that leaves the screen, encounters unavailable depth, or finds no matching surface returns the miss color. A true mirror can show offscreen scenery through its destination camera.
 
 Mods can use `style.withSurface(new PortalSurface(0.6f, 0.3f, 0.8f, 0x708399, PortalSurface.Blend.NORMAL))`. The operator editor exposes the same values under **Effects → Coating**. The ordinary adaptive and clear styles have zero coating strength.
+
+### Capture history
+
+Use `/optics style nearest history 0 3 0` for a three-second trail half-life. After the destination changes, the captured HDR color retains half of its previous contribution every three seconds. Use `/optics style nearest history 2 0 0` with `/optics style nearest fps 0.5` for a two-second transition between updates. Fades last at most one capture interval. Set the third number to a shutter length in capture intervals (0–2) to soften moving camera or exit edges along their projected displacement. A stationary camera and exit keep their sharpness. Use `history off` to clear all three settings.
+
+The Java equivalent is `style.withHistory(new PortalHistory(fadeSeconds, trailHalfLife, shutter))`. Edit the same settings under **Effects → History**. Captures retain the deepest path's key. A history tap must match that key and fall within valid recorded pixels. The home scene and cycle fills keep their own colors.

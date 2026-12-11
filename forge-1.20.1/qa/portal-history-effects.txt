@@ -1,0 +1,83 @@
+# Change the destination wall under a trail and a slow cross-fade, then move the striped exit.
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set 6000
+server weather clear
+server gamemode spectator @p
+server execute in minecraft:overworld run tp @p 2000.5 179.88 2010.5 180 0
+wait 8
+server execute in minecraft:overworld run forceload add 1984 1984 2063 2031
+server execute in minecraft:overworld run fill 1990 178 1990 2010 192 2025 minecraft:air
+server execute in minecraft:overworld run fill 2030 178 1990 2050 192 2020 minecraft:air
+server execute in minecraft:overworld run fill 2032 178 1996 2048 190 1996 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2032 178 2004 2048 190 2004 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2040 178 1996 2040 190 1996 minecraft:yellow_concrete
+server execute in minecraft:overworld run fill 2040 178 2004 2040 190 2004 minecraft:yellow_concrete
+hide-hud
+wait 5
+server execute in minecraft:overworld run optics create 2000 181 2000 south 2040 181 2000 north 2 2
+server execute in minecraft:overworld positioned 2000 181 2000 run optics edge nearest plain
+server execute in minecraft:overworld run tp @p 2001 180.38 2006.5 180 0
+server execute positioned 2000 181 2000 run optics style nearest preset clear
+wait 8
+capture history-initial
+server execute positioned 2000 181 2000 run optics style nearest history 0 3 0
+wait 3
+server fill 2032 178 1996 2048 190 1996 minecraft:lime_concrete
+server fill 2032 178 2004 2048 190 2004 minecraft:lime_concrete
+capture history-change
+wait 2
+capture history-trail
+wait 7
+capture history-settled
+server execute positioned 2000 181 2000 run optics style nearest fps 0.5
+server execute positioned 2000 181 2000 run optics style nearest history 2 0 0
+wait 5
+server fill 2032 178 1996 2048 190 1996 minecraft:magenta_concrete
+server fill 2032 178 2004 2048 190 2004 minecraft:magenta_concrete
+capture history-fade-0
+capture history-fade-1
+capture history-fade-2
+capture history-fade-3
+capture history-fade-4
+capture history-fade-5
+wait 3
+capture history-fade-final
+server execute positioned 2000 181 2000 run optics style nearest history off
+server execute positioned 2000 181 2000 run optics style nearest cadence every_frame
+wait 3
+capture history-clear
+server fill 2032 178 1996 2048 190 1996 minecraft:black_concrete
+server fill 2032 178 2004 2048 190 2004 minecraft:black_concrete
+server fill 2032 178 1996 2032 190 1996 minecraft:white_concrete
+server fill 2032 178 2004 2032 190 2004 minecraft:white_concrete
+server fill 2034 178 1996 2034 190 1996 minecraft:white_concrete
+server fill 2034 178 2004 2034 190 2004 minecraft:white_concrete
+server fill 2036 178 1996 2036 190 1996 minecraft:white_concrete
+server fill 2036 178 2004 2036 190 2004 minecraft:white_concrete
+server fill 2038 178 1996 2038 190 1996 minecraft:white_concrete
+server fill 2038 178 2004 2038 190 2004 minecraft:white_concrete
+server fill 2040 178 1996 2040 190 1996 minecraft:white_concrete
+server fill 2040 178 2004 2040 190 2004 minecraft:white_concrete
+server fill 2042 178 1996 2042 190 1996 minecraft:white_concrete
+server fill 2042 178 2004 2042 190 2004 minecraft:white_concrete
+server fill 2044 178 1996 2044 190 1996 minecraft:white_concrete
+server fill 2044 178 2004 2044 190 2004 minecraft:white_concrete
+server fill 2046 178 1996 2046 190 1996 minecraft:white_concrete
+server fill 2046 178 2004 2046 190 2004 minecraft:white_concrete
+server fill 2048 178 1996 2048 190 1996 minecraft:white_concrete
+server fill 2048 178 2004 2048 190 2004 minecraft:white_concrete
+server execute positioned 2000 181 2000 run optics style nearest fps 4
+server execute positioned 2000 181 2000 run optics style nearest history 0 0 2
+wait 3
+capture shutter-rest
+server execute positioned 2040 181 2000 run optics animate nearest 6 0 0 0 0 0 50 linear loop
+wait 2
+capture shutter-moving-a
+capture shutter-moving-b
+capture shutter-moving-c
+server execute positioned 2000 181 2000 run optics style nearest history off
+wait 2
+capture shutter-control-a
+capture shutter-control-b
+capture shutter-control-c

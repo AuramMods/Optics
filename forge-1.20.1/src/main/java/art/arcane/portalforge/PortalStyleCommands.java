@@ -7,6 +7,7 @@ import art.arcane.portalforge.api.PortalService;
 import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
 import art.arcane.portalforge.api.PortalSurface;
+import art.arcane.portalforge.api.PortalHistory;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import art.arcane.portalforge.api.PortalStyleState;
 import com.mojang.brigadier.arguments.FloatArgumentType;
@@ -120,6 +121,10 @@ final class PortalStyleCommands {
         root.then(literal("coating").then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withSurface(PortalSurface.CLEAR))))
             .then(argument("strength", FloatArgumentType.floatArg(0, 1)).then(argument("roughness", FloatArgumentType.floatArg(0, 1))
                 .then(argument("fresnel", FloatArgumentType.floatArg(0, 1)).then(blend)))));
+        root.then(literal("history").then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withHistory(PortalHistory.NONE))))
+            .then(argument("fade", FloatArgumentType.floatArg(0, 10)).then(argument("halfLife", FloatArgumentType.floatArg(0, 30))
+                .then(argument("shutter", FloatArgumentType.floatArg(0, 2)).executes(c -> edit(c, target, (ctx, s) ->
+                    s.withHistory(new PortalHistory(value(ctx, "fade"), value(ctx, "halfLife"), value(ctx, "shutter")))))))));
         var curve = literal("curve");
         for (var size : PortalQualityCurve.Size.values()) {
             curve.then(literal(size.name().toLowerCase(java.util.Locale.ROOT))

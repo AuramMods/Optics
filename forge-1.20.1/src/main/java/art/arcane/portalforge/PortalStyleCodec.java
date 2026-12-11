@@ -4,6 +4,7 @@ import art.arcane.portalforge.api.PortalInstability;
 import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.portalforge.api.PortalQualityCurve;
 import art.arcane.portalforge.api.PortalSurface;
+import art.arcane.portalforge.api.PortalHistory;
 import art.arcane.portalforge.api.PortalImageEffects;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
@@ -71,6 +72,14 @@ final class PortalStyleCodec {
             coating.putString("blend", surface.blend().name());
             tag.put("surface", coating);
         }
+        var history = style.history();
+        if (history.enabled()) {
+            var h = new CompoundTag();
+            h.putFloat("fade", history.fadeSeconds());
+            h.putFloat("halfLife", history.trailHalfLife());
+            h.putFloat("shutter", history.shutter());
+            tag.put("history", h);
+        }
         return tag;
     }
 
@@ -119,8 +128,10 @@ final class PortalStyleCodec {
             surface = new PortalSurface(c.getFloat("strength"), c.getFloat("roughness"), c.getFloat("fresnel"),
                 c.getInt("fallback"), PortalSurface.Blend.valueOf(c.getString("blend")));
         }
+        var h = tag.getCompound("history");
+        var history = new PortalHistory(h.getFloat("fade"), h.getFloat("halfLife"), h.getFloat("shutter"));
         return new PortalRenderStyle(sampling, Filter.valueOf(tag.getString("filter")), cadence,
-            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects, surface);
+            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects, surface, history);
     }
 
     static CompoundTag writeSignal(PortalInstability signal) {

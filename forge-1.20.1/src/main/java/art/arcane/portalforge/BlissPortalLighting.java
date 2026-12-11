@@ -35,6 +35,9 @@ public final class BlissPortalLighting implements AutoCloseable {
     private final PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[ROWS];
 
     public static int captureTexture() { return active == null ? 0 : active.cache.bindImage(); }
+    public static int captureKeys() { return active == null ? 0 : active.cache.keys(); }
+    public static int previousCaptureColor() { return active == null ? 0 : active.cache.previousColor(); }
+    public static int previousCaptureKeys() { return active == null ? 0 : active.cache.previousKeys(); }
     private int lightingCounts;
     private int measuredFrames;
 
@@ -219,7 +222,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
             path.sourceRotation(), sharesSky, lights, rf, vapor, weather, visibleStyle.grade(),
-            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], PortalProjectionSamples.of(candidate, visibleStyle));
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], PortalProjectionSamples.of(candidate, visibleStyle, bindings[candidate.id()]));
     }
 
     private static int atmosphere(ResourceLocation dimension) {
