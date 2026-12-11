@@ -40,6 +40,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean READBACK_PROBE = Boolean.getBoolean("optics.portal.maskProbe");
     static final int MAX_VIEWS = 256;
+    private int nestedLimit;
     // Clip-space jitter uses the sample pattern in AuramBliss's TAA_jitter.glsl.
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
     private static final int[] TAA_Y = {-3, 3, 1, -5, 5, -1, 7, 7};
@@ -118,10 +119,24 @@ public final class BlissPortalMask implements AutoCloseable {
                 if (bounds.width() > 0 && bounds.height() > 0) {
                     var path = Path.enter(null, root, eye);
                     var quality = quality(root, path, aperture, projected, PortalSampling.NATIVE);
-                    apertures.add(new View(root, aperture, bounds, 0, path, null, 0, projected.footprint(), quality, projected.uvToPixel(), projected.volumeToPixel()));
+                    if (root.volume() != null && root.workshop() != null && root.workshop().portal().kind() == art.arcane.portalforge.api.AuthoredPortal.Kind.MIRROR) {
+                        var portal = root.workshop().portal();
+                        for (var facet : MirrorSurface.of(portal.blueprint())) {
+                            var part = new PortalViews.Root(root.source(),root.target(),root.wispy(),root.volume(),new WorkshopView(portal,facet));
+                            var surface = Aperture.of(part,eye,nextView);
+                            var box = surface.facetBounds(facet, portal);
+                            if (!box.intersects(frustum)) continue;
+                            var crop = box.project(viewProjection,width,height,scale,jitterX,jitterY,ProjectedAperture.VIEWPORT).bounds().intersect(bounds);
+                            if (crop.width() <= 0 || crop.height() <= 0) continue;
+                            apertures.add(new View(part,surface,crop,0,Path.enter(null,part,eye),null,0,
+                                projected.footprint(),quality,null,projected.volumeToPixel()));
+                            nextView++;
+                        }
+                    } else apertures.add(new View(root, aperture, bounds, 0, path, null, 0, projected.footprint(), quality, projected.uvToPixel(), projected.volumeToPixel()));
                 }
             }
         }
+        nestedLimit = nextView + MAX_VIEWS - PortalViews.MAX_ROOTS - 1;
         if (apertures.isEmpty()) {
             return;
         }
@@ -370,7 +385,7 @@ public final class BlissPortalMask implements AutoCloseable {
         if (parent.root().volume() != null) return; // A volume's view does not show further portals.
         var exit = parent.root().target();
         var links = ClientPortalViews.links(exit.opening().dimension());
-        if (links.isEmpty() || nextView > MAX_VIEWS) return;
+        if (links.isEmpty() || nextView > nestedLimit) return;
         var frustum = new FrustumIntersection(path.projection());
         Vec3 eye = new Vec3(path.eye().x(), path.eye().y(), path.eye().z());
         PortalSampling childCeiling = parent.quality();
@@ -383,7 +398,7 @@ public final class BlissPortalMask implements AutoCloseable {
         List<View> pending = new ArrayList<>();
         for (var published : links) {
             var link = WorkshopCarryClient.present(published);
-            if (nextView > MAX_VIEWS) break;
+            if (nextView > nestedLimit) break;
             UUID source = link.source().id();
             if (link.volume() != null || source.equals(exit.id())
                 || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
@@ -566,7 +581,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 var pose = candidate.root().workshop().portal().pose();
                 var offset = pose.worldVector(plan.localCenter());
                 hulls.draw(plan, aperture.x() - (float)offset.x, aperture.y() - (float)offset.y,
-                    aperture.z() - (float)offset.z, aperture.id(),pose);
+                    aperture.z() - (float)offset.z, aperture.id(),pose,candidate.root().workshop().facet());
             } else hulls.draw(aperture.volume().volume(), aperture.x() - aperture.halfWidth(), aperture.y() - aperture.halfHeight(),
                 aperture.z() - aperture.halfDepth(), aperture.id());
         } else {
@@ -816,12 +831,14 @@ public final class BlissPortalMask implements AutoCloseable {
                     break;
                 }
             }
-            var key = ByteBuffer.allocate(49);
+            var facet = link.workshop() == null ? null : link.workshop().facet();
+            var key = ByteBuffer.allocate(facet == null ? 49 : 53);
             if (parent != null) key.putLong(parent.key.getMostSignificantBits()).putLong(parent.key.getLeastSignificantBits());
             else key.position(16);
             key.putLong(source.id().getMostSignificantBits()).putLong(source.id().getLeastSignificantBits());
             key.putLong(link.target().id().getMostSignificantBits()).putLong(link.target().id().getLeastSignificantBits());
             key.put((byte) (front ? 1 : 0));
+            if (facet != null) key.putInt(facet.index);
             return new Path(UUID.nameUUIDFromBytes(key.array()), source.id(), front, parent, repeated,
                 parent == null ? 1 : parent.depth + 1);
         }
@@ -911,6 +928,13 @@ public final class BlissPortalMask implements AutoCloseable {
             double distance = Math.sqrt(x*x + y*y + z*z);
             double cosine = distance == 0 ? 1 : Math.abs(x*nx + y*ny + z*nz) / distance;
             return Math.toDegrees(Math.acos(Math.min(cosine, 1)));
+        }
+
+        Aperture facetBounds(MirrorSurface facet,art.arcane.portalforge.api.AuthoredPortal portal) {
+            var half = facet.max.subtract(facet.min).scale(0.5);
+            var shift = portal.pose().worldVector(facet.min.add(half).subtract(blueprint.localCenter()));
+            return new Aperture(x+(float)shift.x,y+(float)shift.y,z+(float)shift.z,tx,ty,tz,ux,uy,uz,nx,ny,nz,
+                (float)half.x,(float)half.y,(float)half.z,0,0,shape,seed,id,volume,blueprint);
         }
 
         boolean intersects(FrustumIntersection frustum) {

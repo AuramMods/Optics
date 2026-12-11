@@ -40,7 +40,13 @@ public final class PortalEllipsoid {
         return new Vec3(v.x, v.y, v.z);
     }
 
-    Vec3 normal(Vec3 point) {
+    /** Fitted surface point whose outward normal matches the supplied direction. */
+    public Vec3 support(Vec3 direction) {
+        var unit = basis.transformTranspose(new Vector3d(direction.x,direction.y,direction.z)).normalize();
+        return surface(new Vec3(unit.x,unit.y,unit.z));
+    }
+
+    public Vec3 normal(Vec3 point) {
         var local = unitVector(point.subtract(center));
         var n = inverse.transformTranspose(new Vector3d(local.x, local.y, local.z)).normalize();
         return new Vec3(n.x, n.y, n.z);

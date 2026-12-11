@@ -11,7 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** Bridges workshop objects to the same scene streaming, masks and lighting as API-created portals. */
-record WorkshopView(AuthoredPortal portal) {
+record WorkshopView(AuthoredPortal portal, MirrorSurface facet) {
+    WorkshopView(AuthoredPortal portal) { this(portal,null); }
+
     boolean inactive() {
         return switch (portal.kind()) {
             case MIRROR -> false;

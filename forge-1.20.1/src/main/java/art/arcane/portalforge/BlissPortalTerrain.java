@@ -465,6 +465,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var parent = candidate.parentScene();
             var eye = parent == null ? rootEye : parent.eye();
             double time = ClientPortalViews.animationTime();
+            if (root.workshop() != null && root.workshop().facet() != null)
+                return reflectSurface(root.workshop(),eye,projectionView,view);
             var source = PortalPose.of(root.source(), time);
             var target = root.mirror() ? source : PortalPose.of(root.target(), time);
             if (root.workshop() != null && root.workshop().portal().camera() != null)
@@ -506,6 +508,21 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 new Vec3d(clip.x, clip.y, clip.z), scale,
                 new Matrix4f(projectionView).mul(new Matrix4f(rotation)).scale(1.0F / scale),
                 rotation, new Matrix3f(view).mul(rotation), exit, false);
+        }
+
+        private static Destination reflectSurface(WorkshopView workshop, Vec3d eye, Matrix4fc projection, Matrix4fc view) {
+            var portal = workshop.portal();
+            var facet = workshop.facet();
+            var point = portal.pose().worldPoint(portal.blueprint(),facet.point);
+            var n = portal.pose().worldVector(facet.normal);
+            var plane = new Vec3d(point.x,point.y,point.z);
+            var normal = new Vec3d(n.x,n.y,n.z);
+            double side = eye.subtract(plane).dot(normal);
+            var reflected = eye.subtract(normal.multiply(2*side));
+            var matrix = new Matrix4f().reflection((float)n.x,(float)n.y,(float)n.z,0);
+            var rotation = new Matrix3f(matrix);
+            return new Destination(reflected,plane,normal.multiply(side >= 0 ? -1 : 1),1,
+                new Matrix4f(projection).mul(matrix),rotation,new Matrix3f(view).mul(rotation),plane,false);
         }
 
         /** Map the fixed camera frustum onto the entrance plane. Translating the observer changes the

@@ -57,8 +57,12 @@ final class PortalHulls implements AutoCloseable {
         draw(meshes.computeIfAbsent(volume, ignored -> build(volume)),x,y,z,id);
     }
 
-    void draw(PortalBlueprint plan, float x, float y, float z, int id, art.arcane.portalforge.api.WorkshopPose pose) {
+    void draw(PortalBlueprint plan, float x, float y, float z, int id, art.arcane.portalforge.api.WorkshopPose pose, MirrorSurface facet) {
         glUniform4f(rotation,(float)pose.x(),(float)pose.y(),(float)pose.z(),(float)pose.w());
+        if (facet != null) {
+            draw(meshes.computeIfAbsent(facet, ignored -> build(facet.vertices)),x,y,z,id);
+            return;
+        }
         if (plan.shape() == PortalBlueprint.Shape.VOLUMETRIC) {
             draw(meshes.computeIfAbsent(plan.markers(),ignored -> build(plan.markers())),x,y,z,id);
             return;
@@ -140,6 +144,10 @@ final class PortalHulls implements AutoCloseable {
                 faces.add((float)v.x); faces.add((float)v.y); faces.add((float)v.z);
             }
         });
+        return build(faces);
+    }
+
+    private static Mesh build(it.unimi.dsi.fastutil.floats.FloatArrayList faces) {
         var mesh = new Mesh();
         mesh.vertices = faces.size()/3;
         var data = MemoryUtil.memAllocFloat(faces.size());

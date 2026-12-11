@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument("scene", choices=("carry", "link"))
+parser.add_argument("scene", choices=("carry", "link", "mirrors"))
 parser.add_argument("work", type=Path)
 args = parser.parse_args()
 log = (args.work / "console.log").read_text()
@@ -17,8 +17,17 @@ if args.scene == "carry":
     assert poses[2] == poses[3], poses
     for action in ("wheel", "left"):
         assert f"OPTICS_WORKSHOP_INPUT {action} consumed=true" in log
-else:
+elif args.scene == "link":
     for name in ("Atrium", "Gallery"):
         assert re.search(rf"^OPTICS_WORKSHOP_QA {name} PORTAL CUBIC markers=20 peer=[0-9a-f-]{{36}}", log, re.M)
     assert re.search(r"minecraft/MinecraftServer\]: .*\[Server\] OPTICS_WORKSHOP_CROSSED$", log, re.M)
+else:
+    from PIL import Image
+    for name,shape in [("Corner","CUBIC"),("Curved","PARABOLIC")]:
+        assert f"OPTICS_WORKSHOP_QA {name} MIRROR {shape} markers=64" in log
+    for frame, colors in [("cube-corner","og"),("cube-east","gg"),("cube-south","oo"),("curved","og")]:
+        with Image.open(args.work / "minecraft/bliss-frames" / (frame+".png")) as im:
+            for x, color in zip([0.46,0.54],colors):
+                r,g,b = im.convert("RGB").getpixel((int(im.width*x),int(im.height*.4)))
+                assert (r > 2*g and g > b) if color == "o" else (g > 2*r and r > b), (frame,x,r,g,b)
 print(f"Verified workshop {args.scene} in {args.work}")

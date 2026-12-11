@@ -31,7 +31,7 @@ final class PortalFrameCache implements AutoCloseable {
     record RayMap(Matrix3f direction, Vector3f offset, Vector3f eyeDelta) {}
 
     private static final class Image {
-        final PortalRefreshClock clock = new PortalRefreshClock();
+        Schedule schedule = new Schedule();
         final Set<UUID> demand = new HashSet<>(), descendants = new HashSet<>();
         final Map<UUID, PortalViews.Root> dependencies = new HashMap<>();
         Slot slot;
@@ -105,6 +105,11 @@ final class PortalFrameCache implements AutoCloseable {
         }
     }
 
+    private static final class Schedule {
+        final PortalRefreshClock clock = new PortalRefreshClock();
+        long seen, published = -1;
+    }
+    private final Map<UUID,Schedule> mirrorSchedules = new HashMap<>();
     private final Map<UUID, Image> images = new HashMap<>();
     private Slot pool;
     private int texture, keys, volumeFaces, previousColor, previousKeys, width, height;
@@ -138,6 +143,7 @@ final class PortalFrameCache implements AutoCloseable {
             image.slot.release();
             return true;
         });
+        mirrorSchedules.values().removeIf(s -> frame - s.seen >= 120);
         if (images.isEmpty() && texture != 0) releaseAtlas();
     }
 
@@ -166,7 +172,10 @@ final class PortalFrameCache implements AutoCloseable {
             image.slot = slot;
             images.put(id, image);
         }
-        boolean due = image.clock.due(frame, nanos, sampling.ratio(), sampling.maximumHz());
+        if (view.root().workshop() != null && view.root().workshop().facet() != null)
+            image.schedule = mirrorSchedules.computeIfAbsent(source, ignored -> new Schedule());
+        image.schedule.seen = frame;
+        boolean due = image.schedule.clock.due(frame, nanos, sampling.ratio(), sampling.maximumHz());
         boolean visibleLastFrame = image.lastSeen == frame - 1;
         image.lastSeen = frame;
         if (surfaceLock && view.volumeToPixel() != null && volumeFaces == 0) volumeFaces = allocate(GL_R32UI);
@@ -306,7 +315,10 @@ final class PortalFrameCache implements AutoCloseable {
             if (!image.pending) continue;
             image.pending = false;
             if (bound) {
-                image.clock.publish(frame);
+                if (image.schedule.published != frame) {
+                    image.schedule.clock.publish(frame);
+                    image.schedule.published = frame;
+                }
                 if (image.priorWrite != 0) {
                     double interval = (nanos - image.priorWrite) * 1e-9;
                     image.averageInterval = image.averageInterval == 0 ? interval : 0.8 * image.averageInterval + 0.2 * interval;
@@ -428,6 +440,7 @@ final class PortalFrameCache implements AutoCloseable {
 
     @Override public void close() {
         images.clear();
+        mirrorSchedules.clear();
         releaseAtlas();
         level = null;
         bound = writing = false;

@@ -32,7 +32,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
     final PortalFrameCache cache = new PortalFrameCache();
-    private final PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[ROWS];
+    private PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[ROWS];
 
     public static int captureVolumeFaces() { return active == null ? 0 : active.cache.volumeFaces(); }
     public static int captureTexture() { return active == null ? 0 : active.cache.bindImage(); }
@@ -79,9 +79,19 @@ public final class BlissPortalLighting implements AutoCloseable {
             }
         }
     }
-    void capture(int id, PortalFrameCache.Binding binding) { bindings[id] = binding; }
+    void capture(int id, PortalFrameCache.Binding binding) {
+        reserve(id);
+        bindings[id] = binding;
+    }
 
-    private final Context[] current = new Context[ROWS];
+    private void reserve(int id) {
+        if (id < current.length) return;
+        int size = Integer.highestOneBit(id) * 2;
+        current = Arrays.copyOf(current,size);
+        bindings = Arrays.copyOf(bindings,size);
+    }
+
+    private Context[] current = new Context[ROWS];
     private final ContextTable[] tables = {new ContextTable(), new ContextTable()};
     private final Map<ResourceLocation, Integer> atmospheres = new HashMap<>();
     private Frame published;
@@ -222,7 +232,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         double tick = ClientPortalViews.animationTime();
         float instability = style.instability().map(signal -> signal.at(tick)).orElse(0F);
         var visibleStyle = PortalStyleScreen.preview(source, style);
-        int kind = candidate.root().volume() != null ? 3 : candidate.root().mirror() ? 2 : 1;
+        int kind = candidate.root().mirror() ? 2 : candidate.root().volume() != null ? 3 : 1;
         var parent = current[candidate.parentId()];
         var samples = PortalProjectionSamples.of(candidate, visibleStyle, bindings[candidate.id()], cache.displayTime(),
             parent == null ? null : parent.samples());
@@ -269,6 +279,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     }
 
     void black(BlissPortalMask.View candidate) {
+        reserve(candidate.id());
         int kind = candidate.root().mirror() ? 2 : 1;
         current[candidate.id()] = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
             true, candidate.path().key(), 0, null, candidate.parentId(), candidate.entryPlane(), 0, null,
@@ -298,10 +309,14 @@ public final class BlissPortalLighting implements AutoCloseable {
     }
 
     private static final class ContextTable implements AutoCloseable {
-        private final Context[] resident = new Context[ROWS];
+        private Context[] resident = new Context[ROWS];
         private int texture;
 
         private void uploadChanges(Context[] current) {
+            if (resident.length != current.length) {
+                close();
+                resident = new Context[current.length];
+            }
             if (Arrays.equals(current, resident)) return;
             int unpackBuffer = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
             int rowLength = glGetInteger(GL_UNPACK_ROW_LENGTH);
@@ -317,9 +332,9 @@ public final class BlissPortalLighting implements AutoCloseable {
                     glBindTexture(GL_TEXTURE_2D, texture);
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
                     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                    var empty = MemoryUtil.memCallocFloat(COLUMNS * ROWS * 4);
+                    var empty = MemoryUtil.memCallocFloat(COLUMNS * current.length * 4);
                     try {
-                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, COLUMNS, ROWS, 0, GL_RGBA, GL_FLOAT, empty);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, COLUMNS, current.length, 0, GL_RGBA, GL_FLOAT, empty);
                     } finally {
                         MemoryUtil.memFree(empty);
                     }
@@ -327,7 +342,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                     glBindTexture(GL_TEXTURE_2D, texture);
                 }
                 var row = stack.mallocFloat(COLUMNS * 4);
-                for (int index = 1; index < ROWS; index++) {
+                for (int index = 1; index < current.length; index++) {
                     Context before = resident[index];
                     Context target = current[index];
                     if (Objects.equals(before, target)) {
