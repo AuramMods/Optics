@@ -1,3 +1,4 @@
+# Use first person for the fixed pixel sample coordinates; workshop-polish exercises shoulder cameras.
 server gamemode spectator @p
 server gamerule doDaylightCycle false
 server time set noon
@@ -21,6 +22,7 @@ pipeline-audit stop
 snapshot pack=AuramBliss dimension=minecraft:overworld
 server execute positioned 5 81 8 run optics style nearest fps 3
 wait 2
+frames held-history
 server optics_editor_qa sampleHistory
 capture still-a
 wait 1

@@ -16,6 +16,10 @@ def quality(work):
     log = (work / 'console.log').read_text()
     assert 'depth=5 cycle=true gl=0' in log
     assert re.search(r'QA_PIPELINE presentations=[1-9]\d* mismatches=0', log)
+    history = [(float(fade), float(interval), int(texture)) for fade, interval, texture in
+               re.findall(r'OPTICS_QA_HISTORY fade=(\S+) interval=(\S+) previous=(\d+)', log)]
+    assert any(fade == 0.1 and interval > 0 and texture > 0 for fade, interval, texture in history), history
+    assert any(fade == 0 for fade, _, _ in history), history
     a = frame(work, 'still-a').crop((475, 270, 811, 505))
     b = frame(work, 'still-b').crop((475, 270, 811, 505))
     drift = ImageStat.Stat(ImageChops.difference(a, b)).mean
@@ -29,8 +33,8 @@ def quality(work):
     sharp, soft = map(horizontal_contrast, ('still-a', 'gaussian-grid'))
     assert sharp > 3 and 0.4 < soft < sharp * 0.75, (sharp, soft)
     for suffix in 'abc':
-        # Two dark mirrors with moving edges and a held outer image. Exclude the sky above them.
-        patch = frame(work, 'night-wisps-' + suffix).crop((355, 239, 925, 445))
+        # Include the opening and all four edges of the dark outer mirror.
+        patch = frame(work, 'night-wisps-' + suffix).crop((330, 110, 948, 552))
         bright = sum(min(rgb) > 185 for rgb in patch.getdata())
         assert bright < 12, (suffix, bright)
     print('Four reflections, fifth terminated; stationary 3 Hz grid mean channel drift', drift,
@@ -53,7 +57,16 @@ def workshop(work):
         red = sum(r > 30 and r > 1.6 * max(g, b) for r, g, b in pixels)
         yellow = sum(r > 65 and g > 45 and r < 2*g and min(r, g) > 1.7*b for r, g, b in pixels)
         assert (max(red, yellow) < 100 if name.endswith('removed') else min(red, yellow) > 1500), (name, red, yellow)
-    print('Third-person and shoulder camera markers, live and frozen wisps, and both deletion paths passed.')
+    # The diamond shoulders spread when the animated player crouches. Translation of the
+    # camera alone would preserve the horizontal span of the chestplate.
+    shoulder_widths = []
+    for pose in ('animated-player', 'crouching-player'):
+        armor = frame(work, pose).crop((585, 300, 695, 505))
+        xs = [i % armor.width for i, (r, g, b) in enumerate(armor.getdata()) if b > 90 and g > 80 and min(g, b) > r * 1.45]
+        assert len(xs) > 100, (pose, len(xs))
+        shoulder_widths.append(max(xs) - min(xs) + 1)
+    assert shoulder_widths[1] >= shoulder_widths[0] + 3, shoulder_widths
+    print('Camera markers, preview wisps and deletion passed. Standing/crouching armor widths:', shoulder_widths)
 
 
 if __name__ == '__main__':
