@@ -96,7 +96,8 @@ public final class AuthoringQa {
             "mapped volume position");
         var inherited = portals.renderStyle(exit);
         require(inherited.inherited(), "new endpoint inherits style");
-        var display = PortalRenderStyle.pixelGrid(48, 64).withCadence(new PortalRenderStyle.MaxFps(30));
+        var display = PortalRenderStyle.pixelGrid(48, 64).withCadence(new PortalRenderStyle.MaxFps(30))
+            .withImageEffects(art.arcane.portalforge.api.PortalImageEffects.CLEAR.withWarp(0, 12, 2));
         var changed = portals.setRenderStyle(exit, display);
         require(changed.equals(portals.setRenderStyle(exit, display)), "equal writes preserve revision");
         require(portals.renderStyle(pair.first().id()).inherited(), "styles independent between paired ends");

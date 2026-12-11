@@ -236,8 +236,19 @@ public final class BlissPortalMask implements AutoCloseable {
         var previous = areas.get(path.key());
         double coverage = PortalSampling.stableCoverage(projection.footprint().coverage(), previous == null ? 0 : previous.fraction());
         areas.put(path.key(), new AreaHistory(coverage, queryFrame));
-        var adaptive = PortalSampling.adaptive(coverage);
+        var adaptive = style.qualityCurve().at(coverage);
         double density = style.sampling() instanceof PortalRenderStyle.Density fixed ? fixed.scale() : adaptive.density();
+        if (style.sampling() instanceof PortalRenderStyle.Grid grid && projection.uvToPixel() != null) {
+            var m = projection.uvToPixel();
+            var center = m.transform(new Vector3f(0.5f, 0.5f, 1));
+            if (center.z > 0.001f) {
+                double x = center.x / center.z, y = center.y / center.z;
+                double pixelsPerU = Math.hypot(m.m00() - x * m.m02(), m.m01() - y * m.m02()) / center.z;
+                double pixelsPerV = Math.hypot(m.m10() - x * m.m12(), m.m11() - y * m.m12()) / center.z;
+                // Preserve the finer axis for non-square artist grids. Every child inherits this ceiling.
+                density = Math.min(1, Math.max(grid.columns() / pixelsPerU, grid.rows() / pixelsPerV));
+            }
+        }
         double ratio = style.cadence() instanceof PortalRenderStyle.FrameRatio fixed ? fixed.ratio()
             : style.cadence() == PortalRenderStyle.Rate.COVERAGE ? adaptive.ratio() : 1;
         double hz = style.cadence() instanceof PortalRenderStyle.MaxFps cap ? cap.hz() : Double.POSITIVE_INFINITY;
@@ -666,6 +677,13 @@ public final class BlissPortalMask implements AutoCloseable {
 
     record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query, Path path,
                 BlissPortalTerrain.Destination parentScene, int parentId, ProjectedAperture footprint, PortalSampling quality, Matrix3f uvToPixel) {
+        double incidenceDegrees() {
+            var a = aperture;
+            double distance = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+            double cosine = distance == 0 ? 1 : Math.abs(a.x * a.nx + a.y * a.ny + a.z * a.nz) / distance;
+            return Math.toDegrees(Math.acos(Math.min(cosine, 1)));
+        }
+
         int id() {
             return aperture.id();
         }
@@ -767,6 +785,11 @@ public final class BlissPortalMask implements AutoCloseable {
                 var origin = pixel(clip[0], width, height, scale, jitterX, jitterY);
                 var right = pixel(clip[1], width, height, scale, jitterX, jitterY).sub(origin);
                 var up = pixel(clip[2], width, height, scale, jitterX, jitterY).sub(origin);
+                float uInset = amplitude / (2 * (halfWidth + amplitude));
+                float vInset = amplitude / (2 * (halfHeight + amplitude));
+                origin.fma(uInset, right).fma(vInset, up);
+                right.mul(1 - 2 * uInset);
+                up.mul(1 - 2 * vInset);
                 uvToPixel = new Matrix3f().setColumn(0, right).setColumn(1, up).setColumn(2, origin);
             }
             if (crossesEye) return new Projection(new Bounds(0, 0, width, height), footprint, uvToPixel);

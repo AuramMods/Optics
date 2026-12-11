@@ -3,7 +3,8 @@ package art.arcane.portalforge.api;
 import java.util.Objects;
 
 /** Appearance of the destination viewed through one source endpoint or volume. */
-public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadence, Hold hold, Grade grade, PortalOutline outline) {
+public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadence, Hold hold, Grade grade, PortalOutline outline,
+                                PortalQualityCurve qualityCurve, PortalImageEffects imageEffects) {
     public enum Filter { FILTERED, NEAREST }
     public enum Hold { DEPTH_REPROJECTED, SURFACE_LOCKED }
 
@@ -51,6 +52,10 @@ public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadenc
         this(sampling, filter, cadence, hold, grade, PortalOutline.SMOOTH);
     }
 
+    public PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadence, Hold hold, Grade grade, PortalOutline outline) {
+        this(sampling, filter, cadence, hold, grade, outline, PortalQualityCurve.DEFAULT, PortalImageEffects.CLEAR);
+    }
+
     public PortalRenderStyle {
         Objects.requireNonNull(sampling);
         Objects.requireNonNull(filter);
@@ -58,6 +63,8 @@ public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadenc
         Objects.requireNonNull(hold);
         Objects.requireNonNull(grade);
         Objects.requireNonNull(outline);
+        Objects.requireNonNull(qualityCurve);
+        Objects.requireNonNull(imageEffects);
     }
 
     public static final PortalRenderStyle ADAPTIVE = new PortalRenderStyle(Automatic.COVERAGE, Filter.FILTERED,
@@ -69,26 +76,34 @@ public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadenc
     }
 
     public PortalRenderStyle withSampling(Sampling value) {
-        return new PortalRenderStyle(value, filter, cadence, hold, grade, outline);
+        return new PortalRenderStyle(value, filter, cadence, hold, grade, outline, qualityCurve, imageEffects);
     }
 
     public PortalRenderStyle withFilter(Filter value) {
-        return new PortalRenderStyle(sampling, value, cadence, hold, grade, outline);
+        return new PortalRenderStyle(sampling, value, cadence, hold, grade, outline, qualityCurve, imageEffects);
     }
 
     public PortalRenderStyle withCadence(Cadence value) {
-        return new PortalRenderStyle(sampling, filter, value, hold, grade, outline);
+        return new PortalRenderStyle(sampling, filter, value, hold, grade, outline, qualityCurve, imageEffects);
     }
 
     public PortalRenderStyle withHold(Hold value) {
-        return new PortalRenderStyle(sampling, filter, cadence, value, grade, outline);
+        return new PortalRenderStyle(sampling, filter, cadence, value, grade, outline, qualityCurve, imageEffects);
     }
 
     public PortalRenderStyle withGrade(Grade value) {
-        return new PortalRenderStyle(sampling, filter, cadence, hold, value, outline);
+        return new PortalRenderStyle(sampling, filter, cadence, hold, value, outline, qualityCurve, imageEffects);
     }
 
     public PortalRenderStyle withOutline(PortalOutline value) {
-        return new PortalRenderStyle(sampling, filter, cadence, hold, grade, value);
+        return new PortalRenderStyle(sampling, filter, cadence, hold, grade, value, qualityCurve, imageEffects);
+    }
+
+    public PortalRenderStyle withQualityCurve(PortalQualityCurve curve) {
+        return new PortalRenderStyle(sampling, filter, cadence, hold, grade, outline, curve, imageEffects);
+    }
+
+    public PortalRenderStyle withImageEffects(PortalImageEffects effects) {
+        return new PortalRenderStyle(sampling, filter, cadence, hold, grade, outline, qualityCurve, effects);
     }
 }

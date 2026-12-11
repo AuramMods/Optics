@@ -121,3 +121,25 @@ An outline grid controls the steps along a circle, ring, or animated edge. A mas
 ```
 
 A mask named `examplemod:flecks` loads from `assets/examplemod/textures/portal_masks/flecks.png`. Alpha values from 128 to 255 reveal the destination. A missing or loading mask reveals the source scene. A bit grid reads rows from top to bottom and the high bit first, padding each row to a byte. For Java callers use `style.withOutline(style.outline().withMask(new PortalOutline.Texture(id)))` or `new PortalOutline.Bits(width, height, hex)`.
+
+### Tune image softness and refresh by screen coverage
+
+The small, medium and large curve points use fractions of the original viewport. The operator editor displays those fractions as percentages. Set each point's linear density, refresh ratio and blur in internal pixels. For example, the following uses 60% density and half-rate refresh when the opening covers 1% of the screen.
+
+```mcfunction
+/optics style nearest curve medium 0.01 0.6 0.5 1
+/optics style nearest grazing 45 80 3
+/optics style nearest haze bbccee 0.12
+/optics style nearest warp 0 12 0.75
+```
+
+The grazing effect ramps from zero at 45° off the surface normal to three pixels of blur at 80°. Haze mixes a color into the destination before parent fog. The warp example leaves a stable portal clear and gives a fully unstable portal up to 12 pixels of distortion at 0.75 Hz. An operator can preview these controls under **Image → Edit coverage curve** and **Effects** in `/optics style edit nearest`.
+
+```java
+var base = portals.renderStyle(entranceId).style();
+var curve = base.qualityCurve().withPoint(PortalQualityCurve.Size.MEDIUM,
+    new PortalQualityCurve.Point(0.01f, 0.6f, 0.5f, 1f));
+var effects = base.imageEffects().withGrazing(45, 80, 3)
+    .withHaze(0xbbccee, 0.12f).withWarp(0, 12, 0.75f);
+portals.setRenderStyle(entranceId, base.withQualityCurve(curve).withImageEffects(effects));
+```

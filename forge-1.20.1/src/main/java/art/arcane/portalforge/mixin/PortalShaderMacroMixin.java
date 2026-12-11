@@ -14,7 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class PortalShaderMacroMixin {
     @Inject(method = "createStandardEnvironmentDefines", at = @At("RETURN"), cancellable = true)
     private static void optics$exposePortalSupport(CallbackInfoReturnable<ImmutableList<StringPair>> callback) {
-        callback.setReturnValue(ImmutableList.<StringPair>builder().addAll(callback.getReturnValue())
-            .add(new StringPair("AURAM_OPTICS_PORTALS", "1")).add(new StringPair("AURAM_OPTICS_FRAME_CACHE", "1")).build());
+        var defines = ImmutableList.<StringPair>builder().addAll(callback.getReturnValue())
+            .add(new StringPair("AURAM_OPTICS_PORTALS", "1")).add(new StringPair("AURAM_OPTICS_FRAME_CACHE", "1")).add(new StringPair("AURAM_OPTICS_SAMPLE_GRID", "1"));
+        if (Boolean.getBoolean("optics.portal.lightingProbe")) defines.add(new StringPair("OPTICS_LIGHTING_PROBE", "1"));
+        callback.setReturnValue(defines.build());
     }
 }

@@ -2,6 +2,8 @@ package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalInstability;
 import art.arcane.portalforge.api.PortalOutline;
+import art.arcane.portalforge.api.PortalQualityCurve;
+import art.arcane.portalforge.api.PortalImageEffects;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
 import net.minecraft.nbt.CompoundTag;
@@ -36,7 +38,41 @@ final class PortalStyleCodec {
             tag.putInt("maskHeight", bits.height());
             tag.putString("maskBits", bits.hex());
         } else if (style.outline().mask() instanceof PortalOutline.Texture texture) tag.putString("maskTexture", texture.id().toString());
+        if (!style.qualityCurve().equals(PortalQualityCurve.DEFAULT)) {
+            var curve = new CompoundTag();
+            curve.put("small", point(style.qualityCurve().small()));
+            curve.put("medium", point(style.qualityCurve().medium()));
+            curve.put("large", point(style.qualityCurve().large()));
+            tag.put("curve", curve);
+        }
+        var fx = style.imageEffects();
+        if (!fx.equals(PortalImageEffects.CLEAR)) {
+            var effects = new CompoundTag();
+            effects.putFloat("blur", fx.blur());
+            effects.putFloat("grazingStart", fx.grazingStart());
+            effects.putFloat("grazingEnd", fx.grazingEnd());
+            effects.putFloat("grazingBlur", fx.grazingBlur());
+            effects.putInt("hazeRgb", fx.hazeRgb());
+            effects.putFloat("haze", fx.haze());
+            effects.putFloat("warp", fx.warp());
+            effects.putFloat("instabilityWarp", fx.instabilityWarp());
+            effects.putFloat("warpHz", fx.warpHz());
+            tag.put("imageEffects", effects);
+        }
         return tag;
+    }
+
+    private static CompoundTag point(PortalQualityCurve.Point value) {
+        var tag = new CompoundTag();
+        tag.putFloat("coverage", value.coverage());
+        tag.putFloat("density", value.density());
+        tag.putFloat("ratio", value.ratio());
+        tag.putFloat("blur", value.blur());
+        return tag;
+    }
+
+    private static PortalQualityCurve.Point point(CompoundTag tag) {
+        return new PortalQualityCurve.Point(tag.getFloat("coverage"), tag.getFloat("density"), tag.getFloat("ratio"), tag.getFloat("blur"));
     }
 
     static PortalRenderStyle read(CompoundTag tag) {
@@ -53,8 +89,19 @@ final class PortalStyleCodec {
         if (tag.contains("maskBits")) outline = outline.withMask(new PortalOutline.Bits(
             tag.getInt("maskWidth"), tag.getInt("maskHeight"), tag.getString("maskBits")));
         else if (tag.contains("maskTexture")) outline = outline.withMask(new PortalOutline.Texture(new ResourceLocation(tag.getString("maskTexture"))));
+        var curve = PortalQualityCurve.DEFAULT;
+        if (tag.contains("curve")) {
+            var c = tag.getCompound("curve");
+            curve = new PortalQualityCurve(point(c.getCompound("small")), point(c.getCompound("medium")), point(c.getCompound("large")));
+        }
+        var effects = PortalImageEffects.CLEAR;
+        if (tag.contains("imageEffects")) {
+            var e = tag.getCompound("imageEffects");
+            effects = new PortalImageEffects(e.getFloat("blur"), e.getFloat("grazingStart"), e.getFloat("grazingEnd"),
+                e.getFloat("grazingBlur"), e.getInt("hazeRgb"), e.getFloat("haze"), e.getFloat("warp"), e.getFloat("instabilityWarp"), e.getFloat("warpHz"));
+        }
         return new PortalRenderStyle(sampling, Filter.valueOf(tag.getString("filter")), cadence,
-            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline);
+            Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects);
     }
 
     static CompoundTag writeSignal(PortalInstability signal) {

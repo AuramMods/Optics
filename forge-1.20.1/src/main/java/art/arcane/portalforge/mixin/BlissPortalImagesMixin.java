@@ -20,6 +20,7 @@ abstract class BlissPortalImagesMixin {
     @Inject(method = "addRenderTargetImages", at = @At("HEAD"))
     private static void optics$bindCapture(ImageHolder images, Supplier<ImmutableSet<Integer>> flipped,
                                            RenderTargets targets, CallbackInfo callback) {
+        images.addTextureImage(BlissPortalLighting::lightingProbeImage, InternalTextureFormat.R32UI, "opticsLightingCounts");
         images.addTextureImage(BlissPortalLighting::captureTexture, InternalTextureFormat.RGBA32F, "opticsCaptureAtlas");
     }
 }

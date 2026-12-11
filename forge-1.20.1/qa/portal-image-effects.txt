@@ -1,0 +1,46 @@
+# Matched square apertures at the same angular size, followed by a camera approach.
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set 6000
+server weather clear
+server gamemode spectator @p
+server execute in minecraft:overworld run tp @p 2000.5 179.88 2010.5 180 0
+wait 8
+server execute in minecraft:overworld run forceload add 1984 1984 2063 2031
+server execute in minecraft:overworld run fill 1990 178 1990 2010 192 2025 minecraft:air
+server execute in minecraft:overworld run fill 2030 178 1990 2050 192 2020 minecraft:air
+server execute in minecraft:overworld run fill 2032 178 1996 2048 190 1996 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2032 178 2004 2048 190 2004 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2040 178 1996 2040 190 1996 minecraft:yellow_concrete
+server execute in minecraft:overworld run fill 2040 178 2004 2040 190 2004 minecraft:yellow_concrete
+hide-hud
+wait 5
+server execute in minecraft:overworld run optics create 2000 181 2000 south 2040 181 2000 north 2 2
+server execute in minecraft:overworld positioned 2000 181 2000 run optics edge nearest plain
+server execute in minecraft:overworld run tp @p 2001 180.38 2006.5 180 0
+server execute positioned 2000 181 2000 run optics style nearest preset clear
+wait 8
+capture fx-clear
+server execute positioned 2000 181 2000 run optics style nearest haze 00ff00 0.9
+wait 4
+capture fx-haze
+server execute positioned 2000 181 2000 run optics style nearest haze 00ff00 0
+server execute positioned 2000 181 2000 run optics style nearest blur 8
+wait 4
+capture fx-blur
+server execute positioned 2000 181 2000 run optics style nearest blur 0
+server execute positioned 2000 181 2000 run optics style nearest warp 24 0 0
+wait 4
+capture fx-warp
+server execute positioned 2000 181 2000 run optics style nearest warp 0 0 1
+server execute positioned 2000 181 2000 run optics style nearest grazing 1 30 8
+server execute in minecraft:overworld run tp @p 2004 180.38 2006.5 152 0
+wait 4
+capture fx-grazing
+server execute positioned 2000 181 2000 run optics style nearest grazing 1 30 0
+wait 4
+capture fx-oblique-clear
+server execute positioned 2000 181 2000 run optics style nearest preset adaptive
+server execute positioned 2000 181 2000 run optics style nearest curve medium 0.0247 0.5 1 0
+wait 6
+capture fx-curve

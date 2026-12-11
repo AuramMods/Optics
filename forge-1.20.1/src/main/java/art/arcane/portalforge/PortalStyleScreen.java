@@ -2,6 +2,8 @@ package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalOutline;
+import art.arcane.portalforge.api.PortalQualityCurve;
+import art.arcane.portalforge.api.PortalQualityCurve.Point;
 import net.minecraft.resources.ResourceLocation;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
 import art.arcane.portalforge.api.PortalStyleState;
@@ -26,6 +28,9 @@ final class PortalStyleScreen extends Screen {
     private boolean pending;
     private boolean conflict;
     private boolean unavailable;
+    private enum EffectPage { COLOR, SOFTNESS, HAZE, WARP }
+    private EffectPage effectPage = EffectPage.COLOR;
+    private PortalQualityCurve.Size point;
     private Tab tab = Tab.IMAGE;
     private final Map<Integer, String> labels = new LinkedHashMap<>();
     private final Map<String, String> errors = new LinkedHashMap<>();
@@ -96,10 +101,10 @@ final class PortalStyleScreen extends Screen {
         }
         row = 61;
         switch (tab) {
-            case IMAGE -> imageFields();
+            case IMAGE -> { if (point == null) imageFields(); else curveFields(); }
             case OUTLINE -> outlineFields();
             case REFRESH -> refreshFields();
-            case EFFECTS -> gradeFields();
+            case EFFECTS -> effectFields();
         }
         button(8, height - 43, 184, conflict ? "Reload server values" : opened.target() == null ? "Use adaptive default" : "Inherit server default",
             () -> {
@@ -139,6 +144,7 @@ final class PortalStyleScreen extends Screen {
             field("Density", "" + density.scale(), v -> change(draft.withSampling(new Density(Float.parseFloat(v)))));
         choice("Filter", draft.filter() == Filter.NEAREST ? "Nearest" : "Filtered",
             () -> change(draft.withFilter(draft.filter() == Filter.NEAREST ? Filter.FILTERED : Filter.NEAREST)));
+        button(8, row, 184, "Edit coverage curve", () -> { point = PortalQualityCurve.Size.SMALL; rebuildWidgets(); });
     }
 
     private void outlineFields() {
@@ -196,6 +202,51 @@ final class PortalStyleScreen extends Screen {
         boolean locked = draft.hold() == Hold.SURFACE_LOCKED;
         choice("Held image", locked ? "Surface-locked" : "Reprojected",
             () -> change(draft.withHold(locked ? Hold.DEPTH_REPROJECTED : Hold.SURFACE_LOCKED)));
+    }
+
+    private void curveFields() {
+        var curve = draft.qualityCurve();
+        choice("Footprint", switch (point) { case SMALL -> "Small"; case MEDIUM -> "Medium"; case LARGE -> "Large"; },
+            () -> point = switch (point) { case SMALL -> PortalQualityCurve.Size.MEDIUM; case MEDIUM -> PortalQualityCurve.Size.LARGE; case LARGE -> PortalQualityCurve.Size.SMALL; });
+        var v = curve.point(point);
+        number("Screen %", v.coverage() * 100, x -> editPoint(q -> new Point(x / 100, q.density(), q.ratio(), q.blur())));
+        number("Density", v.density(), x -> editPoint(q -> new Point(q.coverage(), x, q.ratio(), q.blur())));
+        number("Frame ratio", v.ratio(), x -> editPoint(q -> new Point(q.coverage(), q.density(), x, q.blur())));
+        number("Blur (px)", v.blur(), x -> editPoint(q -> new Point(q.coverage(), q.density(), q.ratio(), x)));
+        button(8, row, 184, "Back to image", () -> { point = null; rebuildWidgets(); });
+    }
+
+    private void editPoint(java.util.function.UnaryOperator<Point> edit) {
+        var curve = draft.qualityCurve();
+        change(draft.withQualityCurve(curve.withPoint(point, edit.apply(curve.point(point)))));
+    }
+
+    private void number(String label, float value, Consumer<Float> edit) {
+        field(label, Float.toString(value), text -> edit.accept(Float.parseFloat(text)));
+    }
+
+    private void effectFields() {
+        choice("Effect", switch (effectPage) { case COLOR -> "Color"; case SOFTNESS -> "Softness"; case HAZE -> "Haze"; case WARP -> "Warp"; },
+            () -> effectPage = switch (effectPage) { case COLOR -> EffectPage.SOFTNESS; case SOFTNESS -> EffectPage.HAZE; case HAZE -> EffectPage.WARP; case WARP -> EffectPage.COLOR; });
+        var fx = draft.imageEffects();
+        switch (effectPage) {
+            case COLOR -> gradeFields();
+            case SOFTNESS -> {
+                number("Blur (px)", fx.blur(), x -> change(draft.withImageEffects(draft.imageEffects().withBlur(x))));
+                number("Start angle", fx.grazingStart(), x -> change(draft.withImageEffects(draft.imageEffects().withGrazing(x, draft.imageEffects().grazingEnd(), draft.imageEffects().grazingBlur()))));
+                number("End angle", fx.grazingEnd(), x -> change(draft.withImageEffects(draft.imageEffects().withGrazing(draft.imageEffects().grazingStart(), x, draft.imageEffects().grazingBlur()))));
+                number("Grazing blur", fx.grazingBlur(), x -> change(draft.withImageEffects(draft.imageEffects().withGrazing(draft.imageEffects().grazingStart(), draft.imageEffects().grazingEnd(), x))));
+            }
+            case HAZE -> {
+                field("Haze RGB", "%06x".formatted(fx.hazeRgb()), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(PortalStyleCommands.rgb(x), draft.imageEffects().haze()))));
+                number("Strength", fx.haze(), x -> change(draft.withImageEffects(draft.imageEffects().withHaze(draft.imageEffects().hazeRgb(), x))));
+            }
+            case WARP -> {
+                number("Warp (px)", fx.warp(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(x, draft.imageEffects().instabilityWarp(), draft.imageEffects().warpHz()))));
+                number("Unstable (px)", fx.instabilityWarp(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(draft.imageEffects().warp(), x, draft.imageEffects().warpHz()))));
+                number("Speed (Hz)", fx.warpHz(), x -> change(draft.withImageEffects(draft.imageEffects().withWarp(draft.imageEffects().warp(), draft.imageEffects().instabilityWarp(), x))));
+            }
+        }
     }
 
     private void gradeFields() {

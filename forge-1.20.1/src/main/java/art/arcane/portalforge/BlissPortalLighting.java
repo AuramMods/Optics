@@ -24,7 +24,7 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 37;
+    private static final int COLUMNS = 37 + PortalProjectionSamples.COLUMNS;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
     private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
@@ -35,7 +35,40 @@ public final class BlissPortalLighting implements AutoCloseable {
     private final PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[ROWS];
 
     public static int captureTexture() { return active == null ? 0 : active.cache.bindImage(); }
-    public void finishCaptures() { cache.publish(); }
+    private int lightingCounts;
+    private int measuredFrames;
+
+    public static int lightingProbeImage() {
+        if (active == null) return 0;
+        if (active.lightingCounts == 0) {
+            active.lightingCounts = org.lwjgl.opengl.GL45C.glCreateTextures(GL_TEXTURE_2D);
+            org.lwjgl.opengl.GL45C.glTextureStorage2D(active.lightingCounts, 1, GL_R32UI, 3, 1);
+            active.clearLightingCounts();
+        }
+        return active.lightingCounts;
+    }
+
+    private void clearLightingCounts() {
+        org.lwjgl.opengl.GL44C.glClearTexImage(lightingCounts, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, (java.nio.IntBuffer) null);
+    }
+
+    public void finishCaptures() {
+        cache.publish();
+        if (lightingCounts != 0 && active == this && ++measuredFrames % 60 == 0) {
+            org.lwjgl.opengl.GL42C.glMemoryBarrier(org.lwjgl.opengl.GL42C.GL_TEXTURE_UPDATE_BARRIER_BIT);
+            int pack = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            try (var stack = MemoryStack.stackPush()) {
+                var counts = stack.mallocInt(3);
+                org.lwjgl.opengl.GL45C.glGetTextureImage(lightingCounts, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, counts);
+                com.mojang.logging.LogUtils.getLogger().info("Optics lighting samples shaded={} reconstructed={} held={} frames=60 gl={}",
+                    counts.get(0), counts.get(1), counts.get(2), glGetError());
+                clearLightingCounts();
+            } finally {
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
+            }
+        }
+    }
     void capture(int id, PortalFrameCache.Binding binding) { bindings[id] = binding; }
 
     private final Context[] current = new Context[ROWS];
@@ -178,14 +211,15 @@ public final class BlissPortalLighting implements AutoCloseable {
         var style = ClientPortalViews.style(source);
         double tick = ClientPortalViews.animationTime();
         float instability = style.instability().map(signal -> signal.at(tick)).orElse(0F);
+        var visibleStyle = PortalStyleScreen.preview(source, style);
         int kind = candidate.root().volume() != null ? 3 : candidate.root().mirror() ? 2 : 1;
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
-            path.sourceRotation(), sharesSky, lights, rf, vapor, weather, PortalStyleScreen.preview(source, style).grade(),
-            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()]);
+            path.sourceRotation(), sharesSky, lights, rf, vapor, weather, visibleStyle.grade(),
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], PortalProjectionSamples.of(candidate, visibleStyle));
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -212,7 +246,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         int kind = candidate.root().mirror() ? 2 : 1;
         current[candidate.id()] = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
             true, candidate.path().key(), 0, null, candidate.parentId(), candidate.entryPlane(), 0, null,
-            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind, null);
+            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind, null, null);
     }
 
     void publish(BlissPortalMask mask) {
@@ -365,11 +399,18 @@ public final class BlissPortalLighting implements AutoCloseable {
             rendering = null;
         }
         cache.close();
+        glDeleteTextures(lightingCounts);
+        lightingCounts = 0;
         glDeleteTextures(emptyOwnerTexture);
         emptyOwnerTexture = 0;
         for (var table : tables) table.close();
         published = null;
         previous = null;
+    }
+
+    static float linear(int channel) {
+        float srgb = (channel & 255) / 255.0F;
+        return srgb <= 0.04045F ? srgb / 12.92F : (float) Math.pow((srgb + 0.055F) / 1.055F, 2.4);
     }
 
     private record Layout(int width, int height, float scale) {}
@@ -381,7 +422,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
                            int atmosphere, Matrix3f toSource, boolean sharesSky, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
                            PortalVaporLighting.Sample vapor, Vector4f weather, PortalRenderStyle.Grade grade,
-                           float coverage, float instability, int kind, PortalFrameCache.Binding capture) {
+                           float coverage, float instability, int kind, PortalFrameCache.Binding capture, PortalProjectionSamples samples) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -477,11 +518,9 @@ public final class BlissPortalLighting implements AutoCloseable {
                     row.put(rays.eyeDelta().x).put(rays.eyeDelta().y).put(rays.eyeDelta().z).put(0);
                 }
             }
-        }
-
-        private static float linear(int channel) {
-            float srgb = (channel & 255) / 255.0F;
-            return srgb <= 0.04045F ? srgb / 12.92F : (float) Math.pow((srgb + 0.055F) / 1.055F, 2.4);
+            if (samples == null) {
+                for (int i = 0; i < PortalProjectionSamples.COLUMNS * 4; i++) row.put(0);
+            } else samples.write(row);
         }
 
         private static void writePathBits(FloatBuffer row, long bits) {

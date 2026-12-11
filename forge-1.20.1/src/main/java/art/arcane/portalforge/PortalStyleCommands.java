@@ -5,6 +5,7 @@ import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalRenderStyle.*;
 import art.arcane.portalforge.api.PortalService;
 import art.arcane.portalforge.api.PortalOutline;
+import art.arcane.portalforge.api.PortalQualityCurve;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import art.arcane.portalforge.api.PortalStyleState;
 import com.mojang.brigadier.arguments.FloatArgumentType;
@@ -90,12 +91,39 @@ final class PortalStyleCommands {
         root.then(literal("tint").then(argument("rgb", StringArgumentType.word()).executes(c -> edit(c, target,
             (ctx, s) -> {
                 String rgb = StringArgumentType.getString(ctx, "rgb");
-                if (!rgb.matches("[0-9A-Fa-f]{6}")) throw new IllegalArgumentException("Use six hex digits for RGB.");
-                return s.withGrade(new Grade(Integer.parseInt(rgb, 16), s.grade().desaturation(), s.grade().exposure()));
+                return s.withGrade(new Grade(rgb(rgb), s.grade().desaturation(), s.grade().exposure()));
             }))));
         root.then(number("desaturation", 0, 1, target, (s, x) -> s.withGrade(new Grade(s.grade().rgb(), x, s.grade().exposure()))));
         root.then(number("exposure", -12, 12, target, (s, x) -> s.withGrade(new Grade(s.grade().rgb(), s.grade().desaturation(), x))));
+        root.then(number("blur", 0, 8, target, (s, x) -> s.withImageEffects(s.imageEffects().withBlur(x))));
+        root.then(literal("grazing").then(argument("start", FloatArgumentType.floatArg(0, 90))
+            .then(argument("end", FloatArgumentType.floatArg(0, 90)).then(argument("pixels", FloatArgumentType.floatArg(0, 8))
+            .executes(c -> edit(c, target, (ctx, s) -> s.withImageEffects(s.imageEffects().withGrazing(
+                value(ctx, "start"), value(ctx, "end"), value(ctx, "pixels")))))))));
+        root.then(literal("haze").then(argument("rgb", StringArgumentType.word()).then(argument("strength", FloatArgumentType.floatArg(0, 1))
+            .executes(c -> edit(c, target, (ctx, s) -> s.withImageEffects(s.imageEffects().withHaze(
+                rgb(StringArgumentType.getString(ctx, "rgb")), value(ctx, "strength"))))))));
+        root.then(literal("warp").then(argument("pixels", FloatArgumentType.floatArg(0, 32))
+            .then(argument("instabilityPixels", FloatArgumentType.floatArg(0, 32)).then(argument("hz", FloatArgumentType.floatArg(0, 20))
+            .executes(c -> edit(c, target, (ctx, s) -> s.withImageEffects(s.imageEffects().withWarp(
+                value(ctx, "pixels"), value(ctx, "instabilityPixels"), value(ctx, "hz")))))))));
+        var curve = literal("curve");
+        for (var size : PortalQualityCurve.Size.values()) {
+            curve.then(literal(size.name().toLowerCase(java.util.Locale.ROOT))
+                .then(argument("area", FloatArgumentType.floatArg(0, 1)).then(argument("density", FloatArgumentType.floatArg(0, 1))
+                .then(argument("ratio", FloatArgumentType.floatArg(0, 1)).then(argument("blur", FloatArgumentType.floatArg(0, 8))
+                .executes(c -> edit(c, target, (ctx, s) -> s.withQualityCurve(s.qualityCurve().withPoint(size, new PortalQualityCurve.Point(
+                    value(ctx, "area"), value(ctx, "density"), value(ctx, "ratio"), value(ctx, "blur")))))))))));
+        }
+        root.then(curve);
         return root;
+    }
+
+    private static float value(CommandContext<CommandSourceStack> c, String key) { return FloatArgumentType.getFloat(c, key); }
+
+    static int rgb(String text) {
+        if (!text.matches("[0-9A-Fa-f]{6}")) throw new IllegalArgumentException("Use six hex digits for RGB.");
+        return Integer.parseInt(text, 16);
     }
 
     private interface Mutation {
