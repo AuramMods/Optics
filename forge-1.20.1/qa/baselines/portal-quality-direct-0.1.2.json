@@ -1,0 +1,1504 @@
+{
+  "fixture": "portal-quality.txt",
+  "packCommit": "6da383a0d0598d017579f30d9eaf8c2bff67d723",
+  "shaderTreeSha256": "3aa75fc11084e6ea0f79701b92f3d82a1c5d7c9729b4974e9e04fd307ea9ddbe",
+  "sha256": {
+    "OpticsPortals-0.1.2.jar": "e7c53c17c2edcde96f494bc12a9405c07cc5f5cb6c8d42117031bea11da836c7",
+    "neo-voxy-0.4.63-beta.1.jar": "6098bf5bb3529853540bc49ea845593ad112967a9ebfceb7bafb72822f06e051",
+    "oculus-mc1.20.1-1.8.0.jar": "0945df0cba0f62b3901dd80c3268e5311b770ece78c78037a45db12ac0425fef",
+    "AuramBliss.txt": "a1840265b9aa9bae29d8611d9ba3a7d45e7b9debad7a46b189dccb7465766a76",
+    "optics-history-profile-probe.jar": "d295a07f5b818e66f4687f03a3c9967c25c6b0015b8366963a330edec7db21ef"
+  },
+  "viewport": [
+    1280,
+    720
+  ],
+  "internalScale": 0.85,
+  "maxFps": 60,
+  "nearChunks": 5,
+  "secondsPerSceneWarmup": "see replay",
+  "foregroundActivations": 0,
+  "notes": "Single run of the direct renderer. Concurrent filesystem activity overlapped the end of this run. Repeat matched timings before selecting defaults.",
+  "scenes": {
+    "home": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 19.325,
+        "p95Ms": 25.549,
+        "p99Ms": 40.679
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 17.922,
+        "p95Ms": 24.293,
+        "p99Ms": 37.962
+      },
+      "frameSha256": "afdd42161070b65a7a501d196001c3afe4836580a0c68f3faa2fb25db6c3ec0d",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.106,
+          "p95Ms": 0.159,
+          "p99Ms": 0.241
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.141,
+          "p95Ms": 0.215,
+          "p99Ms": 0.306
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.011,
+          "p99Ms": 0.021
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.015,
+          "p99Ms": 0.019
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 0.866,
+          "p95Ms": 1.008,
+          "p99Ms": 1.162
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.001,
+          "p99Ms": 0.105
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.172,
+          "p95Ms": 0.244,
+          "p99Ms": 0.585
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 1.941,
+          "p95Ms": 2.096,
+          "p99Ms": 2.125
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.117,
+          "p95Ms": 0.188,
+          "p99Ms": 0.363
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.033
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.042,
+          "p95Ms": 0.059,
+          "p99Ms": 0.067
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.005,
+          "p99Ms": 0.016
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.018,
+          "p95Ms": 0.03,
+          "p99Ms": 0.036
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.846,
+          "p95Ms": 0.914,
+          "p99Ms": 1.09
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.022
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.013,
+          "p95Ms": 0.029,
+          "p99Ms": 0.038
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.042,
+          "p95Ms": 0.061,
+          "p99Ms": 0.067
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 0.868,
+          "p95Ms": 1.013,
+          "p99Ms": 1.165
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.208,
+          "p95Ms": 0.288,
+          "p99Ms": 0.398
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.094,
+          "p95Ms": 0.122,
+          "p99Ms": 0.222
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.069,
+          "p95Ms": 0.148,
+          "p99Ms": 0.346
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 6.864,
+          "p95Ms": 7.641,
+          "p99Ms": 7.885
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 2.193,
+          "p95Ms": 2.768,
+          "p99Ms": 3.632
+        }
+      }
+    },
+    "one-at-ten": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 20.047,
+        "p95Ms": 27.627,
+        "p99Ms": 73.536
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 18.818,
+        "p95Ms": 25.47,
+        "p99Ms": 72.595
+      },
+      "frameSha256": "d84a816fd0f27ed75d8a2eeb6bb9cb95588a3ea3014a827ef9460390db755a3f",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.094,
+          "p95Ms": 0.11,
+          "p99Ms": 0.242
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.126,
+          "p95Ms": 0.161,
+          "p99Ms": 0.297
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.009,
+          "p99Ms": 0.036
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.014,
+          "p99Ms": 0.069
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 0.971,
+          "p95Ms": 1.101,
+          "p99Ms": 1.172
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.014,
+          "p99Ms": 0.032
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.152,
+          "p95Ms": 0.206,
+          "p99Ms": 0.387
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 1.559,
+          "p95Ms": 1.709,
+          "p99Ms": 1.806
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.102,
+          "p95Ms": 0.153,
+          "p99Ms": 0.192
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.028,
+          "p95Ms": 0.039,
+          "p99Ms": 0.082
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.008,
+          "p99Ms": 0.037
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.052
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.004,
+          "p95Ms": 0.016,
+          "p99Ms": 0.027
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.684,
+          "p95Ms": 0.727,
+          "p99Ms": 0.928
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.025,
+          "p95Ms": 0.042,
+          "p99Ms": 0.108
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.028,
+          "p95Ms": 0.039,
+          "p99Ms": 0.082
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 0.975,
+          "p95Ms": 1.101,
+          "p99Ms": 1.172
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.2,
+          "p95Ms": 0.308,
+          "p99Ms": 0.366
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.082,
+          "p95Ms": 0.118,
+          "p99Ms": 0.14
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.068,
+          "p95Ms": 0.12,
+          "p99Ms": 0.269
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 8.083,
+          "p95Ms": 9.174,
+          "p99Ms": 9.495
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 3.902,
+          "p95Ms": 4.839,
+          "p99Ms": 5.35
+        }
+      }
+    },
+    "two-at-twenty": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 22.364,
+        "p95Ms": 28.67,
+        "p99Ms": 37.842
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 20.403,
+        "p95Ms": 25.422,
+        "p99Ms": 28.79
+      },
+      "frameSha256": "7045959a1f842a798d105c95ccbadfd2cd21091f00c4c659a13fb8e2f59f2209",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.098,
+          "p95Ms": 0.149,
+          "p99Ms": 0.375
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.145,
+          "p95Ms": 0.285,
+          "p99Ms": 0.365
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.017,
+          "p99Ms": 0.054
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.01,
+          "p99Ms": 0.141
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 1.276,
+          "p95Ms": 1.421,
+          "p99Ms": 1.579
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.002
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.222,
+          "p95Ms": 0.34,
+          "p99Ms": 0.53
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 1.63,
+          "p95Ms": 1.767,
+          "p99Ms": 1.942
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.117,
+          "p95Ms": 0.173,
+          "p99Ms": 0.297
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.059
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.036,
+          "p95Ms": 0.054,
+          "p99Ms": 0.06
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.008,
+          "p99Ms": 0.026
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.062
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.013,
+          "p95Ms": 0.023,
+          "p99Ms": 0.029
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.784,
+          "p95Ms": 0.956,
+          "p99Ms": 1.035
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.004
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.033,
+          "p95Ms": 0.053,
+          "p99Ms": 0.088
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.037,
+          "p95Ms": 0.054,
+          "p99Ms": 0.086
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 1.276,
+          "p95Ms": 1.449,
+          "p99Ms": 1.581
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.2,
+          "p95Ms": 0.314,
+          "p99Ms": 0.408
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.098,
+          "p95Ms": 0.128,
+          "p99Ms": 0.294
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.079,
+          "p95Ms": 0.2,
+          "p99Ms": 0.299
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 9.112,
+          "p95Ms": 10.353,
+          "p99Ms": 12.321
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 4.289,
+          "p95Ms": 5.525,
+          "p99Ms": 7.433
+        }
+      }
+    },
+    "five-percent": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 31.844,
+        "p95Ms": 42.296,
+        "p99Ms": 46.18
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 29.688,
+        "p95Ms": 35.711,
+        "p99Ms": 38.003
+      },
+      "frameSha256": "a025e1055435aef904ce9c518f3e14cc47a043d252ec0a7383a83bfff4af538d",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.099,
+          "p95Ms": 0.153,
+          "p99Ms": 0.333
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.13,
+          "p95Ms": 0.157,
+          "p99Ms": 0.253
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.009,
+          "p99Ms": 0.051
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.005,
+          "p99Ms": 0.126
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 0.63,
+          "p95Ms": 0.743,
+          "p99Ms": 0.818
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.004,
+          "p99Ms": 0.026
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.153,
+          "p95Ms": 0.259,
+          "p99Ms": 0.467
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 1.509,
+          "p95Ms": 1.728,
+          "p99Ms": 1.914
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.099,
+          "p95Ms": 0.195,
+          "p99Ms": 0.275
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.076
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.034,
+          "p95Ms": 0.053,
+          "p99Ms": 0.056
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.001,
+          "p99Ms": 0.014
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.018
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.006,
+          "p95Ms": 0.02,
+          "p99Ms": 0.201
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.664,
+          "p95Ms": 0.745,
+          "p99Ms": 0.911
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.012
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.048,
+          "p95Ms": 0.074,
+          "p99Ms": 0.082
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.034,
+          "p95Ms": 0.054,
+          "p99Ms": 0.056
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 0.631,
+          "p95Ms": 0.748,
+          "p99Ms": 0.904
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.205,
+          "p95Ms": 0.316,
+          "p99Ms": 0.389
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.097,
+          "p95Ms": 0.183,
+          "p99Ms": 0.251
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.065,
+          "p95Ms": 0.129,
+          "p99Ms": 0.695
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 7.729,
+          "p95Ms": 8.915,
+          "p99Ms": 10.167
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 3.905,
+          "p95Ms": 4.699,
+          "p99Ms": 5.797
+        }
+      }
+    },
+    "large": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 41.38,
+        "p95Ms": 61.64,
+        "p99Ms": 137.665
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 36.941,
+        "p95Ms": 42.116,
+        "p99Ms": 49.908
+      },
+      "frameSha256": "79eddedd886edb124abafb7894fef06081dd3e00d5f3b66bbb3fc60a9051543a",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.1,
+          "p95Ms": 0.17,
+          "p99Ms": 0.236
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.143,
+          "p95Ms": 0.196,
+          "p99Ms": 0.486
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.095,
+          "p99Ms": 0.3
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.139,
+          "p99Ms": 1.064
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 0.652,
+          "p95Ms": 1.067,
+          "p99Ms": 1.474
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.016,
+          "p99Ms": 0.133
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.204,
+          "p95Ms": 0.347,
+          "p99Ms": 1.004
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 1.552,
+          "p95Ms": 2.685,
+          "p99Ms": 3.386
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.103,
+          "p95Ms": 0.198,
+          "p99Ms": 0.268
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.025,
+          "p99Ms": 0.119
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.09,
+          "p95Ms": 0.16,
+          "p99Ms": 0.48
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.017,
+          "p99Ms": 0.178
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.097
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.009,
+          "p95Ms": 0.058,
+          "p99Ms": 0.271
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.701,
+          "p95Ms": 1.152,
+          "p99Ms": 1.46
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.067
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.098
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.136,
+          "p95Ms": 0.29,
+          "p99Ms": 0.827
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.091,
+          "p95Ms": 0.178,
+          "p99Ms": 0.658
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 0.652,
+          "p95Ms": 1.186,
+          "p99Ms": 1.799
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.206,
+          "p95Ms": 0.375,
+          "p99Ms": 1.892
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.109,
+          "p95Ms": 0.219,
+          "p99Ms": 0.751
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.067,
+          "p95Ms": 0.135,
+          "p99Ms": 0.233
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 9.251,
+          "p95Ms": 14.485,
+          "p99Ms": 44.079
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 4.98,
+          "p95Ms": 8.556,
+          "p99Ms": 33.3
+        }
+      }
+    },
+    "oblique": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 24.366,
+        "p95Ms": 35.141,
+        "p99Ms": 53.101
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 21.651,
+        "p95Ms": 27.085,
+        "p99Ms": 29.405
+      },
+      "frameSha256": "ea4f823bce977368ebe56a1e8702cc37e8d66237a6464d2027833feb231bf956",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.101,
+          "p95Ms": 0.209,
+          "p99Ms": 0.281
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.138,
+          "p95Ms": 0.201,
+          "p99Ms": 0.323
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.011,
+          "p99Ms": 0.094
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.007,
+          "p99Ms": 0.017
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 0.77,
+          "p95Ms": 0.851,
+          "p99Ms": 0.951
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.02,
+          "p99Ms": 0.068
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.18,
+          "p95Ms": 0.23,
+          "p99Ms": 0.517
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 1.836,
+          "p95Ms": 1.963,
+          "p99Ms": 2.118
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.124,
+          "p95Ms": 0.186,
+          "p99Ms": 0.29
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.091
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.046,
+          "p95Ms": 0.066,
+          "p99Ms": 0.103
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.013,
+          "p99Ms": 0.204
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.016,
+          "p95Ms": 0.028,
+          "p99Ms": 0.039
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.802,
+          "p95Ms": 0.858,
+          "p99Ms": 1.01
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.016
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.018
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.05,
+          "p95Ms": 0.079,
+          "p99Ms": 0.169
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.048,
+          "p95Ms": 0.075,
+          "p99Ms": 0.204
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 0.772,
+          "p95Ms": 0.851,
+          "p99Ms": 0.951
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.211,
+          "p95Ms": 0.278,
+          "p99Ms": 0.395
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.104,
+          "p95Ms": 0.249,
+          "p99Ms": 0.457
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.07,
+          "p95Ms": 0.247,
+          "p99Ms": 0.332
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 8.996,
+          "p95Ms": 10.679,
+          "p99Ms": 12.188
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 4.467,
+          "p95Ms": 6.013,
+          "p99Ms": 7.891
+        }
+      }
+    },
+    "occluded": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 19.466,
+        "p95Ms": 27.577,
+        "p99Ms": 67.05
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 17.773,
+        "p95Ms": 23.884,
+        "p99Ms": 26.801
+      },
+      "frameSha256": "ece87187b52bc6367bf12e13dcb3f3cbc7d9ff5ebdcc38f47d648220480ba0bf",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.104,
+          "p95Ms": 0.161,
+          "p99Ms": 0.25
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.342,
+          "p95Ms": 0.462,
+          "p99Ms": 0.585
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.039,
+          "p95Ms": 0.145,
+          "p99Ms": 0.284
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.085,
+          "p95Ms": 0.178,
+          "p99Ms": 0.282
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 0.869,
+          "p95Ms": 1.134,
+          "p99Ms": 1.298
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.003
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.436,
+          "p95Ms": 0.77,
+          "p99Ms": 0.886
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 0.05,
+          "p95Ms": 0.203,
+          "p99Ms": 0.323
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.115,
+          "p95Ms": 0.164,
+          "p99Ms": 0.198
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.14
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.06,
+          "p95Ms": 0.193,
+          "p99Ms": 0.464
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.002,
+          "p95Ms": 0.134,
+          "p99Ms": 0.166
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.101,
+          "p99Ms": 0.131
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.121,
+          "p95Ms": 0.16,
+          "p99Ms": 0.331
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.79,
+          "p95Ms": 0.999,
+          "p99Ms": 1.473
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.013
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.06,
+          "p95Ms": 0.087,
+          "p99Ms": 0.095
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.064,
+          "p95Ms": 0.277,
+          "p99Ms": 0.589
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 0.948,
+          "p95Ms": 1.242,
+          "p99Ms": 1.529
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.201,
+          "p95Ms": 0.276,
+          "p99Ms": 0.398
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.108,
+          "p95Ms": 0.16,
+          "p99Ms": 0.351
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.066,
+          "p95Ms": 0.121,
+          "p99Ms": 0.233
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 6.357,
+          "p95Ms": 7.566,
+          "p99Ms": 12.81
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 2.843,
+          "p95Ms": 3.663,
+          "p99Ms": 7.659
+        }
+      }
+    },
+    "offscreen": {
+      "frameMs": {
+        "samples": 90,
+        "medianMs": 32.47,
+        "p95Ms": 253.649,
+        "p99Ms": 5005.298
+      },
+      "renderThreadCpuMs": {
+        "samples": 90,
+        "medianMs": 22.773,
+        "p95Ms": 187.63,
+        "p99Ms": 1762.87
+      },
+      "frameSha256": "b207f7f426a5e66eae72e19c03c7afd954be54ebc4bc587b4741d5b319790575",
+      "gpuPassMs": {
+        "draw/composite": {
+          "samples": 90,
+          "medianMs": 0.102,
+          "p95Ms": 0.468,
+          "p99Ms": 5.476
+        },
+        "draw/composite1": {
+          "samples": 90,
+          "medianMs": 0.135,
+          "p95Ms": 0.656,
+          "p99Ms": 14.197
+        },
+        "draw/composite10": {
+          "samples": 90,
+          "medianMs": 0.001,
+          "p95Ms": 0.158,
+          "p99Ms": 1.667
+        },
+        "draw/composite11": {
+          "samples": 90,
+          "medianMs": 0.004,
+          "p95Ms": 0.133,
+          "p99Ms": 0.173
+        },
+        "draw/composite12": {
+          "samples": 90,
+          "medianMs": 0.717,
+          "p95Ms": 1.109,
+          "p99Ms": 3.449
+        },
+        "draw/composite13": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.035,
+          "p99Ms": 0.193
+        },
+        "draw/composite2": {
+          "samples": 90,
+          "medianMs": 0.174,
+          "p95Ms": 0.29,
+          "p99Ms": 3.445
+        },
+        "draw/composite3": {
+          "samples": 90,
+          "medianMs": 1.475,
+          "p95Ms": 2.848,
+          "p99Ms": 9.954
+        },
+        "draw/composite4": {
+          "samples": 90,
+          "medianMs": 0.107,
+          "p95Ms": 0.23,
+          "p99Ms": 0.306
+        },
+        "draw/composite5": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.016,
+          "p99Ms": 2.44
+        },
+        "draw/composite6": {
+          "samples": 90,
+          "medianMs": 0.038,
+          "p95Ms": 0.137,
+          "p99Ms": 1.219
+        },
+        "draw/composite7": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.156,
+          "p99Ms": 2.23
+        },
+        "draw/composite8": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.115,
+          "p99Ms": 1.534
+        },
+        "draw/composite9": {
+          "samples": 90,
+          "medianMs": 0.017,
+          "p95Ms": 0.16,
+          "p99Ms": 1.346
+        },
+        "draw/deferred": {
+          "samples": 90,
+          "medianMs": 0.73,
+          "p95Ms": 1.448,
+          "p99Ms": 44.418
+        },
+        "draw/deferred1": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.082,
+          "p99Ms": 4.694
+        },
+        "draw/deferred2": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.377,
+          "p99Ms": 2.978
+        },
+        "draw/final": {
+          "samples": 90,
+          "medianMs": 0.016,
+          "p95Ms": 0.144,
+          "p99Ms": 0.564
+        },
+        "group/rf-bloom": {
+          "samples": 90,
+          "medianMs": 0.039,
+          "p95Ms": 0.271,
+          "p99Ms": 2.994
+        },
+        "group/rf-sharp-streaks": {
+          "samples": 90,
+          "medianMs": 0.761,
+          "p95Ms": 1.212,
+          "p99Ms": 3.543
+        },
+        "stage/lpv-occupancy": {
+          "samples": 90,
+          "medianMs": 0.217,
+          "p95Ms": 0.741,
+          "p99Ms": 1.504
+        },
+        "stage/lpv-occupancy-terrain": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/lpv-propagation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/rf-preparation": {
+          "samples": 90,
+          "medianMs": 0.0,
+          "p95Ms": 0.0,
+          "p99Ms": 0.0
+        },
+        "stage/shadows": {
+          "samples": 90,
+          "medianMs": 0.108,
+          "p95Ms": 0.385,
+          "p99Ms": 1.511
+        },
+        "stage/voxy-shadows": {
+          "samples": 90,
+          "medianMs": 0.064,
+          "p95Ms": 0.123,
+          "p99Ms": 0.38
+        },
+        "world": {
+          "samples": 90,
+          "medianMs": 6.916,
+          "p95Ms": 12.899,
+          "p99Ms": 1853.012
+        },
+        "world/other": {
+          "samples": 90,
+          "medianMs": 2.746,
+          "p95Ms": 6.452,
+          "p99Ms": 1755.715
+        }
+      }
+    }
+  }
+}
