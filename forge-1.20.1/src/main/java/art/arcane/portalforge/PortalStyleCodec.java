@@ -31,6 +31,7 @@ final class PortalStyleCodec {
         tag.putInt("tint", style.grade().rgb());
         tag.putFloat("desaturation", style.grade().desaturation());
         tag.putFloat("exposure", style.grade().exposure());
+        if (style.outline().classification() == PortalOutline.Classification.TILES) tag.putBoolean("coverageTiles", true);
         style.outline().steps().ifPresent(grid -> {
             tag.putInt("stepColumns", grid.columns());
             tag.putInt("stepRows", grid.rows());
@@ -106,6 +107,7 @@ final class PortalStyleCodec {
         else if (tag.contains("ratio")) cadence = new FrameRatio(tag.getFloat("ratio"));
         else if (tag.getBoolean("everyFrame")) cadence = Rate.EVERY_FRAME;
         var outline = PortalOutline.SMOOTH;
+        if (tag.getBoolean("coverageTiles")) outline = outline.withClassification(PortalOutline.Classification.TILES);
         if (tag.contains("stepColumns")) outline = outline.withSteps(tag.getInt("stepColumns"), tag.getInt("stepRows"));
         if (tag.contains("maskBits")) outline = outline.withMask(new PortalOutline.Bits(
             tag.getInt("maskWidth"), tag.getInt("maskHeight"), tag.getString("maskBits")));

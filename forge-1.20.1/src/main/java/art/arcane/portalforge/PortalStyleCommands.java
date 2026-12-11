@@ -64,6 +64,11 @@ final class PortalStyleCommands {
             .then(argument("rows", IntegerArgumentType.integer(1, 4096)).executes(c -> edit(c, target, (ctx, style) ->
                 style.withSampling(new Grid(IntegerArgumentType.getInteger(ctx, "columns"), IntegerArgumentType.getInteger(ctx, "rows"))))))));
         root.then(literal("sampling").then(literal("auto").executes(c -> edit(c, target, (ctx, s) -> s.withSampling(Automatic.COVERAGE)))));
+        var classification = literal("classification");
+        for (var mode : PortalOutline.Classification.values())
+            classification.then(literal(mode.name().toLowerCase(java.util.Locale.ROOT)).executes(c -> edit(c, target,
+                (ctx, s) -> s.withOutline(s.outline().withClassification(mode)))));
+        root.then(classification);
         root.then(literal("outline")
             .then(literal("smooth").executes(c -> edit(c, target, (ctx, s) -> s.withOutline(s.outline().smoothEdges()))))
             .then(literal("steps").then(argument("columns", IntegerArgumentType.integer(1, 4096))

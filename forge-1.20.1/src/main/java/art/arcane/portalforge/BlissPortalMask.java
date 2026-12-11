@@ -67,6 +67,8 @@ public final class BlissPortalMask implements AutoCloseable {
 
     private final PortalShapeTextures shapes = new PortalShapeTextures();
     private final PortalMaskTextures masks = new PortalMaskTextures();
+    private final PortalCoverageTiles tiles = new PortalCoverageTiles();
+    private int tileLayout;
     private final PortalHulls hulls = new PortalHulls();
     private int probeFrames;
     private int nextView;
@@ -183,8 +185,30 @@ public final class BlissPortalMask implements AutoCloseable {
                 glUniform1f(uniforms.scale(), scale);
                 glUniform1f(uniforms.time(), time);
                 glUniform2f(uniforms.jitter(), jitterX, jitterY);
-                for (View candidate : apertures) {
-                    if (candidate.aperture().volume() == null) drawCandidate(candidate);
+                View sole = apertures.size() == 1 ? apertures.get(0) : null;
+                int classes = sole == null ? 0 : classify(sole, viewProjection, stack);
+                glUseProgram(program);
+                if (classes == 0) {
+                    glUniform3i(tileLayout, 0, 0, 0);
+                    for (View candidate : apertures) {
+                        if (candidate.aperture().volume() == null) drawCandidate(candidate);
+                    }
+                } else {
+                    glActiveTexture(GL_TEXTURE5);
+                    int oldTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+                    int oldSampler = glGetInteger(GL_SAMPLER_BINDING);
+                    try {
+                        glBindTexture(GL_TEXTURE_2D, classes);
+                        glBindSampler(5, 0);
+                        glUniform3i(tileLayout, sole.bounds().x(), sole.bounds().y(), PortalCoverageTiles.EDGE);
+                        drawCandidate(sole);
+                        if (TILE_CHECK && queryFrame % 40 == 0) checkTiles(sole, stack);
+                    } finally {
+                        glUniform3i(tileLayout, 0, 0, 0);
+                        glBindTexture(GL_TEXTURE_2D, oldTexture);
+                        glBindSampler(5, oldSampler);
+                        glActiveTexture(GL_TEXTURE0);
+                    }
                 }
                 boolean hullsBound = false;
                 for (View candidate : apertures) {
@@ -400,6 +424,67 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
+    private int classify(View view, Matrix4fc projection, MemoryStack stack) {
+        var a = view.aperture();
+        var matrix = view.uvToPixel();
+        if (matrix == null || !a.shape().isFull() || view.root().source().host() != null
+            || Math.abs(matrix.determinant()) < 1e-5f) return 0;
+        var source = view.root().source().id();
+        var outline = PortalStyleScreen.preview(source, ClientPortalViews.style(source)).outline();
+        if (outline.classification() != PortalOutline.Classification.TILES
+            || outline.mask() != PortalOutline.Full.INSTANCE || outline.steps().isPresent()) return 0;
+        var center = projection.transform(new Vector4f(a.x, a.y, a.z, 1));
+        var right = projection.transform(new Vector4f(a.tx, a.ty, a.tz, 0)).mul(2 * a.halfWidth);
+        var up = projection.transform(new Vector4f(a.ux, a.uy, a.uz, 0)).mul(2 * a.halfHeight);
+        if (center.w - (Math.abs(right.w) + Math.abs(up.w)) * 0.5f < 0.01f) return 0;
+        var z = new Vector3f(right.z, up.z, center.z - (right.z + up.z) * 0.5f);
+        return tiles.classify(view.bounds(), matrix, z, a.amplitude / (2 * a.halfWidth) + 0.0001f,
+            a.amplitude / (2 * a.halfHeight) + 0.0001f, stack);
+    }
+
+    private static final boolean TILE_CHECK = Boolean.getBoolean("optics.portal.compareTiles");
+
+    // Replay the identical raster sample, jitter, occluders and plane with the exact program branch.
+    private void checkTiles(View view, MemoryStack stack) {
+        var bounds = view.bounds();
+        int count = Math.multiplyExact(bounds.width(), bounds.height());
+        var before = MemoryUtil.memAllocInt(count);
+        var after = MemoryUtil.memAllocInt(count);
+        var beforeZ = MemoryUtil.memAllocFloat(count);
+        var afterZ = MemoryUtil.memAllocFloat(count);
+        int pack = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+        int row = glGetInteger(GL_PACK_ROW_LENGTH), rows = glGetInteger(GL_PACK_SKIP_ROWS), skip = glGetInteger(GL_PACK_SKIP_PIXELS);
+        int alignment = glGetInteger(GL_PACK_ALIGNMENT);
+        try {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+            glReadPixels(bounds.x(), bounds.y(), bounds.width(), bounds.height(), GL_RED_INTEGER, GL_UNSIGNED_INT, before);
+            glReadPixels(bounds.x(), bounds.y(), bounds.width(), bounds.height(), GL_DEPTH_COMPONENT, GL_FLOAT, beforeZ);
+            glClearBufferuiv(GL_COLOR, 0, stack.ints(0, 0, 0, 0));
+            glClearBufferfv(GL_DEPTH, 0, stack.floats(1));
+            glUniform3i(tileLayout, 0, 0, 0);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glReadPixels(bounds.x(), bounds.y(), bounds.width(), bounds.height(), GL_RED_INTEGER, GL_UNSIGNED_INT, after);
+            glReadPixels(bounds.x(), bounds.y(), bounds.width(), bounds.height(), GL_DEPTH_COMPONENT, GL_FLOAT, afterZ);
+            LOGGER.info("Optics tile comparison pixels={} ownerMismatch={} depthMismatch={} gl={}",
+                count, before.mismatch(after), beforeZ.mismatch(afterZ), glGetError());
+        } finally {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
+            glPixelStorei(GL_PACK_ROW_LENGTH, row);
+            glPixelStorei(GL_PACK_SKIP_ROWS, rows);
+            glPixelStorei(GL_PACK_SKIP_PIXELS, skip);
+            glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+            MemoryUtil.memFree(before);
+            MemoryUtil.memFree(after);
+            MemoryUtil.memFree(beforeZ);
+            MemoryUtil.memFree(afterZ);
+        }
+    }
+
     private void drawCandidate(View candidate) {
         var aperture = candidate.aperture();
         var end = candidate.root().source();
@@ -512,6 +597,8 @@ public final class BlissPortalMask implements AutoCloseable {
             glUniform1i(location("lodDistances"), 2);
             glUniform1i(location("shapeDistances"), 3);
             glUniform1i(location("apertureMask"), 4);
+            glUniform1i(location("coverageTiles"), 5);
+            tileLayout = location("tileLayout");
             vao = glGenVertexArrays();
             framebuffer = glGenFramebuffers();
             owners = glGenTextures();
@@ -579,6 +666,7 @@ public final class BlissPortalMask implements AutoCloseable {
 
     @Override
     public void close() {
+        tiles.close();
         shapes.close();
         masks.close();
         hulls.close();
@@ -636,7 +724,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    private static int compile(int type, String name) {
+    static int compile(int type, String name) {
         try (InputStream stream = BlissPortalMask.class.getResourceAsStream("/assets/optics_portals/shaders/" + name)) {
             if (stream == null) {
                 throw new IllegalStateException("Missing portal shader " + name);

@@ -1,6 +1,8 @@
 #version 330 core
 
 uniform sampler2D localDepth;
+uniform usampler2D coverageTiles;
+uniform ivec3 tileLayout; // Internal-pixel origin and tile edge; zero edge selects exact testing.
 uniform usampler2D parentOwners;
 uniform sampler2D lodDistances;
 uniform sampler2D shapeDistances;
@@ -45,6 +47,11 @@ float perlin(vec3 point) {
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
+    if (tileLayout.z > 0) {
+        uint tag = texelFetch(coverageTiles, (pixel - tileLayout.xy) / tileLayout.z, 0).r;
+        if (tag == 1u) discard;
+        if (tag == 2u) { owner = viewId; return; }
+    }
     if (parentView != 0u) {
         if (texelFetch(parentOwners, pixel, 0).r != parentView || dot(exitPlane, vec4(apertureLocation, 1.0)) >= -0.001) discard;
         if (lodStamp != 0) {

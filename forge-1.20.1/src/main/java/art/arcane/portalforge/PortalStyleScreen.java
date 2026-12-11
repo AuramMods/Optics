@@ -244,6 +244,9 @@ final class PortalStyleScreen extends Screen {
     }
 
     private void refreshFields() {
+        boolean tiled = draft.outline().classification() == PortalOutline.Classification.TILES;
+        choice("Ownership", tiled ? "Tiles" : "Exact", () -> change(draft.withOutline(draft.outline().withClassification(
+            tiled ? PortalOutline.Classification.EXACT : PortalOutline.Classification.TILES))));
         var cadence = draft.cadence();
         String name = cadence == Rate.COVERAGE ? "Coverage" : cadence == Rate.EVERY_FRAME ? "Every frame"
             : cadence instanceof MaxFps ? "FPS cap" : "Frame ratio";

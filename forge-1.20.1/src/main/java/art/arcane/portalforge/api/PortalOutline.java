@@ -7,20 +7,29 @@ import java.util.Objects;
 import java.util.Optional;
 
 /** Independent visual cutout for a planar opening. Traversal still uses the server's PortalShape. */
-public record PortalOutline(Optional<PortalRenderStyle.Grid> steps, Mask mask) {
+public record PortalOutline(Optional<PortalRenderStyle.Grid> steps, Mask mask, Classification classification) {
+    public enum Classification { EXACT, TILES }
+
+    public PortalOutline(Optional<PortalRenderStyle.Grid> steps, Mask mask) {
+        this(steps, mask, Classification.EXACT);
+    }
+
     public static final PortalOutline SMOOTH = new PortalOutline(Optional.empty(), Full.INSTANCE);
 
     public PortalOutline {
         Objects.requireNonNull(steps);
         Objects.requireNonNull(mask);
+        Objects.requireNonNull(classification);
     }
 
     public PortalOutline withSteps(int columns, int rows) {
-        return new PortalOutline(Optional.of(new PortalRenderStyle.Grid(columns, rows)), mask);
+        return new PortalOutline(Optional.of(new PortalRenderStyle.Grid(columns, rows)), mask, classification);
     }
 
-    public PortalOutline smoothEdges() { return new PortalOutline(Optional.empty(), mask); }
-    public PortalOutline withMask(Mask next) { return new PortalOutline(steps, next); }
+    public PortalOutline smoothEdges() { return new PortalOutline(Optional.empty(), mask, classification); }
+    public PortalOutline withMask(Mask next) { return new PortalOutline(steps, next, classification); }
+
+    public PortalOutline withClassification(Classification next) { return new PortalOutline(steps, mask, next); }
 
     public sealed interface Mask permits Full, Bits, Texture, SpriteMasks {}
     public enum Full implements Mask { INSTANCE }
