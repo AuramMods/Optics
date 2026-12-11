@@ -15,14 +15,16 @@ import java.util.UUID;
 
 /** One grab frame per holder. Terrain stays put and the last absolute pose is saved with the portal. */
 final class WorkshopCarry {
-    record Grip(UUID holder,UUID portal,InteractionHand hand,int slot,WorkshopPose relative) {
+    record Grip(UUID holder,UUID portal,InteractionHand hand,int slot,net.minecraft.core.Direction front,WorkshopPose relative) {
         WorkshopPose at(Player player, float partial) {
             var eye = eye(player,partial);
             return WorkshopPose.of(player.level().dimension(),eye.center().add(eye.worldVector(relative.center())),
                 eye.rotation().mul(relative.rotation()));
         }
     }
-    record Notice(UUID holder, Grip grip) {}
+    record Notice(UUID holder, Grip grip, WorkshopPose placed) {
+        Notice(UUID holder,Grip grip) { this(holder,grip,null); }
+    }
     record Input(boolean place,int steps) {}
 
     private final Map<UUID,Grip> grips = new HashMap<>();
@@ -35,19 +37,23 @@ final class WorkshopCarry {
     void pickUp(ServerPlayer p, AuthoredPortal portal) {
         if (grips.values().stream().anyMatch(g -> g.portal.equals(portal.id())))
             throw new IllegalArgumentException("This portal is already being held.");
+        if (grips.containsKey(p.getUUID())) throw new IllegalArgumentException("Place the held portal first.");
         var eye = eye(p,1);
         var pose = portal.pose();
         var relative = WorkshopPose.of(eye.dimension(),eye.localVector(pose.center().subtract(eye.center())),
             eye.rotation().conjugate().mul(pose.rotation()));
         var hand = p.getMainHandItem().is(OpticsPortals.WAND.get()) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
-        var grip = new Grip(p.getUUID(),portal.id(),hand,p.getInventory().selected,relative);
+        var grip = new Grip(p.getUUID(),portal.id(),hand,p.getInventory().selected,portal.blueprint().front(),relative);
         grips.put(p.getUUID(),grip);
         publish(p,grip);
         p.displayClientMessage(Component.literal("Scroll to adjust reach · Click to place " + portal.name()), true);
     }
 
     static void publish(ServerPlayer p,Grip grip) {
-        var notice = new Notice(p.getUUID(),grip);
+        broadcast(p,new Notice(p.getUUID(),grip));
+    }
+
+    private static void broadcast(ServerPlayer p,Notice notice) {
         // Only workshop-capable observers can consume the notice.
         for (var observer : p.server.getPlayerList().getPlayers()) {
             if (observer != p && (observer.level()!=p.level() || observer.distanceToSqr(p)>192*192)) continue;
@@ -64,15 +70,27 @@ final class WorkshopCarry {
         send(observer,new Notice(holder.getUUID(),grips.get(holder.getUUID())));
     }
 
+    java.util.Optional<UUID> heldPortal(ServerPlayer p) {
+        return java.util.Optional.ofNullable(grips.get(p.getUUID())).map(Grip::portal);
+    }
+
     boolean holding(ServerPlayer p,UUID portal) {
         var g=grips.get(p.getUUID());
         return g!=null && g.portal.equals(portal);
     }
 
+    boolean place(ServerPlayer p) {
+        if (!grips.containsKey(p.getUUID())) return false;
+        tick(p);
+        release(p);
+        return true;
+    }
+
     boolean release(ServerPlayer p) {
         var g=grips.remove(p.getUUID());
         if (g==null) return false;
-        publish(p,null);
+        var portal = PortalStore.get(p.server).authored(g.portal);
+        broadcast(p,portal == null ? new Notice(p.getUUID(),null) : new Notice(p.getUUID(),g,portal.pose()));
         return true;
     }
 
@@ -80,13 +98,12 @@ final class WorkshopCarry {
         var g=grips.get(p.getUUID());
         if (g==null) return;
         if (input.place) {
-            tick(p);
-            release(p);
+            place(p);
         } else if (input.steps!=0) {
             var offset=g.relative.center();
             var direction=offset.lengthSqr()<1e-8 ? new Vec3(0,0,1) : offset.normalize();
             double length=Math.clamp(offset.length()+Math.clamp(input.steps,-8,8)*0.5,0.5,256);
-            var next=new Grip(g.holder,g.portal,g.hand,g.slot,WorkshopPose.of(g.relative.dimension(),direction.scale(length),g.relative.rotation()));
+            var next=new Grip(g.holder,g.portal,g.hand,g.slot,g.front,WorkshopPose.of(g.relative.dimension(),direction.scale(length),g.relative.rotation()));
             grips.put(p.getUUID(),next);
             publish(p,next);
             tick(p);

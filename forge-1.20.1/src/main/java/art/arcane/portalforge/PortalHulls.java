@@ -25,16 +25,21 @@ final class PortalHulls implements AutoCloseable {
     private int viewProjection;
     private int origin;
     private int rotation;
+    private int wisp;
+    private float time;
+    private record Detailed(Object surface) {}
     private int renderScale;
     private int jitter;
     private int viewId;
     private long frame;
 
     /** Binds the hull program. The caller has the mask framebuffer bound and the local depth on unit 0. */
-    void begin(Matrix4fc projection, float scale, float jitterX, float jitterY) {
+    void begin(Matrix4fc projection, float scale, float jitterX, float jitterY,float time) {
+        this.time = time;
         if (program == 0) {
             program = BlissPortalMask.link("volume.vert", "volume.frag");
             viewProjection = glGetUniformLocation(program, "viewProjection");
+            wisp = glGetUniformLocation(program,"wisp");
             rotation = glGetUniformLocation(program,"rotation");
             origin = glGetUniformLocation(program, "origin");
             renderScale = glGetUniformLocation(program, "renderScale");
@@ -53,12 +58,23 @@ final class PortalHulls implements AutoCloseable {
 
     /** Draws one volume whose box minimum is at {@code (x, y, z)} relative to the eye. */
     void draw(PortalVolume volume, float x, float y, float z, int id) {
+        glUniform3f(wisp,0,0,0);
         glUniform4f(rotation,0,0,0,1);
         draw(meshes.computeIfAbsent(volume, ignored -> build(volume)),x,y,z,id);
     }
 
-    void draw(PortalBlueprint plan, float x, float y, float z, int id, art.arcane.portalforge.api.WorkshopPose pose, MirrorSurface facet) {
+    void draw(PortalBlueprint plan, float x, float y, float z, int id, WorkshopView workshop, boolean detailed) {
+        var portal = workshop.portal();
+        var pose = portal.pose();
+        var facet = workshop.facet();
+        var edge = portal.edge();
+        glUniform3f(wisp,edge.amplitude(),time*edge.speed(),(portal.id().hashCode() & 0xffff)/169f);
         glUniform4f(rotation,(float)pose.x(),(float)pose.y(),(float)pose.z(),(float)pose.w());
+        if (edge.isWispy() && detailed && plan.shape() != PortalBlueprint.Shape.PARABOLIC) {
+            var key = new Detailed(facet == null ? plan : facet);
+            draw(meshes.computeIfAbsent(key,ignored -> detailed(plan,facet)),x,y,z,id);
+            return;
+        }
         if (facet != null) {
             draw(meshes.computeIfAbsent(facet, ignored -> build(facet.vertices)),x,y,z,id);
             return;
@@ -135,6 +151,38 @@ final class PortalHulls implements AutoCloseable {
             MemoryUtil.memFree(data);
         }
         return mesh;
+    }
+
+    /** Subdivide axis-aligned faces in local block units. Adjacent faces sample identical edge vertices. */
+    private static Mesh detailed(PortalBlueprint plan, MirrorSurface facet) {
+        var vertices = new it.unimi.dsi.fastutil.floats.FloatArrayList();
+        BlueprintMesh.Face subdivide = (a,b,c,d) -> {
+            var u = b.subtract(a);
+            var v = d.subtract(a);
+            int cols = Math.max(1,(int)Math.round(u.length()*4));
+            int rows = Math.max(1,(int)Math.round(v.length()*4));
+            for (int y=0; y<rows; y++) for (int x=0; x<cols; x++) {
+                float x0=(float)x/cols, x1=(float)(x+1)/cols, y0=(float)y/rows, y1=(float)(y+1)/rows;
+                vertex(vertices,a,u,v,x0,y0); vertex(vertices,a,u,v,x1,y0); vertex(vertices,a,u,v,x1,y1);
+                vertex(vertices,a,u,v,x0,y0); vertex(vertices,a,u,v,x1,y1); vertex(vertices,a,u,v,x0,y1);
+            }
+        };
+        if (facet == null) BlueprintMesh.emit(plan,subdivide);
+        else {
+            var f=facet.vertices.elements();
+            for (int i=0; i<facet.vertices.size(); i+=18)
+                subdivide.quad(vector(f,i),vector(f,i+3),vector(f,i+6),vector(f,i+15));
+        }
+        return build(vertices);
+    }
+
+    private static net.minecraft.world.phys.Vec3 vector(float[] f,int i) {
+        return new net.minecraft.world.phys.Vec3(f[i],f[i+1],f[i+2]);
+    }
+
+    private static void vertex(it.unimi.dsi.fastutil.floats.FloatArrayList out,net.minecraft.world.phys.Vec3 a,
+                               net.minecraft.world.phys.Vec3 u,net.minecraft.world.phys.Vec3 v,float x,float y) {
+        out.add((float)(a.x+u.x*x+v.x*y)); out.add((float)(a.y+u.y*x+v.y*y)); out.add((float)(a.z+u.z*x+v.z*y));
     }
 
     private static Mesh build(PortalBlueprint blueprint) {

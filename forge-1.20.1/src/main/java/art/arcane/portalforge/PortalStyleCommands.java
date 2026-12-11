@@ -223,6 +223,15 @@ final class PortalStyleCommands {
             double d = volume.volume().bounds().distanceToSqr(eye);
             if (d <= best) { best = d; nearest = volume.id(); }
         }
+        for (var portal : store.authored()) {
+            if (!portal.pose().dimension().location().equals(dimension)) continue;
+            var shape = portal.blueprint();
+            var local = portal.pose().localPoint(shape,eye);
+            var hit = art.arcane.portalforge.api.BlueprintIntersection.first(shape,local,shape.localCenter());
+            double d = hit == null ? local.distanceToSqr(shape.localCenter())
+                : local.distanceToSqr(shape.localCenter()) * hit.fraction() * hit.fraction();
+            if (d <= best) { best = d; nearest = portal.id(); }
+        }
         if (nearest == null) throw new IllegalArgumentException("No portal within 32 blocks.");
         return nearest;
     }

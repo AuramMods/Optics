@@ -56,7 +56,7 @@ final class PortalSectionFeed {
             if (level == null) {
                 continue;
             }
-            destinations.putIfAbsent(new PortalSection.Key(target.dimension(), SectionPos.asLong(root.target().sceneBlock(tick))), level);
+            destinations.putIfAbsent(new PortalSection.Key(target.dimension(), SectionPos.asLong(root.destinationBlock(tick))), level);
             active.add(root);
         }
         // Centers are necessary to start a nested view and have priority over another view's outer ring.
@@ -67,7 +67,7 @@ final class PortalSectionFeed {
             addViewSections(wanted, entry.getValue(), SectionPos.of(entry.getKey().section()), limit);
         }
         active.removeIf(root -> !wanted.contains(new PortalSection.Key(root.target().opening().dimension(),
-            SectionPos.asLong(root.target().sceneBlock(tick)))));
+            SectionPos.asLong(root.destinationBlock(tick)))));
         Set<PortalSection.Key> previous = demand.getOrDefault(player, Set.of());
         if (wanted.equals(previous)) {
             return active;

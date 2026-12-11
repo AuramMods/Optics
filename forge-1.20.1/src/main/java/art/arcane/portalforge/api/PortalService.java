@@ -29,6 +29,14 @@ public interface PortalService {
     AuthoredPortal editAuthored(UUID id, long revision, String name, boolean traversal, PortalEdge edge);
     /** Change both ends atomically. Pass null for the second ID to disconnect. */
     void linkAuthored(UUID id, long revision, UUID other, long otherRevision);
+    /** Start an eye-relative wand grab on the logical server. The player needs creative/operator access and a wand. */
+    void pickUpAuthored(net.minecraft.server.level.ServerPlayer builder, UUID id);
+
+    /** Settle the player's grab at its current server pose. Returns false if the player has no grab. */
+    boolean placeHeld(net.minecraft.server.level.ServerPlayer builder);
+
+    Optional<UUID> heldPortal(net.minecraft.server.level.ServerPlayer builder);
+
     AuthoredPortal placeAuthored(UUID id, WorkshopPose pose);
     AuthoredPortal aimCamera(UUID viewer, AuthoredPortal.Camera camera);
 

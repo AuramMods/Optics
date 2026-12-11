@@ -16,22 +16,28 @@ final class WorkshopCarryClient {
     private static final Map<UUID,WorkshopCarry.Grip> grips = new HashMap<>();
     static void receive(WorkshopCarry.Notice msg) {
         grips.values().removeIf(g -> g.holder().equals(msg.holder()));
-        if (msg.grip()!=null) grips.put(msg.grip().portal(),msg.grip());
+        var grip = msg.grip();
+        if (grip == null) return;
+        if (msg.placed() == null) grips.put(grip.portal(),grip);
+        else {
+            sources.remove(grip.portal());
+            targets.remove(grip.portal());
+            ClientPortalViews.placed(grip,msg.placed());
+        }
     }
     private record Sample(WorkshopPose from,WorkshopPose to,long nanos) {}
-    private static final Map<UUID,Sample> samples = new HashMap<>();
-    private static final Map<UUID,WorkshopPose> references = new HashMap<>();
-    static void clear() { grips.clear(); samples.clear(); references.clear(); }
+    private static final Map<UUID,Sample> sources = new HashMap<>();
+    private static final Map<UUID,Sample> targets = new HashMap<>();
+    static void clear() { grips.clear(); sources.clear(); targets.clear(); }
     static void sample(PortalViews.Root old, art.arcane.portalforge.api.AuthoredPortal next, PortalPair.End target) {
         var before=old.workshop().portal().pose();
         if (!before.equals(next.pose())) {
-            references.put(next.id(),next.pose());
-            samples.put(next.id(),new Sample(before,next.pose(),System.nanoTime()));
+            sources.put(next.id(),new Sample(before,next.pose(),System.nanoTime()));
         }
         if (!target.equals(old.target()) && !target.id().equals(next.id())) {
             // The synthetic target carries a composed rotation. Smooth this packet even if the holder is remote.
             var oldPose=endPose(old.target()); var newPose=endPose(target);
-            samples.put(target.id(),new Sample(oldPose,newPose,System.nanoTime()));
+            targets.put(target.id(),new Sample(oldPose,newPose,System.nanoTime()));
         }
     }
 
@@ -41,9 +47,9 @@ final class WorkshopCarryClient {
             new net.minecraft.world.phys.Vec3(p.center.x,p.center.y,p.center.z),p.rotation.getNormalizedRotation(new org.joml.Quaterniond()));
     }
 
-    private static WorkshopPose interpolated(UUID id,WorkshopPose current) {
+    private static WorkshopPose interpolated(Map<UUID,Sample> samples,UUID id,WorkshopPose current) {
         var s=samples.get(id);
-        if (s==null || !s.to.equals(current) || !s.from.dimension().equals(current.dimension())) return current;
+        if (s==null || !s.to.equals(current) || !s.from.dimension().equals(current.dimension()) || s.from.center().distanceToSqr(current.center())>64) return current;
         double t=(System.nanoTime()-s.nanos)/200_000_000.0;
         if (t>=1) { samples.remove(id); return current; }
         return WorkshopPose.of(current.dimension(),s.from.center().lerp(current.center(),t),s.from.rotation().slerp(current.rotation(),t));
@@ -53,15 +59,14 @@ final class WorkshopCarryClient {
         if (root.workshop()==null) return root;
         var p=root.workshop().portal();
         var source=live(p.id());
-        if (source==null) source=interpolated(p.id(),p.pose());
+        if (source==null) source=interpolated(sources,p.id(),p.pose());
         var target=root.target();
         if (!target.id().equals(p.id()) && !root.inactive()) {
             var held=live(target.id());
-            var ref=references.get(target.id());
-            if (held!=null && ref!=null) target=WorkshopView.movedEnd(target,ref,held);
-            else if (samples.containsKey(target.id())) {
+            if (held!=null) target=endpointAt(target,grips.get(target.id()),held);
+            else if (targets.containsKey(target.id())) {
                 var frame=endPose(target);
-                var at=interpolated(target.id(),frame);
+                var at=interpolated(targets,target.id(),frame);
                 if (at!=frame) target=WorkshopView.movedEnd(target,frame,at);
             }
         }
@@ -69,6 +74,15 @@ final class WorkshopCarryClient {
         var placed=p.placed(source);
         var from=WorkshopView.endpoint(placed);
         return WorkshopView.root(placed,from,root.target().id().equals(p.id()) ? from : target);
+    }
+
+    static PortalPair.End endpointAt(PortalPair.End end,WorkshopCarry.Grip grip,WorkshopPose pose) {
+        return WorkshopView.endpoint(end.id(),pose,grip.front(),end.opening().width(),end.opening().height());
+    }
+
+    static void retain(java.util.Set<UUID> known) {
+        sources.keySet().retainAll(known);
+        targets.keySet().retainAll(known);
     }
 
     static WorkshopPose live(UUID id) {

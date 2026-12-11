@@ -231,7 +231,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 for (View candidate : apertures) {
                     if (candidate.aperture().volume() == null) continue;
                     if (!hullsBound) {
-                        hulls.begin(viewProjection, scale, jitterX, jitterY);
+                        hulls.begin(viewProjection, scale, jitterX, jitterY,time);
                         hullsBound = true;
                     }
                     drawCandidate(candidate);
@@ -581,7 +581,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 var pose = candidate.root().workshop().portal().pose();
                 var offset = pose.worldVector(plan.localCenter());
                 hulls.draw(plan, aperture.x() - (float)offset.x, aperture.y() - (float)offset.y,
-                    aperture.z() - (float)offset.z, aperture.id(),pose,candidate.root().workshop().facet());
+                    aperture.z() - (float)offset.z, aperture.id(),candidate.root().workshop(),candidate.footprint().coverage()*internalPixelCount > 1024);
             } else hulls.draw(aperture.volume().volume(), aperture.x() - aperture.halfWidth(), aperture.y() - aperture.halfHeight(),
                 aperture.z() - aperture.halfDepth(), aperture.id());
         } else {
@@ -896,7 +896,7 @@ public final class BlissPortalMask implements AutoCloseable {
                     }
                     return new Aperture((float)(c.x-eye.x),(float)(c.y-eye.y),(float)(c.z-eye.z),
                         (float)ax.x,(float)ax.y,(float)ax.z,(float)ay.x,(float)ay.y,(float)ay.z,(float)az.x,(float)az.y,(float)az.z,
-                        hx,hy,hz,0,0,ShapeDescriptor.FULL,0,id,root.volume(),b);
+                        hx,hy,hz,root.workshop().portal().edge().amplitude(),0,ShapeDescriptor.FULL,0,id,root.volume(),b);
                 }
                 return new Aperture((float) (center.x - eye.x), (float) (center.y - eye.y), (float) (center.z - eye.z),
                     1, 0, 0, 0, 1, 0, 0, 0, 1, box.sizeX() / 2.0F, box.sizeY() / 2.0F, box.sizeZ() / 2.0F,
@@ -934,14 +934,14 @@ public final class BlissPortalMask implements AutoCloseable {
             var half = facet.max.subtract(facet.min).scale(0.5);
             var shift = portal.pose().worldVector(facet.min.add(half).subtract(blueprint.localCenter()));
             return new Aperture(x+(float)shift.x,y+(float)shift.y,z+(float)shift.z,tx,ty,tz,ux,uy,uz,nx,ny,nz,
-                (float)half.x,(float)half.y,(float)half.z,0,0,shape,seed,id,volume,blueprint);
+                (float)half.x,(float)half.y,(float)half.z,amplitude,0,shape,seed,id,volume,blueprint);
         }
 
         boolean intersects(FrustumIntersection frustum) {
             if (volume != null) {
-                float dx = Math.abs(tx)*halfWidth + Math.abs(ux)*halfHeight + Math.abs(nx)*halfDepth + 0.01f;
-                float dy = Math.abs(ty)*halfWidth + Math.abs(uy)*halfHeight + Math.abs(ny)*halfDepth + 0.01f;
-                float dz = Math.abs(tz)*halfWidth + Math.abs(uz)*halfHeight + Math.abs(nz)*halfDepth + 0.01f;
+                float dx = Math.abs(tx)*halfWidth + Math.abs(ux)*halfHeight + Math.abs(nx)*halfDepth + amplitude*1.74f + 0.01f;
+                float dy = Math.abs(ty)*halfWidth + Math.abs(uy)*halfHeight + Math.abs(ny)*halfDepth + amplitude*1.74f + 0.01f;
+                float dz = Math.abs(tz)*halfWidth + Math.abs(uz)*halfHeight + Math.abs(nz)*halfDepth + amplitude*1.74f + 0.01f;
                 return frustum.testAab(x-dx,y-dy,z-dz,x+dx,y+dy,z+dz);
             }
             float width = halfWidth + amplitude + 0.01F;
@@ -972,7 +972,7 @@ public final class BlissPortalMask implements AutoCloseable {
             for (int i = 0; i < corners; i++) {
                 float u = ((i & 1) * 2 - 1) * (halfWidth + amplitude);
                 float v = ((i >> 1 & 1) * 2 - 1) * (halfHeight + amplitude);
-                float w = ((i >> 2) * 2 - 1) * halfDepth;
+                float w = ((i >> 2) * 2 - 1) * (volume == null ? 0 : halfDepth + amplitude);
                 transform.transform(point.set(x + tx * u + ux * v + nx * w, y + ty * u + uy * v + ny * w,
                     z + tz * u + uz * v + nz * w, 1));
                 clip[i] = new ClipVertex(point.x, point.y, point.z, point.w);

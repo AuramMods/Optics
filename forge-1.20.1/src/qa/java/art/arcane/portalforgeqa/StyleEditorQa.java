@@ -58,6 +58,38 @@ public final class StyleEditorQa {
             });
             return 1;
         }));
+        root.then(Commands.literal("fixture").then(Commands.argument("name",StringArgumentType.word()).executes(ctx -> {
+            WorkshopFixtures.set(ctx.getSource().getServer(),StringArgumentType.getString(ctx,"name"));
+            return 1;
+        })));
+        root.then(Commands.literal("cameraItem").executes(ctx -> {
+            var player = ctx.getSource().getLevel().players().stream().findFirst().orElseThrow();
+            var inv = player.getInventory();
+            for (int i=0; i<36; i++) {
+                var stack = inv.getItem(i);
+                if (stack.getTag()==null || !stack.getTag().hasUUID("OpticsViewer")) continue;
+                var wand = inv.getItem(inv.selected);
+                inv.setItem(inv.selected,stack); inv.setItem(i,wand);
+                player.inventoryMenu.broadcastChanges();
+                System.out.println("OPTICS_CAMERA_SELECTED " + stack.getTag().getUUID("OpticsViewer"));
+                return 1;
+            }
+            throw new IllegalStateException("Bound camera missing");
+        }));
+        for (String action : new String[]{"useBlock","mineBlock"}) {
+            root.then(Commands.literal(action).then(Commands.argument("pos",net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(ctx -> {
+                var pos=net.minecraft.commands.arguments.coordinates.BlockPosArgument.getLoadedBlockPos(ctx,"pos");
+                var game=Minecraft.getInstance();
+                game.execute(() -> {
+                    var face = net.minecraft.core.Direction.UP;
+                    if (action.equals("useBlock")) {
+                        var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos).add(0,0.5,0),face,pos,false);
+                        game.gameMode.useItemOn(game.player,net.minecraft.world.InteractionHand.MAIN_HAND,hit);
+                    } else game.gameMode.startDestroyBlock(pos,face);
+                });
+                return 1;
+            })));
+        }
         root.then(Commands.literal("objects").executes(ctx -> {
             var portals = OpticsPortalsApi.portals(ctx.getSource().getServer());
             for (var p : portals.authored()) System.out.println("OPTICS_WORKSHOP_QA " + p.name() + " " + p.kind()

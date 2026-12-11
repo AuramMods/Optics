@@ -47,7 +47,7 @@ final class PortalLivingFeed {
         var regions = new HashSet<PortalSection.Key>();
         for (var view : watched) {
             var dim = view.target().opening().dimension();
-            var pos = view.target().sceneBlock(now);
+            var pos = view.destinationBlock(now);
             if (!regions.add(new PortalSection.Key(dim, net.minecraft.core.SectionPos.asLong(pos)))) continue;
             var world = server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
             if (world == null) continue;

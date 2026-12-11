@@ -35,7 +35,8 @@ final class PortalGraph {
         .simpleChannel();
 
     private final Map<ServerPlayer, Observer> observers = new IdentityHashMap<>();
-    private final Map<UUID, List<PortalViews.Root>> neighborhoods = new HashMap<>();
+    private record Neighborhood(UUID exit, boolean workshop) {}
+    private final Map<Neighborhood, List<PortalViews.Root>> neighborhoods = new HashMap<>();
     private long storeRevision = -1;
     private long revision;
 
@@ -104,8 +105,8 @@ final class PortalGraph {
             accepted.put(next.source().id(), next);
             if (next.volume() != null || next.inactive()) continue; // Volume views do not nest further portals.
             var exit = next.target();
-            var links = neighborhoods.computeIfAbsent(exit.id(), ignored -> PortalViews.nearby(store,
-                exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS, true));
+            var links = neighborhoods.computeIfAbsent(new Neighborhood(exit.id(), format == Format.WORKSHOP), ignored -> PortalViews.nearby(store,
+                exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS, format == Format.WORKSHOP));
             for (var link : links) {
                 UUID source = link.source().id();
                 if (source.equals(exit.id()) || !format.accepts(link)) continue;

@@ -1,0 +1,47 @@
+server gamerule doDaylightCycle false
+server time set noon
+server gamemode creative @p
+server tp @p 16.5 101 24.5 180 0
+server fill 4 100 5 59 100 32 minecraft:smooth_quartz
+server fill 35 101 6 60 111 6 minecraft:lime_concrete
+server fill 48 101 6 48 109 6 minecraft:purple_concrete
+server fill 6 101 29 29 113 29 minecraft:orange_concrete
+server fill 21 101 29 22 111 29 minecraft:cyan_concrete
+server tp @p 16.5 101 24.5 180 0
+server optics_editor_qa fixture CUBIC_MIRROR
+wait 3
+capture cubic_mirror
+server optics_editor_qa fixture CUBIC_PORTAL
+wait 3
+capture cubic_portal
+server optics_editor_qa fixture CUBIC_VIEWER
+wait 3
+capture cubic_viewer
+server optics_editor_qa fixture PARABOLIC_MIRROR
+wait 3
+capture parabolic_mirror
+server optics_editor_qa fixture PARABOLIC_PORTAL
+wait 3
+capture parabolic_portal
+server optics_editor_qa fixture PARABOLIC_VIEWER
+wait 3
+capture parabolic_viewer
+server tp @p 23 101 17 90 0
+wait 2
+capture viewer-spatial-side
+server tp @p 16.5 101 24.5 180 0
+wait 1
+server optics_editor_qa fixture VOLUMETRIC_MIRROR
+wait 3
+capture volumetric_mirror
+server optics_editor_qa fixture VOLUMETRIC_PORTAL
+wait 3
+capture volumetric_portal
+server tp @p 14.8 101 17.5 180 0
+wait 2
+capture inside-volume
+server tp @p 16.5 101 24.5 180 0
+wait 1
+server optics_editor_qa fixture VOLUMETRIC_VIEWER
+wait 3
+capture volumetric_viewer

@@ -37,13 +37,14 @@ final class PortalWorkshop {
             .encoder((n,b) -> {
                 b.writeUUID(n.holder()); b.writeBoolean(n.grip()!=null);
                 if (n.grip()!=null) {
-                    var g=n.grip(); b.writeUUID(g.portal()).writeEnum(g.hand()).writeVarInt(g.slot());
+                    var g=n.grip(); b.writeUUID(g.portal()).writeEnum(g.hand()).writeVarInt(g.slot()).writeEnum(g.front());
                     b.writeNbt(WorkshopCodec.pose(g.relative()));
                 }
+                b.writeNullable(n.placed(),(buf,pose) -> buf.writeNbt(WorkshopCodec.pose(pose)));
             }).decoder(b -> {
                 var holder=b.readUUID();
                 return new WorkshopCarry.Notice(holder,b.readBoolean() ? new WorkshopCarry.Grip(holder,b.readUUID(),
-                    b.readEnum(net.minecraft.world.InteractionHand.class),b.readVarInt(),WorkshopCodec.pose(b.readNbt())) : null);
+                    b.readEnum(net.minecraft.world.InteractionHand.class),b.readVarInt(),b.readEnum(Direction.class),WorkshopCodec.pose(b.readNbt())) : null,b.readNullable(buf -> WorkshopCodec.pose(buf.readNbt())));
             }).consumerMainThread((n,c) -> { WorkshopCarryClient.receive(n); c.get().setPacketHandled(true); }).add();
         CHANNEL.messageBuilder(WorkshopCarry.Input.class,3,NetworkDirection.PLAY_TO_SERVER)
             .encoder((n,b) -> { b.writeBoolean(n.place()); b.writeVarInt(n.steps()); })
@@ -72,9 +73,25 @@ final class PortalWorkshop {
     void clear() { sessions.clear(); carry.clear(); }
 
     boolean use(ServerPlayer p, BlockPos block, Direction side) {
-        if (carry.release(p)) return true;
+        if (carry.place(p)) return true;
         var level = p.serverLevel();
         var store = PortalStore.get(p.server);
+        var aimed = aimed(p,store);
+        if (aimed != null) { open(p, null, aimed.blueprint(), aimed); return true; }
+        if (block == null) return false;
+        if (level.getBlockState(block).is(OpticsPortals.CAMERA.get())) {
+            PortalCameraBlock.aim(p, PortalCameraBlock.viewerAt(level, block), block);
+            return true;
+        }
+        if (!level.getBlockState(block).is(OpticsPortals.MARKER.get())) return false;
+        try {
+            open(p, block, select(p, block, side, PortalBlueprint.Shape.CUBIC), null);
+        } catch (IllegalArgumentException e) { p.sendSystemMessage(Component.literal(e.getMessage())); }
+        return true;
+    }
+
+    private static AuthoredPortal aimed(ServerPlayer p,PortalStore store) {
+        var level = p.serverLevel();
         AuthoredPortal aimed = null;
         if (!store.authored().isEmpty()) {
             var eye = p.getEyePosition();
@@ -91,17 +108,7 @@ final class PortalWorkshop {
                 }
             }
         }
-        if (aimed != null) { open(p, null, aimed.blueprint(), aimed); return true; }
-        if (block == null) return false;
-        if (level.getBlockState(block).is(OpticsPortals.CAMERA.get())) {
-            PortalCameraBlock.aim(p, PortalCameraBlock.viewerAt(level, block), block);
-            return true;
-        }
-        if (!level.getBlockState(block).is(OpticsPortals.MARKER.get())) return false;
-        try {
-            open(p, block, select(p, block, side, PortalBlueprint.Shape.CUBIC), null);
-        } catch (IllegalArgumentException e) { p.sendSystemMessage(Component.literal(e.getMessage())); }
-        return true;
+        return aimed;
     }
 
     private static PortalBlueprint select(ServerPlayer p, BlockPos seed, Direction face, PortalBlueprint.Shape shape) {
@@ -150,6 +157,11 @@ final class PortalWorkshop {
                 throw new IllegalArgumentException("Creative or operator access and a Portal Wand are required.");
             if (!(s.editing == null ? s.plan.markers().dimension() : s.editing.pose().dimension()).equals(p.level().dimension())) throw new IllegalArgumentException("Reopen the workshop in this dimension.");
             if (s.seed != null && !p.canReach(s.seed, 1)) throw new IllegalArgumentException("Move back within reach of the selection.");
+            if (s.editing != null) {
+                var target = aimed(p,PortalStore.get(p.server));
+                if (target == null || !target.id().equals(s.editing.id()))
+                    throw new IllegalArgumentException("Aim at this portal again to edit it.");
+            }
             var data = m.data;
             if (m.action == Action.PREVIEW && s.seed != null) {
                 var next = select(p,s.seed,Direction.valueOf(data.getString("front")),PortalBlueprint.Shape.valueOf(data.getString("shape")));
@@ -161,7 +173,7 @@ final class PortalWorkshop {
             if (m.action == Action.PICK_UP && edited != null) {
                 var current = api.findAuthored(edited.id()).orElseThrow(() -> new IllegalArgumentException("Portal removed."));
                 if (current.revision() != edited.revision()) throw new IllegalArgumentException("Portal changed. Reopen the workshop.");
-                carry.pickUp(p,current);
+                api.pickUpAuthored(p,current.id());
                 forget(p);
                 var done = new CompoundTag(); done.putBoolean("done",true); send(p,s,false,done);
                 return;
@@ -173,7 +185,9 @@ final class PortalWorkshop {
             }
             if (m.action == Action.CAMERA && edited != null && edited.kind() == AuthoredPortal.Kind.VIEWER) {
                 if (api.findAuthored(edited.id()).isEmpty()) throw new IllegalArgumentException("Viewer removed.");
-                giveCamera(p,edited.id());
+                if (!PortalCameraBlock.giveBound(p,edited.id()))
+                    throw new IllegalArgumentException("Free a slot, then recover the camera again.");
+                p.displayClientMessage(Component.literal("Bound camera in inventory"),true);
                 return;
             }
             if (m.action != Action.SAVE) return;
@@ -185,11 +199,12 @@ final class PortalWorkshop {
                 var next = select(p,s.seed,s.plan.front(),s.plan.shape());
                 if (!next.markers().equals(s.plan.markers())) throw new IllegalArgumentException("The markers changed. Preview the shape again.");
                 var kind = AuthoredPortal.Kind.valueOf(data.getString("kind"));
-                if (kind == AuthoredPortal.Kind.VIEWER && p.getInventory().getFreeSlot() < 0)
-                    throw new IllegalArgumentException("Make an inventory slot available for the viewer camera.");
                 edited = api.createAuthored(data.getString("name"),kind,next,data.getBoolean("traversal"),edge);
+                if (kind == AuthoredPortal.Kind.VIEWER && !PortalCameraBlock.giveBound(p,edited.id())) {
+                    api.remove(edited.id());
+                    throw new IllegalArgumentException("Free a slot for the camera, then create the viewer again.");
+                }
                 for (var pos : next.markers().blocks()) p.serverLevel().removeBlock(pos,false);
-                if (kind == AuthoredPortal.Kind.VIEWER) giveCamera(p,edited.id());
             } else {
                 if (api.renderStyle(edited.id()).baseRevision() != s.styleRevision)
                     throw new IllegalArgumentException("Appearance changed on the server. Reopen the workshop.");
@@ -202,12 +217,6 @@ final class PortalWorkshop {
         } catch (IllegalArgumentException e) {
             var error = new CompoundTag(); error.putString("error",e.getMessage()); send(p,s,false,error);
         }
-    }
-
-    private static void giveCamera(ServerPlayer p, UUID id) {
-        var item = PortalCameraBlock.boundItem(id);
-        if (!p.getInventory().contains(item) && !p.getInventory().add(item))
-            throw new IllegalArgumentException("Make an inventory slot available for the viewer camera.");
     }
 
     private void openExisting(ServerPlayer p, PortalService api, UUID id) {

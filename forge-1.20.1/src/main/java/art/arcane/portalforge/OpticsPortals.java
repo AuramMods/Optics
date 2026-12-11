@@ -86,8 +86,7 @@ public final class OpticsPortals {
             }
         });
         forgeBus.addListener((TickEvent.PlayerTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player
-                ) {
+            if (event.phase == TickEvent.Phase.END && event.player instanceof ServerPlayer player) {
                 workshop.carry.tick(player);
                 if (player.tickCount % 4 == 0) views.refresh(player);
             }
@@ -95,6 +94,10 @@ public final class OpticsPortals {
         forgeBus.addListener((PlayerEvent.StartTracking event) -> {
             if (event.getEntity() instanceof ServerPlayer observer && event.getTarget() instanceof ServerPlayer holder)
                 workshop.carry.observing(observer,holder);
+        });
+        forgeBus.addListener((PlayerEvent.StopTracking event) -> {
+            if (event.getEntity() instanceof ServerPlayer observer && event.getTarget() instanceof ServerPlayer holder)
+                WorkshopCarry.send(observer,new WorkshopCarry.Notice(holder.getUUID(),null));
         });
         forgeBus.addListener((net.minecraftforge.event.entity.living.LivingDeathEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) workshop.carry.release(player);

@@ -110,7 +110,7 @@ final class PortalContraptions {
             var opening = view.target().opening();
             var dimension = ResourceKey.create(Registries.DIMENSION, opening.dimension());
             var level = server.getLevel(dimension);
-            var block = view.target().sceneBlock(server.overworld().getGameTime());
+            var block = view.destinationBlock(server.overworld().getGameTime());
             if (level == null || !regions.add(new Region(level, block))) continue;
             var center = Vec3.atCenterOf(block);
             var region = new AABB(center, center).inflate(RANGE, 64, RANGE);

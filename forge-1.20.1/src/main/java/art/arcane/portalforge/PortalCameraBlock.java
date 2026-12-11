@@ -44,6 +44,17 @@ final class PortalCameraBlock extends DirectionalBlock {
         return item;
     }
 
+    static boolean giveBound(ServerPlayer player, UUID viewer) {
+        var camera = boundItem(viewer);
+        var inventory = player.getInventory();
+        if (inventory.contains(camera)) return true;
+        int slot = inventory.getFreeSlot();
+        if (slot < 0) return false;
+        inventory.setItem(slot,camera);
+        inventory.setChanged();
+        return true;
+    }
+
     static AuthoredPortal viewerAt(ServerLevel level, BlockPos pos) {
         for (var p : OpticsPortalsApi.portals(level.getServer()).authored()) {
             var camera = p.camera();
@@ -65,6 +76,7 @@ final class PortalCameraBlock extends DirectionalBlock {
     static void aim(ServerPlayer player, AuthoredPortal viewer, BlockPos pos) {
         var level = player.serverLevel();
         var state = level.getBlockState(pos);
+        if (!state.is(OpticsPortals.CAMERA.get())) return;
         level.setBlockAndUpdate(pos, state.setValue(FACING, Direction.getNearest(player.getLookAngle().x,
             player.getLookAngle().y, player.getLookAngle().z)));
         if (viewer == null) {
@@ -81,9 +93,7 @@ final class PortalCameraBlock extends DirectionalBlock {
         if (player instanceof ServerPlayer editor && PortalAuthoring.mayEdit(editor.createCommandSourceStack())) {
             var p = viewerAt(editor.serverLevel(), pos);
             if (p != null) {
-                var recovered = boundItem(p.id());
-                // Creative placement can leave the bound item in hand. Keep one recovery copy.
-                if (!editor.getInventory().contains(recovered) && !editor.getInventory().add(recovered))
+                if (!giveBound(editor,p.id()))
                     editor.displayClientMessage(Component.literal("Inventory full. Recover the camera from its viewer."), true);
             }
         }

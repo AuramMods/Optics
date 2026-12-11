@@ -77,7 +77,7 @@ final class PortalStyleEditorPackets {
 
         void run(ServerPlayer player, Attach attach) {
             var api = OpticsPortalsApi.portals(player.server);
-            if (!player.hasPermissions(2) || (target != null && api.find(target).isEmpty() && api.findVolume(target).isEmpty())) {
+            if (!player.hasPermissions(2) || (target != null && api.find(target).isEmpty() && api.findVolume(target).isEmpty() && api.findAuthored(target).isEmpty())) {
                 send(player, new Reply(editor, target, Status.UNAVAILABLE, null, null));
                 return;
             }

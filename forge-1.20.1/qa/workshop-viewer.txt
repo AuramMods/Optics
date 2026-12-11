@@ -1,0 +1,53 @@
+server gamerule doDaylightCycle false
+server time set noon
+server gamemode creative @p
+server tp @p 16.5 101 21.5 180 0
+server fill 10 100 12 25 100 30 minecraft:smooth_quartz
+server fill 14 101 17 18 104 17 optics_portals:portal_block
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+server tp @p 16.5 101 21.5 180 0
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Lookout
+server optics_editor_qa press Portal
+server optics_editor_qa press Mirror
+server optics_editor_qa press Create
+wait 2
+server optics_editor_qa cameraItem
+server tp @p 48.5 101 19.5 180 0
+server fill 36 100 2 60 100 31 minecraft:smooth_quartz
+server fill 39 101 6 57 111 6 minecraft:lime_concrete
+server fill 48 101 6 48 111 6 minecraft:purple_concrete
+server fill 39 101 26 57 111 26 minecraft:orange_concrete
+server fill 48 101 26 48 111 26 minecraft:cyan_concrete
+server setblock 48 102 17 minecraft:quartz_pillar
+server tp @p 48.5 101 19.5 180 0
+wait 1
+server optics_editor_qa useBlock 48 102 17
+wait 1
+server optics_editor_qa objects
+server tp @p 16.5 101 22.5 180 0
+wait 5
+capture viewer-front
+server tp @p 18 101 22.5 180 0
+wait 2
+capture viewer-offset
+server tp @p 16.5 101 12.5 0 0
+wait 2
+capture viewer-back
+server tp @p 48.5 101 15.5 0 -8
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+wait 1
+server optics_editor_qa useBlock 48 103 17
+wait 1
+server optics_editor_qa objects
+server tp @p 16.5 101 22.5 180 0
+wait 4
+capture viewer-aimed
+server tp @p 48.5 101 15.5 0 0
+wait 1
+server optics_editor_qa mineBlock 48 103 17
+wait 1
+server optics_editor_qa objects
+server optics_editor_qa cameraItem

@@ -135,6 +135,15 @@ final class PortalViews {
         }
         var looking = player.getLookAngle();
         var inFront = roots.stream().filter(root -> {
+            if (root.workshop() != null) {
+                var p = root.workshop().portal();
+                var shape = p.blueprint();
+                var bounds = shape.markers();
+                double radius = shape.ellipsoid() == null ? 0.5 * Math.sqrt(
+                    bounds.sizeX()*bounds.sizeX() + bounds.sizeY()*bounds.sizeY() + bounds.sizeZ()*bounds.sizeZ())
+                    : shape.ellipsoid().extents().length();
+                return p.pose().center().subtract(eye).dot(looking) >= -radius;
+            }
             var source = root.source().opening();
             if (root.volume() != null && root.volume().volume().bounds().inflate(1).contains(eye)) return true;
             var toward = Vec3.atCenterOf(root.source().sceneBlock(player.level().getGameTime())).subtract(eye);
@@ -186,6 +195,12 @@ final class PortalViews {
     record Root(PortalPair.End source, PortalPair.End target, boolean wispy, VolumePortal volume, WorkshopView workshop) {
         Root(PortalPair.End source, PortalPair.End target, boolean wispy, VolumePortal volume) {
             this(source,target,wispy,volume,null);
+        }
+
+        net.minecraft.core.BlockPos destinationBlock(double tick) {
+            if (workshop == null) return target.sceneBlock(tick);
+            var center = PortalPose.of(target,tick).center;
+            return net.minecraft.core.BlockPos.containing(center.x,center.y,center.z);
         }
 
         boolean inactive() { return workshop != null && workshop.inactive(); }

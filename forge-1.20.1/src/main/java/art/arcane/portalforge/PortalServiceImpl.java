@@ -94,18 +94,39 @@ public final class PortalServiceImpl implements PortalService {
         if (id.equals(other) || a.kind() != AuthoredPortal.Kind.PORTAL || b != null && b.kind() != AuthoredPortal.Kind.PORTAL)
             throw new IllegalArgumentException("Choose two distinct Portal ends.");
         if (java.util.Objects.equals(a.peer(), other)) return;
-        detachPeer(a);
+        var changed = new java.util.ArrayList<AuthoredPortal>();
+        detachPeer(a,changed);
         if (b != null) {
-            detachPeer(b);
-            store().putAuthored(b.withPeer(id));
+            detachPeer(b,changed);
+            changed.add(b.withPeer(id));
         }
-        store().putAuthored(a.withPeer(other));
+        changed.add(a.withPeer(other));
+        changed.forEach(store()::putAuthored);
+        for (var next : changed) MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Changed(server,next));
     }
 
-    private void detachPeer(AuthoredPortal portal) {
+    private void detachPeer(AuthoredPortal portal,List<AuthoredPortal> changed) {
         if (portal.peer() == null) return;
         var previous = store().authored(portal.peer());
-        if (previous != null && portal.id().equals(previous.peer())) store().putAuthored(previous.withPeer(null));
+        if (previous != null && portal.id().equals(previous.peer())) changed.add(previous.withPeer(null));
+    }
+
+    @Override
+    public void pickUpAuthored(ServerPlayer builder, UUID id) {
+        if (builder.server != server || !builder.isHolding(OpticsPortals.WAND.get()) || !PortalAuthoring.mayEdit(builder.createCommandSourceStack()))
+            throw new IllegalArgumentException("Creative or operator access and a Portal Wand are required.");
+        var portal = findAuthored(id).orElseThrow(() -> new IllegalArgumentException("Portal removed."));
+        if (!portal.pose().dimension().equals(builder.level().dimension()))
+            throw new IllegalArgumentException("Pick up the portal in its current dimension.");
+        OpticsPortals.workshop().carry.pickUp(builder,portal);
+    }
+
+    @Override public boolean placeHeld(ServerPlayer builder) {
+        return builder.server == server && OpticsPortals.workshop().carry.place(builder);
+    }
+
+    @Override public Optional<UUID> heldPortal(ServerPlayer builder) {
+        return builder.server == server ? OpticsPortals.workshop().carry.heldPortal(builder) : Optional.empty();
     }
 
     @Override
@@ -265,6 +286,8 @@ public final class PortalServiceImpl implements PortalService {
     public boolean remove(UUID endpoint) {
         var authored = store().authored(endpoint);
         if (authored != null && store().removeAuthored(endpoint)) {
+            var formerPeer = authored.peer() == null ? null : store().authored(authored.peer());
+            if (formerPeer != null) MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Changed(server,formerPeer));
             MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Removed(server,authored));
             return true;
         }

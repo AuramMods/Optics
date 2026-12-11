@@ -47,10 +47,14 @@ record WorkshopView(AuthoredPortal portal, MirrorSurface facet) {
         var front = b.front();
         int width = front.getAxis() == Direction.Axis.X ? m.sizeZ() : m.sizeX();
         int height = front.getAxis() == Direction.Axis.Y ? m.sizeZ() : m.sizeY();
+        return endpoint(p.id(),p.pose(),front,width,height);
+    }
+
+    static PortalPair.End endpoint(UUID id,WorkshopPose pose,Direction front,int width,int height) {
         double yaw = front.getAxis().isHorizontal() ? Math.toRadians(front.toYRot()) : 0;
-        var q = p.pose().rotation().rotateYXZ(-yaw,Math.toRadians(-90 * front.getStepY()),0);
+        var q = pose.rotation().rotateYXZ(-yaw,Math.toRadians(-90 * front.getStepY()),0);
         var angles = q.getEulerAnglesYXZ(new org.joml.Vector3d());
-        return at(p.id(),p.pose().dimension().location(),p.pose().center(),(float)-Math.toDegrees(angles.y),
+        return at(id,pose.dimension().location(),pose.center(),(float)-Math.toDegrees(angles.y),
             (float)Math.toDegrees(angles.x),(float)-Math.toDegrees(angles.z),width,height);
     }
 

@@ -60,18 +60,44 @@ public final class ClientPortalViews {
             var change = byId.get(r.source().id());
             if (change == null || r.workshop() == null) return r;
             var p = r.workshop().portal().placed(change.pose());
+            if (!p.pose().dimension().equals(r.workshop().portal().pose().dimension())
+                || !change.target().opening().dimension().equals(r.target().opening().dimension())
+                || p.pose().center().distanceToSqr(r.workshop().portal().pose().center()) > 64
+                || r.target().opening().origin().distSqr(change.target().opening().origin()) > 64)
+                PortalFrameCache.invalidateSource(p.id());
             WorkshopCarryClient.sample(r,p,change.target());
             return WorkshopView.root(p,WorkshopView.endpoint(p),change.target());
         }).toList();
-        if (nested) replaceGraph(new PortalGraph.Snapshot(batch.graphRevision(),batch.dimension(),updated));
-        else replace(new PortalViews.Snapshot(batch.dimension(),updated));
+        if (nested) setGraph(new PortalGraph.Snapshot(batch.graphRevision(),batch.dimension(),updated));
+        else snapshot = new PortalViews.Snapshot(batch.dimension(),updated);
+        rebuildTargets();
+    }
+
+    static void placed(WorkshopCarry.Grip grip,art.arcane.portalforge.api.WorkshopPose pose) {
+        java.util.function.UnaryOperator<PortalViews.Root> apply = root -> {
+            if (root.workshop() == null) return root;
+            var p = root.workshop().portal();
+            boolean source = grip.portal().equals(p.id());
+            boolean target = grip.portal().equals(root.target().id());
+            if (!source && !target) return root;
+            if (source) p = p.placed(pose);
+            return WorkshopView.root(p,WorkshopView.endpoint(p),target
+                ? WorkshopCarryClient.endpointAt(root.target(),grip,pose) : root.target());
+        };
+        if (snapshot != null) snapshot = new PortalViews.Snapshot(snapshot.dimension(),snapshot.roots().stream().map(apply).toList());
+        if (graph != null) setGraph(new PortalGraph.Snapshot(graph.revision(),graph.dimension(),graph.links().stream().map(apply).toList()));
+        rebuildTargets();
     }
 
     static void replaceGraph(PortalGraph.Snapshot next) {
         invalidateLinks(graph == null ? List.of() : graph.links(), next.links(), true);
+        setGraph(next);
+        rebuildTargets();
+    }
+
+    private static void setGraph(PortalGraph.Snapshot next) {
         graph = next;
         links = next.links().stream().collect(Collectors.groupingBy(link -> link.source().opening().dimension()));
-        rebuildTargets();
     }
 
     private static void invalidateLinks(List<PortalViews.Root> previous, List<PortalViews.Root> next, boolean graphLinks) {
@@ -98,6 +124,10 @@ public final class ClientPortalViews {
                 graph.links().forEach(link -> known.put(link.target().id(), link.target()));
             }
         }
+        var ids = new java.util.HashSet<>(known.keySet());
+        if (snapshot != null) snapshot.roots().forEach(r -> ids.add(r.source().id()));
+        if (graph != null) graph.links().forEach(r -> ids.add(r.source().id()));
+        WorkshopCarryClient.retain(ids);
         if (!known.equals(targets)) {
             targets = known;
             ENVIRONMENTS.entrySet().removeIf(entry -> {

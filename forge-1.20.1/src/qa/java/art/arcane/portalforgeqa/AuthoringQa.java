@@ -76,6 +76,7 @@ public final class AuthoringQa {
         require(server.getCommands().performPrefixedCommand(source, "optics list") == 2, "Alice's pair after reset");
         BlueprintQa.run(server.overworld());
         WorkshopStateQa.exercise(server, false);
+        WorkshopGripProbe.run(alice,bob);
         exerciseApi(server.overworld());
         System.out.println("OPTICS_AUTHORING_QA wand passed");
     }

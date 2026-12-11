@@ -18,7 +18,7 @@ final class PortalWeatherLighting implements AutoCloseable {
         if (!open()) return null;
         var opening = view.root().target().opening();
         try {
-            var tile = (int[]) visible.invoke(atlas, opening.dimension(), view.root().target().sceneBlock(ClientPortalViews.animationTime()));
+            var tile = (int[]) visible.invoke(atlas, opening.dimension(), view.root().destinationBlock(ClientPortalViews.animationTime()));
             if (tile == null) return null;
             var eye = path.eye();
             return new Vector4f((float) (eye.x() - tile[0]), (float) (eye.z() - tile[1]), tile[2] + 1, tile[3]);

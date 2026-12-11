@@ -59,6 +59,22 @@ final class WorkshopTraversal {
             var direction = travel.direction(end.x-start.x,end.y-start.y,end.z-start.z);
             double sign = Math.copySign(1,direction.dot(b.normal));
             arrival.fma(-offset+sign*0.002,b.normal);
+        } else {
+            // Keep the transverse coordinate of the mapped ray. Find the forward boundary of the actual exit,
+            // including sparse islands. A ray through a doorway or between islands has no exit surface.
+            var blueprint = exit.blueprint();
+            var ray = travel.direction(end.x-start.x,end.y-start.y,end.z-start.z);
+            var direction = exit.pose().localVector(new Vec3(ray.x,ray.y,ray.z));
+            var localHit = exit.pose().localPoint(blueprint,new Vec3(mappedHit.x,mappedHit.y,mappedHit.z));
+            double span = localHit.distanceTo(blueprint.localCenter()) + (blueprint.ellipsoid() == null
+                ? new Vec3(blueprint.markers().sizeX(),blueprint.markers().sizeY(),blueprint.markers().sizeZ()).length()
+                : blueprint.ellipsoid().extents().length()) + 1;
+            var ahead = localHit.add(direction.scale(span));
+            var behind = localHit.subtract(direction.scale(span));
+            var hitExit = BlueprintIntersection.first(blueprint,ahead,behind);
+            if (hitExit == null) return;
+            var boundary = exit.pose().worldPoint(blueprint,ahead.lerp(behind,hitExit.fraction()));
+            arrival.add(boundary.x-mappedHit.x,boundary.y-mappedHit.y,boundary.z-mappedHit.z).fma(0.002,ray);
         }
         var targetFeet = new Vec3(arrival.x,arrival.y-halfHeight,arrival.z);
         var box = player.getBoundingBox().move(targetFeet.subtract(feet));

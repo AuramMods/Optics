@@ -342,7 +342,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     private boolean hasCenter(PortalViews.Root link) {
         var target = link.target().opening();
-        return cache.sections().containsKey(new PortalSection.Key(target.dimension(), SectionPos.asLong(link.target().sceneBlock(ClientPortalViews.animationTime()))));
+        return cache.sections().containsKey(new PortalSection.Key(target.dimension(), SectionPos.asLong(link.destinationBlock(ClientPortalViews.animationTime()))));
     }
 
     private void clearCycle(BlissPortalMask.View candidate) {
@@ -542,6 +542,31 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 (float)up.x,(float)up.y,(float)up.z,(float)forward.x,(float)forward.y,(float)forward.z).transpose();
             var t = surface.tangent;
             var u = surface.up;
+            var displayNormal = surface.normal;
+            if (root.volume() != null) {
+                // A spatial display has no single front. Face the observer, keeping the authored up axis
+                // unless it is parallel to the viewing ray. At the optical center use the actual sightline.
+                var screenForward = new org.joml.Vector3d(centerRay);
+                if (screenForward.lengthSquared() < 1e-8) {
+                    var sight = view.positiveZ(new org.joml.Vector3f()).negate();
+                    screenForward.set(sight.x,sight.y,sight.z);
+                }
+                screenForward.normalize();
+                var vertical = Math.abs(screenForward.dot(surface.up)) < 0.999 ? surface.up : surface.normal;
+                t = screenForward.cross(vertical,new org.joml.Vector3d()).normalize();
+                u = t.cross(screenForward,new org.joml.Vector3d());
+                displayNormal = screenForward.negate(new org.joml.Vector3d());
+                var portal = root.workshop().portal();
+                var blueprint = portal.blueprint();
+                var upLocal = portal.pose().localVector(new net.minecraft.world.phys.Vec3(u.x,u.y,u.z));
+                var marker = blueprint.markers();
+                double halfHeight = blueprint.ellipsoid() == null
+                    ? (Math.abs(upLocal.x)*marker.sizeX()+Math.abs(upLocal.y)*marker.sizeY()+Math.abs(upLocal.z)*marker.sizeZ())*0.5
+                    : blueprint.ellipsoid().support(upLocal).subtract(blueprint.localCenter()).dot(upLocal);
+                lateral = (float)(halfHeight / (Math.max(distance,halfHeight)*halfFov));
+                centerRay.set(screenForward).mul(distance);
+                front = true;
+            }
             var center = new org.joml.Vector3f((float)(centerRay.x/distance),(float)(centerRay.y/distance),(float)(centerRay.z/distance));
             var display = new Matrix3f().setColumn(0,new org.joml.Vector3f((float)t.x,(float)t.y,(float)t.z).mul(front ? lateral : -lateral))
                 .setColumn(1,new org.joml.Vector3f((float)u.x,(float)u.y,(float)u.z).mul(lateral)).setColumn(2,center);
@@ -554,7 +579,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var clip = pos.subtract(normal.multiply(0.87));
             var rotation = new Matrix3f().setColumn(0,new org.joml.Vector3f((float)t.x,(float)t.y,(float)t.z).mul(front ? 1 : -1))
                 .setColumn(1,new org.joml.Vector3f((float)u.x,(float)u.y,(float)u.z))
-                .setColumn(2,new org.joml.Vector3f((float)surface.normal.x,(float)surface.normal.y,(float)surface.normal.z).mul(front ? -1 : 1))
+                .setColumn(2,new org.joml.Vector3f((float)displayNormal.x,(float)displayNormal.y,(float)displayNormal.z).mul(front ? -1 : 1))
                 .mul(cameraBasis);
             if (parent != null) parent.sourceRotation().mul(rotation,rotation);
             return new Destination(pos,clip,normal,1,new Matrix4f(projection).mul(new Matrix4f(project)),
