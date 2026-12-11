@@ -34,6 +34,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     final PortalFrameCache cache = new PortalFrameCache();
     private final PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[ROWS];
 
+    public static int captureVolumeFaces() { return active == null ? 0 : active.cache.volumeFaces(); }
     public static int captureTexture() { return active == null ? 0 : active.cache.bindImage(); }
     public static int captureKeys() { return active == null ? 0 : active.cache.keys(); }
     public static int previousCaptureColor() { return active == null ? 0 : active.cache.previousColor(); }

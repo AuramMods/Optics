@@ -21,7 +21,7 @@ import static org.lwjgl.opengl.GL45C.*;
 
 /** Cropped HDR images in original internal pixels. Only composite writes radiance, before source fog. */
 final class PortalFrameCache implements AutoCloseable {
-    record Binding(int mode, int x, int y, BlissPortalMask.Bounds recorded, Matrix3f toRecorded, RayMap rayMap, float age, Previous previous) {
+    record Binding(int mode, int x, int y, BlissPortalMask.Bounds recorded, Matrix3f toRecorded, RayMap rayMap, float age, Previous previous, Matrix4f recordedVolume) {
         boolean held() { return mode >= 2; }
     }
 
@@ -41,6 +41,7 @@ final class PortalFrameCache implements AutoCloseable {
         long priorWrite;
         double averageInterval;
         Matrix3f projection;
+        Matrix4f volumeToPixel;
         Matrix4f destinationToPixel;
         Vec3d eye;
         boolean depthClip;
@@ -106,7 +107,7 @@ final class PortalFrameCache implements AutoCloseable {
 
     private final Map<UUID, Image> images = new HashMap<>();
     private Slot pool;
-    private int texture, keys, previousColor, previousKeys, width, height;
+    private int texture, keys, volumeFaces, previousColor, previousKeys, width, height;
     private Object level;
     private float scale, focal;
     private long generation, frame, nanos;
@@ -147,8 +148,8 @@ final class PortalFrameCache implements AutoCloseable {
         var style = PortalStyleScreen.preview(source, ClientPortalViews.style(source));
         boolean temporal = style.history().enabled();
         if (!temporal && sampling.ratio() >= 1 && Double.isInfinite(sampling.maximumHz())) return null;
-        boolean surfaceLock = style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED && geometry != null;
-        if (surfaceLock && Math.abs(geometry.determinant()) < 1e-6F) return null;
+        boolean surfaceLock = style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED && (geometry != null || view.volumeToPixel() != null);
+        if (surfaceLock && geometry != null && Math.abs(geometry.determinant()) < 1e-6F) return null;
 
         var bounds = view.bounds();
         var id = view.path().key();
@@ -168,6 +169,7 @@ final class PortalFrameCache implements AutoCloseable {
         boolean due = image.clock.due(frame, nanos, sampling.ratio(), sampling.maximumHz());
         boolean visibleLastFrame = image.lastSeen == frame - 1;
         image.lastSeen = frame;
+        if (surfaceLock && view.volumeToPixel() != null && volumeFaces == 0) volumeFaces = allocate(GL_R32UI);
         if (image.valid && visibleLastFrame && !due && image.depthClip == scene.depthClip()) {
             held++;
             image.holds++;
@@ -175,7 +177,7 @@ final class PortalFrameCache implements AutoCloseable {
                 : image.projection.mul(geometry.invert(new Matrix3f()), new Matrix3f());
             RayMap rays = surfaceLock ? null : rayMap(image.destinationToPixel, image.eye, scene);
             return new Binding(surfaceLock ? 2 : 3, image.slot.x, image.slot.y, image.bounds, mapping, rays,
-                (nanos - image.writtenAt) * 1e-9F, previous(image, geometry, scene));
+                (nanos - image.writtenAt) * 1e-9F, previous(image, geometry, scene), image.volumeToPixel);
         }
         if (temporal && image.valid && visibleLastFrame && image.depthClip == scene.depthClip()) {
             if (style.history().fadeSeconds() > 0 || style.history().trailHalfLife() > 0) {
@@ -203,6 +205,7 @@ final class PortalFrameCache implements AutoCloseable {
         image.bounds = bounds;
         image.depth = view.path().depth();
         image.projection = geometry;
+        image.volumeToPixel = view.volumeToPixel();
         image.eye = scene.eye();
         image.depthClip = scene.depthClip();
         image.destinationToPixel = new Matrix4f().translation(width * (scale + jitterX) * 0.5F, height * (scale + jitterY) * 0.5F, 0)
@@ -214,7 +217,7 @@ final class PortalFrameCache implements AutoCloseable {
         image.dependencies.clear();
         image.dependencies.put(source, view.root());
         image.descendants.clear();
-        return new Binding(1, image.slot.x, image.slot.y, bounds, null, null, 0, previous(image, geometry, scene));
+        return new Binding(1, image.slot.x, image.slot.y, bounds, null, null, 0, previous(image, geometry, scene), image.volumeToPixel);
     }
 
     private static void copy(int source, int dest, Image image) {
@@ -246,9 +249,14 @@ final class PortalFrameCache implements AutoCloseable {
 
     long allocatedBytes(UUID path) {
         var image = images.get(path);
-        return image == null ? 0 : (long) image.slot.w * image.slot.h * (previousColor == 0 ? 32 : 64);
+        return image == null ? 0 : (long) image.slot.w * image.slot.h * bytesPerTexel();
     }
 
+    private int bytesPerTexel() {
+        return 32 + (previousColor == 0 ? 0 : 32) + (volumeFaces == 0 ? 0 : 4);
+    }
+
+    int volumeFaces() { return volumeFaces; }
     int keys() { return keys; }
     int previousColor() { return previousColor; }
     int previousKeys() { return previousKeys; }
@@ -312,7 +320,7 @@ final class PortalFrameCache implements AutoCloseable {
         bound = writing = false;
         if (PROBE && ++presented % 120 == 0) {
             com.mojang.logging.LogUtils.getLogger().info("Optics frame cache presentations={} refreshed={} held={} bytes={}",
-                presented, refreshed, held, (long) pool.w * pool.h * (previousColor == 0 ? 32 : 64));
+                presented, refreshed, held, (long) pool.w * pool.h * bytesPerTexel());
             images.forEach((id, image) -> {
                 com.mojang.logging.LogUtils.getLogger().info("Optics cached path={} depth={} refreshed={} held={} presentations=120",
                     id, image.depth, image.updates, image.holds);
@@ -383,6 +391,7 @@ final class PortalFrameCache implements AutoCloseable {
         glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
         texture = growTexture(texture, GL_RGBA32F, old);
         keys = growTexture(keys, GL_RGBA32UI, old);
+        if (volumeFaces != 0) volumeFaces = growTexture(volumeFaces, GL_R32UI, old);
         if (previousColor != 0) {
             previousColor = growTexture(previousColor, GL_RGBA32F, old);
             previousKeys = growTexture(previousKeys, GL_RGBA32UI, old);
@@ -408,9 +417,10 @@ final class PortalFrameCache implements AutoCloseable {
         resident.remove(this);
         glDeleteTextures(texture);
         glDeleteTextures(keys);
+        glDeleteTextures(volumeFaces);
         glDeleteTextures(previousColor);
         glDeleteTextures(previousKeys);
-        texture = keys = previousColor = previousKeys = 0;
+        texture = keys = volumeFaces = previousColor = previousKeys = 0;
         pool = null;
     }
 

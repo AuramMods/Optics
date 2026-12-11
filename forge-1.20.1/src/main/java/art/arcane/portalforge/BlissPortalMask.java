@@ -118,7 +118,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 if (bounds.width() > 0 && bounds.height() > 0) {
                     var path = Path.enter(null, root, eye);
                     var quality = quality(root, path, projected, PortalSampling.NATIVE);
-                    apertures.add(new View(root, aperture, bounds, 0, path, null, 0, projected.footprint(), quality, projected.uvToPixel()));
+                    apertures.add(new View(root, aperture, bounds, 0, path, null, 0, projected.footprint(), quality, projected.uvToPixel(), projected.volumeToPixel()));
                 }
             }
         }
@@ -271,15 +271,13 @@ public final class BlissPortalMask implements AutoCloseable {
         areas.put(path.key(), new AreaHistory(coverage, queryFrame));
         var adaptive = style.qualityCurve().at(coverage);
         double density = style.sampling() instanceof PortalRenderStyle.Density fixed ? fixed.scale() : adaptive.density();
-        if (style.sampling() instanceof PortalRenderStyle.Grid grid && projection.uvToPixel() != null) {
-            var m = projection.uvToPixel();
-            var center = m.transform(new Vector3f(0.5f, 0.5f, 1));
-            if (center.z > 0.001f) {
-                double x = center.x / center.z, y = center.y / center.z;
-                double pixelsPerU = Math.hypot(m.m00() - x * m.m02(), m.m01() - y * m.m02()) / center.z;
-                double pixelsPerV = Math.hypot(m.m10() - x * m.m12(), m.m11() - y * m.m12()) / center.z;
-                // Preserve the finer axis for non-square artist grids. Every child inherits this ceiling.
-                density = Math.min(1, Math.max(grid.columns() / pixelsPerU, grid.rows() / pixelsPerV));
+        if (style.sampling() instanceof PortalRenderStyle.Grid grid) {
+            if (projection.uvToPixel() != null) density = gridDensity(grid, projection.uvToPixel(), false);
+            else {
+                // A hull's faces share one capture. Use the projected hull extent to size that capture.
+                var b = projection.bounds();
+                density = Math.min(1, Math.max((double) grid.columns() / Math.max(1, b.width()),
+                    (double) grid.rows() / Math.max(1, b.height())));
             }
         }
         double ratio = style.cadence() instanceof PortalRenderStyle.FrameRatio fixed ? fixed.ratio()
@@ -287,6 +285,17 @@ public final class BlissPortalMask implements AutoCloseable {
         double hz = style.cadence() instanceof PortalRenderStyle.MaxFps cap ? cap.hz() : Double.POSITIVE_INFINITY;
         double blur = style.sampling() == PortalRenderStyle.Automatic.COVERAGE ? adaptive.blur() : 0;
         return new PortalSampling(density, ratio, hz, blur).within(parent);
+    }
+
+    private static double gridDensity(PortalRenderStyle.Grid grid, Matrix3f m, boolean descendant) {
+        var center = m.transform(new Vector3f(0.5f, 0.5f, 1));
+        if (center.z <= 0.001f) return 1;
+        double x = center.x / center.z, y = center.y / center.z;
+        double pixelsPerU = Math.hypot(m.m00() - x * m.m02(), m.m01() - y * m.m02()) / center.z;
+        double pixelsPerV = Math.hypot(m.m10() - x * m.m12(), m.m11() - y * m.m12()) / center.z;
+        double linearU = grid.columns() / pixelsPerU, linearV = grid.rows() / pixelsPerV;
+        // Keep both axes of the authored image. The coarser axis bounds an isotropically rendered child.
+        return Math.min(1, descendant ? Math.min(linearU, linearV) : Math.max(linearU, linearV));
     }
 
     boolean recentlyVisible(UUID path) {
@@ -356,6 +365,13 @@ public final class BlissPortalMask implements AutoCloseable {
         if (links.isEmpty() || nextView > MAX_VIEWS) return;
         var frustum = new FrustumIntersection(path.projection());
         Vec3 eye = new Vec3(path.eye().x(), path.eye().y(), path.eye().z());
+        PortalSampling childCeiling = parent.quality();
+        var parentId = parent.root().source().id();
+        var parentStyle = PortalStyleScreen.preview(parentId, ClientPortalViews.style(parentId));
+        if (parentStyle.sampling() instanceof PortalRenderStyle.Grid grid && parent.uvToPixel() != null) {
+            childCeiling = new PortalSampling(gridDensity(grid, parent.uvToPixel(), true), 1,
+                Double.POSITIVE_INFINITY, 0).within(childCeiling);
+        }
         List<View> pending = new ArrayList<>();
         for (var link : links) {
             if (nextView > MAX_VIEWS) break;
@@ -376,7 +392,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 if (!ready.test(link)) continue;
             }
             pending.add(new View(link, aperture, bounds, 0, step, path, parent.id(), projected.footprint(),
-                quality(link, step, projected, parent.quality()), projected.uvToPixel()));
+                quality(link, step, projected, childCeiling), projected.uvToPixel(), projected.volumeToPixel()));
             nextView++;
         }
         if (pending.isEmpty()) return;
@@ -551,7 +567,7 @@ public final class BlissPortalMask implements AutoCloseable {
         glEndQuery(GL_SAMPLES_PASSED);
         pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame, internalPixelCount, candidate.footprint().coverage()));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
-            candidate.parentScene(), candidate.parentId(), candidate.footprint(), candidate.quality(), candidate.uvToPixel()));
+            candidate.parentScene(), candidate.parentId(), candidate.footprint(), candidate.quality(), candidate.uvToPixel(), candidate.volumeToPixel()));
     }
 
     static float jitterX(int frame, int width) {
@@ -796,7 +812,7 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query, Path path,
-                BlissPortalTerrain.Destination parentScene, int parentId, ProjectedAperture footprint, PortalSampling quality, Matrix3f uvToPixel) {
+                BlissPortalTerrain.Destination parentScene, int parentId, ProjectedAperture footprint, PortalSampling quality, Matrix3f uvToPixel, Matrix4f volumeToPixel) {
         double incidenceDegrees() {
             var a = aperture;
             double distance = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
@@ -819,7 +835,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    private record Projection(Bounds bounds, ProjectedAperture footprint, Matrix3f uvToPixel) {}
+    private record Projection(Bounds bounds, ProjectedAperture footprint, Matrix3f uvToPixel, Matrix4f volumeToPixel) {}
 
     private record PendingVisibility(UUID path, int query, long frame, double viewportPixels, double geometric) {}
 
@@ -914,12 +930,17 @@ public final class BlissPortalMask implements AutoCloseable {
                 up.mul(1 - 2 * vInset);
                 uvToPixel = new Matrix3f().setColumn(0, right).setColumn(1, up).setColumn(2, origin);
             }
-            if (crossesEye) return new Projection(new Bounds(0, 0, width, height), footprint, uvToPixel);
+            // Homogeneous window x/y and device depth, from block coordinates relative to the box minimum.
+            Matrix4f volumeToPixel = volume == null ? null : new Matrix4f()
+                .translation(width * (scale + jitterX) * 0.5F, height * (scale + jitterY) * 0.5F, 0.5F)
+                .scale(width * scale * 0.5F, height * scale * 0.5F, 0.5F).mul(transform)
+                .translate(x - halfWidth, y - halfHeight, z - halfDepth);
+            if (crossesEye) return new Projection(new Bounds(0, 0, width, height), footprint, uvToPixel, volumeToPixel);
             int left = Math.max(0, (int) Math.floor(minX) - 1);
             int bottom = Math.max(0, (int) Math.floor(minY) - 1);
             int right = Math.min(width, (int) Math.ceil(maxX) + 1);
             int top = Math.min(height, (int) Math.ceil(maxY) + 1);
-            return new Projection(new Bounds(left, bottom, right - left, top - bottom), footprint, uvToPixel);
+            return new Projection(new Bounds(left, bottom, right - left, top - bottom), footprint, uvToPixel, volumeToPixel);
         }
 
         private static Vector3f pixel(ClipVertex c, int width, int height, float scale, float jitterX, float jitterY) {

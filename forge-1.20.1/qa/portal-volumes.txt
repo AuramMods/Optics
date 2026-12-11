@@ -38,7 +38,16 @@ server execute in minecraft:overworld run optics volume create 2000 180 2000 200
 server execute in minecraft:overworld positioned 2003 181 2003 run optics volume inspect nearest
 wait 8
 capture house-front
+server execute in minecraft:overworld positioned 2003 181 2003 run optics style nearest grid 12 8
+server execute in minecraft:overworld positioned 2003 181 2003 run optics style nearest filter nearest
+server execute in minecraft:overworld positioned 2003 181 2003 run optics style nearest hold surface_locked
+server execute in minecraft:overworld positioned 2003 181 2003 run optics style nearest ratio 0.5
+wait 8
+capture house-grid-front
 server execute in minecraft:overworld run tp @p 2014.5 184 2014.5 135 12
+wait 4
+capture house-grid-corner
+server execute in minecraft:overworld positioned 2003 181 2003 run optics style nearest reset
 wait 4
 capture house-corner
 server execute in minecraft:overworld run tp @p 2003.5 193 2013.5 180 50

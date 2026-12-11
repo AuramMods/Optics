@@ -3,22 +3,27 @@ package art.arcane.portalforge;
 import art.arcane.portalforge.api.PortalRenderStyle;
 import art.arcane.portalforge.api.PortalImageEffects;
 import art.arcane.portalforge.api.PortalSurface;
+import art.arcane.portalforge.api.PortalVolume;
 import art.arcane.portalforge.api.PortalHistory;
 import art.arcane.portalforge.api.PortalPackEffect;
 import org.joml.Matrix3f;
+import org.joml.Matrix4f;
 
 import java.nio.FloatBuffer;
 
 /** Describes the same sample lattice to Bliss lighting and reconstruction. Coordinates use the internal viewport. */
 record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gridY, float density,
-                               float blur, boolean nearest, BlissPortalMask.Bounds crop, PortalImageEffects effects, PortalSurface surface, PortalHistory history, PortalFrameCache.Previous previous, PortalPackEffect packEffect, float displayTime, float captureTime) {
-    static final int COLUMNS = 25;
+                               float blur, boolean nearest, BlissPortalMask.Bounds crop, PortalImageEffects effects,
+                               PortalSurface surface, PortalHistory history, PortalFrameCache.Previous previous,
+                               PortalPackEffect packEffect, float displayTime, float captureTime,
+                               Matrix4f volumeToPixel, Matrix4f recordedVolume, PortalVolume volume, boolean lockVolume) {
+    static final int COLUMNS = 38;
     private static final boolean REFERENCE = Boolean.getBoolean("optics.portal.directReference");
 
     static PortalProjectionSamples of(BlissPortalMask.View view, PortalRenderStyle style, PortalFrameCache.Binding capture, float displayTime) {
         var matrix = view.uvToPixel();
         var inverse = matrix != null && Math.abs(matrix.determinant()) > 1e-6f ? matrix.invert(new Matrix3f()) : null;
-        var grid = style.sampling() instanceof PortalRenderStyle.Grid size && inverse != null ? size : null;
+        var grid = style.sampling() instanceof PortalRenderStyle.Grid size && (inverse != null || view.volumeToPixel() != null) ? size : null;
         var effects = style.imageEffects();
         double grazing = 0;
         if (effects.grazingBlur() > 0 && view.root().volume() == null) {
@@ -30,7 +35,9 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
         return new PortalProjectionSamples(matrix, inverse, grid == null ? 0 : grid.columns(), grid == null ? 0 : grid.rows(),
             REFERENCE ? 1 : (float) view.quality().density(), REFERENCE ? 0 : blurRadius,
             style.filter() == PortalRenderStyle.Filter.NEAREST, view.bounds(), effects, style.surface(), style.history(), capture == null ? null : capture.previous(),
-            style.packEffect(), displayTime, capture == null ? displayTime : displayTime - capture.age());
+            style.packEffect(), displayTime, capture == null ? displayTime : displayTime - capture.age(), view.volumeToPixel(),
+            capture == null ? null : capture.recordedVolume(), view.root().volume() == null ? null : view.root().volume().volume(),
+            capture != null && style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED);
     }
 
     void write(FloatBuffer out) {
@@ -64,6 +71,20 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
         for (int shift = 0; shift < 64; shift += 16) out.put((key >>> shift) & 0xffff);
         out.put(packEffect.x()).put(packEffect.y()).put(packEffect.z()).put(packEffect.w());
         out.put(displayTime).put(captureTime).put(0).put(0);
+        matrix(out, volumeToPixel);
+        matrix(out, volumeToPixel == null ? null : volumeToPixel.invert(new Matrix4f()));
+        matrix(out, recordedVolume);
+        if (volume == null) out.put(0).put(0).put(0).put(0);
+        else out.put(volume.sizeX()).put(volume.sizeY()).put(volume.sizeZ()).put(lockVolume ? 1 : 0);
+    }
+
+    private static void matrix(FloatBuffer out, Matrix4f m) {
+        if (m == null) {
+            for (int i = 0; i < 16; i++) out.put(0);
+        } else {
+            m.get(out);
+            out.position(out.position() + 16);
+        }
     }
 
     private static void matrix(FloatBuffer out, Matrix3f m) {

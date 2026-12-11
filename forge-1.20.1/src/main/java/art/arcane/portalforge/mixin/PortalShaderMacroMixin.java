@@ -16,7 +16,7 @@ abstract class PortalShaderMacroMixin {
     private static void optics$exposePortalSupport(CallbackInfoReturnable<ImmutableList<StringPair>> callback) {
         var defines = ImmutableList.<StringPair>builder().addAll(callback.getReturnValue())
             .add(new StringPair("AURAM_OPTICS_PORTALS", "1")).add(new StringPair("AURAM_OPTICS_FRAME_CACHE", "1")).add(new StringPair("AURAM_OPTICS_SAMPLE_GRID", "1"))
-            .add(new StringPair("AURAM_OPTICS_HISTORY_FX", "1"));
+            .add(new StringPair("AURAM_OPTICS_HISTORY_FX", "1")).add(new StringPair("AURAM_OPTICS_VOLUME_GRID", "1"));
         if (Boolean.getBoolean("optics.portal.lightingProbe")) defines.add(new StringPair("OPTICS_LIGHTING_PROBE", "1"));
         callback.setReturnValue(defines.build());
     }

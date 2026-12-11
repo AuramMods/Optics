@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 
 def coverage(frames, name):
@@ -38,6 +38,13 @@ def main(client):
     log = (client / "console.log").read_text()
     assert "[Server] OPTICS_FLOOR_TRAVERSAL" in log, "Player did not reach the floor portal's exit"
     assert "170 block(s), 348 face(s)" in log and "127 block(s), 282 face(s)" in log, "Unexpected live shell"
+    if (frames / "house-grid-front.png").exists():
+        for angle in ("front", "corner"):
+            with Image.open(frames / f"house-{angle}.png") as a, Image.open(frames / f"house-grid-{angle}.png") as b:
+                difference = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
+                assert max(ImageStat.Stat(difference.crop((525, 284, 755, 431))).mean) > 5
+                assert max(ImageStat.Stat(difference.crop((120, 100, 160, 140))).mean) < 5
+        print("The face-local grid changed both hull views while the foreground remained stable.")
     print("Passed floor traversal, volume surface clipping, inside view, edit, rotation, removal and mirror.")
 
 
