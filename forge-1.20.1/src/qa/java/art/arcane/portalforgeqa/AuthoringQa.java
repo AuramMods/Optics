@@ -73,6 +73,7 @@ public final class AuthoringQa {
         expectConsumed(click(alice, 0, 64, 8));
         expectConsumed(click(alice, 0, 66, 9));
         require(server.getCommands().performPrefixedCommand(source, "optics list") == 2, "Alice's pair after reset");
+        BlueprintQa.run(server.overworld());
         exerciseApi(server.overworld());
         System.out.println("OPTICS_AUTHORING_QA wand passed");
     }
