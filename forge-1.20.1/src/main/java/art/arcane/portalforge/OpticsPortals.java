@@ -3,6 +3,10 @@ package art.arcane.portalforge;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -21,15 +25,35 @@ public final class OpticsPortals {
 
     private static final PortalAuthoring AUTHORING = new PortalAuthoring();
     private static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ID);
+    private static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, ID);
+    static final RegistryObject<Block> MARKER = BLOCKS.register("portal_block", () -> new Block(workshopBlock()));
+    static final RegistryObject<Block> SUPPORT = BLOCKS.register("portal_support", () -> new Block(workshopBlock()));
+    static final RegistryObject<PortalCameraBlock> CAMERA = BLOCKS.register("portal_camera",
+        () -> new PortalCameraBlock(workshopBlock()));
+    private static final RegistryObject<Item> MARKER_ITEM = blockItem(MARKER);
+    private static final RegistryObject<Item> SUPPORT_ITEM = blockItem(SUPPORT);
+    private static final RegistryObject<Item> CAMERA_ITEM = blockItem(CAMERA);
     static final RegistryObject<Item> WAND = ITEMS.register("portal_wand", () -> new PortalWand(AUTHORING));
+
+    private static BlockBehaviour.Properties workshopBlock() {
+        return BlockBehaviour.Properties.of().strength(1.5f).sound(SoundType.COPPER).noLootTable();
+    }
+
+    private static RegistryObject<Item> blockItem(RegistryObject<? extends Block> block) {
+        return ITEMS.register(block.getId().getPath(), () -> new BlockItem(block.get(), new Item.Properties()));
+    }
 
     public OpticsPortals() {
         PortalViews views = new PortalViews();
         var modBus = FMLJavaModLoadingContext.get().getModEventBus();
+        BLOCKS.register(modBus);
         ITEMS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
                 event.accept(WAND);
+                event.accept(MARKER_ITEM);
+                event.accept(SUPPORT_ITEM);
+                event.accept(CAMERA_ITEM);
             }
         });
         var forgeBus = MinecraftForge.EVENT_BUS;

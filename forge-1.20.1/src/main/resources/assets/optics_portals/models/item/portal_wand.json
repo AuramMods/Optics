@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/handheld",
   "textures": {
-    "layer0": "minecraft:item/echo_shard"
+    "layer0": "optics_portals:item/portal_wand"
   }
 }

@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "optics_portals:block/portal_camera"
+    },
+    "facing=south": {
+      "model": "optics_portals:block/portal_camera",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "optics_portals:block/portal_camera",
+      "y": 90
+    },
+    "facing=west": {
+      "model": "optics_portals:block/portal_camera",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "optics_portals:block/portal_camera",
+      "x": 270
+    },
+    "facing=down": {
+      "model": "optics_portals:block/portal_camera",
+      "x": 90
+    }
+  }
+}

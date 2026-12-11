@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "front": "optics_portals:block/portal_camera_lens",
+    "side": "optics_portals:block/portal_camera",
+    "top": "optics_portals:block/portal_camera_top"
+  }
+}

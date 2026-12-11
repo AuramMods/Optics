@@ -1,0 +1,17 @@
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server gamemode creative @p
+server tp @p 16.5 101 21.5 180 11
+server fill 12 100 13 21 100 23 minecraft:smooth_quartz
+server fill 14 101 17 18 103 18 minecraft:air
+server setblock 15 101 17 optics_portals:portal_block
+server setblock 16 101 17 optics_portals:portal_support
+server setblock 17 101 17 optics_portals:portal_camera[facing=south]
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+server give @p optics_portals:portal_block
+server give @p optics_portals:portal_support
+server give @p optics_portals:portal_camera
+server tp @p 16.5 101 21.5 180 14
+wait 5
+capture workshop-tools
