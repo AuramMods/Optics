@@ -22,6 +22,7 @@ freeze-shader-time 0
 wait 19
 server execute in minecraft:overworld positioned 3 81 8 run optics style nearest ratio 0.5
 server execute in minecraft:the_nether positioned 195 81 23 run optics style nearest ratio 0.5
+pipeline-audit start
 wait 16
 capture nested-half
 server execute in minecraft:the_nether run fill 197 81 17 203 88 17 minecraft:green_concrete
@@ -30,6 +31,7 @@ capture nested-blocked
 server execute in minecraft:the_nether run fill 197 81 17 203 88 17 minecraft:air
 wait 10
 capture nested-revealed
+pipeline-audit stop
 server execute in minecraft:overworld positioned 3 81 8 run optics remove nearest
 wait 3
 capture nested-removed

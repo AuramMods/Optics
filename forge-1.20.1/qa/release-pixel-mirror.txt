@@ -1,0 +1,24 @@
+server gamemode spectator @p
+server gamerule doDaylightCycle false
+server time set noon
+server fill 1 80 0 15 80 18 minecraft:smooth_quartz
+server fill 1 81 0 15 90 18 minecraft:air
+server fill 4 81 17 6 85 17 minecraft:red_concrete
+server fill 9 81 17 12 85 17 minecraft:yellow_concrete
+server tp @p 8.5 81.3 14.5 180 0
+hide-hud
+freeze-shader-time 0
+server optics mirror 5 81 8 south 7 5
+server execute positioned 5 81 8 run optics edge nearest plain
+server execute positioned 5 81 8 run optics style nearest preset pixel_mirror
+server execute positioned 5 81 8 run optics style nearest fps 30
+server execute positioned 5 81 8 run optics style nearest
+wait 8
+pipeline-audit start
+wait 7
+capture pixel-mirror-release
+pipeline-audit stop
+snapshot pack=AuramBliss dimension=minecraft:overworld
+server execute positioned 5 81 8 run optics remove nearest
+wait 3
+capture mirror-removed
