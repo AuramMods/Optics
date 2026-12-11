@@ -52,6 +52,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
         lighting.cache.begin(renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(), scale, projection);
+        captures.beginFrame();
         cache.collectChanges();
         translucency.beginFrame(frame);
         voxy.finish(frame);
@@ -143,6 +144,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     if (candidate.path().repeated()) {
                         clearCycle(candidate);
                         lighting.black(candidate);
+                        lighting.cache.track(candidate, Set.of());
                         continue;
                     }
                     if (!hasCenter(candidate.root())) continue;
@@ -158,7 +160,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         if (environment != null) lighting.ready(candidate, path, environment.state(), null, null, null, null, null);
                         continue;
                     }
-                    boolean capture = recentlyVisible && !DIRECT_REFERENCE && !path.depthClip()
+                    boolean capture = recentlyVisible && !DIRECT_REFERENCE
                         && (NATIVE_CAPTURE_REFERENCE || candidate.quality().density() < 1);
                     try (var viewStack = MemoryStack.stackPush()) {
                         draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack, capture);
@@ -166,7 +168,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     var environment = ClientPortalViews.environment(candidate.root().target().id());
                     if (environment != null) {
                         var state = environment.state();
-                        var shadow = state.dimension().hasSkyLight()
+                        var shadow = recentlyVisible && state.dimension().hasSkyLight()
                             ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
                         var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
                         var rf = recentlyVisible ? rfLighting.sample(candidate, path, frame) : null;
@@ -183,7 +185,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         voxy.keepResident(candidate.path().key(), frame);
                     }
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
-                    translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency());
+                    translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency(), capture);
                     var requested = new LinkedHashSet<UUID>();
                     mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand, requested,
                         link -> hasCenter(link) && ClientPortalViews.environment(link.target().id()) != null);
@@ -249,9 +251,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
         try {
             clearDepth(candidate);
             int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
-            if (capture) captures.begin(candidate.bounds(), NATIVE_CAPTURE_REFERENCE ? 1 : candidate.quality().density(), width, height, stack);
+            PortalCrop crop = capture ? PortalCrop.of(candidate.bounds(), NATIVE_CAPTURE_REFERENCE ? 1 : candidate.quality().density()) : null;
+            if (capture) captures.begin(crop, width, height, stack);
             glUseProgram(terrain.id());
             glUniform1i(terrain.capture(), capture ? 1 : 0);
+            if (capture) crop.sourceCoordinates(terrain.sourceCoordinates());
             int samples = PROBE && probeFrames % 60 == 0 ? glGenQueries() : 0;
             if (samples != 0) glBeginQuery(GL_SAMPLES_PASSED, samples);
             int draws = drawGeometry(candidate, path, scale, jitterX, jitterY, stack);
@@ -264,7 +268,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             }
             if (capture) {
                 framebuffer.bindAsDrawBuffer();
-                captures.resolve(candidate, clearVao, width, height, stack);
+                captures.resolve(candidate, clearVao, width, height, path.depthClip(), stack);
             }
             return draws;
         } finally {
@@ -366,7 +370,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             terrain = new TerrainProgram(id, glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "destinationProjection"),
                 glGetUniformLocation(id, "sourceRotation"), glGetUniformLocation(id, "viewRotation"),
                 glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
-                glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "captureGeometry"), PortalCreateGeometry.Program.of(id));
+                glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "captureGeometry"), glGetUniformLocation(id, "sourceCoordinates"), PortalCreateGeometry.Program.of(id));
             glUseProgram(id);
             glUniform1i(glGetUniformLocation(id, "owners"), 1);
             glUniform1i(glGetUniformLocation(id, "blockAtlas"), 0);
@@ -441,7 +445,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     private record TerrainProgram(int id, int viewId, int projection, int sourceRotation, int viewRotation,
-                                  int scale, int jitter, int depthClip, int capture, PortalCreateGeometry.Program geometry) {}
+                                  int scale, int jitter, int depthClip, int capture, int sourceCoordinates, PortalCreateGeometry.Program geometry) {}
 
     /**
      * The virtual camera for one view. Destination geometry is kept where {@code dot(p - exit, clipNormal) <= 0}.

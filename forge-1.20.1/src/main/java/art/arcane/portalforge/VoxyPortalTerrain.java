@@ -30,7 +30,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private Method render;
     private Method renderVolume;
     private Method renderCropped;
-    private Method renderTranslucent;
+    private Method renderTranslucent, renderTranslucentCropped;
     private Method keepResident;
     private Method prepareShadow;
     private Method renderShadow;
@@ -67,7 +67,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 dimension.minY(), dimension.minY() + dimension.height(), frame, stamp, projection, cullingProjection, destinationView,
                 path.eye().x(), path.eye().y(), path.eye().z(), path.projection(), path.sourceRotation(), plane, viewport,
                 width, height, mask.texture(), nearDepth, candidate.id(), candidate.query()};
-            if (capture != null && renderCropped != null) {
+            if (capture != null && renderCropped != null && (!path.depthClip() || renderTranslucentCropped != null)) {
                 int n = arguments.length;
                 var cropped = Arrays.copyOf(arguments, n + 6);
                 cropped[n] = path.depthClip() ? mask.entryDepth() : 0;
@@ -76,7 +76,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 cropped[n + 3] = capture.width();
                 cropped[n + 4] = capture.height();
                 cropped[n + 5] = (java.util.function.IntConsumer) fbo -> capture.resolveLod(fbo, candidate, resolveVao,
-                    width, height, mask.texture(), stamp);
+                    width, height, mask.texture(), stamp, path.depthClip() ? mask.entryDepth() : 0);
                 return (int) renderCropped.invoke(renderer, cropped);
             }
             if (path.depthClip() && renderVolume != null) {
@@ -107,10 +107,17 @@ final class VoxyPortalTerrain implements AutoCloseable {
         return renderTranslucent != null;
     }
 
+    boolean supportsCroppedTranslucency() { return renderTranslucentCropped != null; }
+
     void renderTranslucent(UUID path, int frame, int target, int opaqueDepth, int lodDistances, int contexts,
-                           float depthProjection, long[] nearSections) {
+                           float depthProjection, long[] nearSections, PortalCrop crop) {
         if (renderTranslucent == null || renderer == null) return;
         try {
+            if (crop != null) {
+                renderTranslucentCropped.invoke(renderer, path, frame, target, opaqueDepth, lodDistances, contexts,
+                    depthProjection, nearSections, crop.width(), crop.height());
+                return;
+            }
             renderTranslucent.invoke(renderer, path, frame, target, opaqueDepth, lodDistances, contexts,
                 depthProjection, nearSections);
         } catch (ReflectiveOperationException failure) {
@@ -168,6 +175,12 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 renderCropped = type.getMethod("renderCropped", cropSignature);
             } catch (NoSuchMethodException olderVersion) {
                 renderCropped = null;
+            }
+            try {
+                renderTranslucentCropped = type.getMethod("renderTranslucentCropped", UUID.class, int.class, int.class,
+                    int.class, int.class, int.class, float.class, long[].class, int.class, int.class);
+            } catch (NoSuchMethodException olderVersion) {
+                renderTranslucentCropped = null;
             }
             finish = type.getMethod("finish", int.class);
             try {

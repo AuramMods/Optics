@@ -11,30 +11,31 @@ final class PortalCaptureTargets implements AutoCloseable {
     private final int[] textures = new int[FORMATS.length];
     private int framebuffer, lodFramebuffer, lodDepth, lodDistance;
     private ResolveProgram nearResolve, lodResolve;
-    private record ResolveProgram(int id, int view, int region, int stamp) {}
+    private record ResolveProgram(int id, int view, int region, int stamp, int depthClip) {}
     private int capacityWidth, capacityHeight;
-    private int width, height;
+    private int width, height, idleFrames;
 
-    void begin(BlissPortalMask.Bounds region, double density, int viewportWidth, int viewportHeight, MemoryStack stack) {
-        width = Math.max(1, (int) Math.ceil(region.width() * density));
-        height = Math.max(1, (int) Math.ceil(region.height() * density));
+    void beginFrame() {
+        if (framebuffer != 0 && ++idleFrames >= 120) releaseStorage();
+    }
+
+    void begin(PortalCrop crop, int viewportWidth, int viewportHeight, MemoryStack stack) {
+        idleFrames = 0;
+        width = crop.width();
+        height = crop.height();
         if (width > capacityWidth || height > capacityHeight) allocate(width, height);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-        float rx = (float) width / region.width();
-        float ry = (float) height / region.height();
-        // Move the original (jittered) projection into the crop. Depth and clipping remain in the same space.
-        glViewportIndexedf(0, -region.x() * rx, -region.y() * ry, viewportWidth * rx, viewportHeight * ry);
-        glScissor(0, 0, width, height);
+        crop.viewport(viewportWidth, viewportHeight);
         glClearBufferfv(GL_DEPTH, 0, stack.floats(1));
     }
 
-    void resolve(BlissPortalMask.View view, int vao, int viewportWidth, int viewportHeight,
+    void resolve(BlissPortalMask.View view, int vao, int viewportWidth, int viewportHeight, boolean depthClip,
                  MemoryStack stack) {
         glViewport(0, 0, viewportWidth, viewportHeight);
         var b = view.bounds();
         glScissor(b.x(), b.y(), b.width(), b.height());
         if (nearResolve == null) nearResolve = resolveProgram("capture_resolve.frag");
-        sample(view, vao, nearResolve, textures[3], 0, stack);
+        sample(view, vao, nearResolve, textures[3], 0, depthClip, stack);
     }
 
     int nearDepth() { return textures[3]; }
@@ -45,7 +46,7 @@ final class PortalCaptureTargets implements AutoCloseable {
         if (lodFramebuffer != 0) return lodFramebuffer;
         lodFramebuffer = glCreateFramebuffers();
         lodDepth = texture(GL_DEPTH_COMPONENT32F);
-        lodDistance = texture(GL_RG32F);
+        lodDistance = texture(GL_RGBA32F);
         for (int i = 0; i < 3; i++)
             glNamedFramebufferTexture(lodFramebuffer, GL_COLOR_ATTACHMENT0 + i, textures[i], 0);
         glNamedFramebufferTexture(lodFramebuffer, GL_COLOR_ATTACHMENT4, lodDistance, 0);
@@ -56,7 +57,7 @@ final class PortalCaptureTargets implements AutoCloseable {
     }
 
     /** Voxy calls this with its full-size destination FBO available, under its state guard. */
-    void resolveLod(int destination, BlissPortalMask.View view, int vao, int fullWidth, int fullHeight, int owners, int stamp) {
+    void resolveLod(int destination, BlissPortalMask.View view, int vao, int fullWidth, int fullHeight, int owners, int stamp, int entryDepth) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
         glViewport(0, 0, fullWidth, fullHeight);
         var b = view.bounds();
@@ -71,7 +72,9 @@ final class PortalCaptureTargets implements AutoCloseable {
         glBindSampler(1, 0);
         if (lodResolve == null) lodResolve = resolveProgram("capture_lod_resolve.frag");
         try (var stack = MemoryStack.stackPush()) {
-            sample(view, vao, lodResolve, lodDistance, stamp, stack);
+            glBindTextureUnit(4, entryDepth);
+            glBindSampler(4, 0);
+            sample(view, vao, lodResolve, lodDistance, stamp, entryDepth != 0, stack);
         }
     }
 
@@ -79,14 +82,16 @@ final class PortalCaptureTargets implements AutoCloseable {
         int id = BlissPortalMask.link("terrain_depth.vert", fragment);
         glUseProgram(id);
         glUniform1i(glGetUniformLocation(id, "owners"), 1);
+        glUniform1i(glGetUniformLocation(id, "entryDepth"), 4);
         for (int i = 0; i < 4; i++) glUniform1i(glGetUniformLocation(id, "capture" + i), FIRST_UNIT + i);
-        return new ResolveProgram(id, glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "captureRegion"), glGetUniformLocation(id, "stamp"));
+        return new ResolveProgram(id, glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "captureRegion"), glGetUniformLocation(id, "stamp"), glGetUniformLocation(id, "depthClip"));
     }
 
-    private void sample(BlissPortalMask.View view, int vao, ResolveProgram program, int fourth, int stamp, MemoryStack stack) {
+    private void sample(BlissPortalMask.View view, int vao, ResolveProgram program, int fourth, int stamp, boolean depthClip, MemoryStack stack) {
         var b = view.bounds();
         glUseProgram(program.id());
         glUniform1ui(program.view(), view.id());
+        glUniform1i(program.depthClip(), depthClip ? 1 : 0);
         if (program.stamp() >= 0) glUniform1f(program.stamp(), stamp);
         glUniform4f(program.region(), b.x(), b.y(), (float) width / b.width(), (float) height / b.height());
         int active = glGetInteger(GL_ACTIVE_TEXTURE);
@@ -112,9 +117,11 @@ final class PortalCaptureTargets implements AutoCloseable {
     }
 
     private void allocate(int requiredWidth, int requiredHeight) {
+        int nextWidth = Math.max(capacityWidth, (requiredWidth + 31) & ~31);
+        int nextHeight = Math.max(capacityHeight, (requiredHeight + 31) & ~31);
         releaseStorage();
-        capacityWidth = Math.max(capacityWidth, (requiredWidth + 31) & ~31);
-        capacityHeight = Math.max(capacityHeight, (requiredHeight + 31) & ~31);
+        capacityWidth = nextWidth;
+        capacityHeight = nextHeight;
         framebuffer = glCreateFramebuffers();
         for (int i = 0; i < FORMATS.length; i++) {
             int texture = textures[i] = texture(FORMATS[i]);
@@ -143,16 +150,15 @@ final class PortalCaptureTargets implements AutoCloseable {
         glDeleteFramebuffers(lodFramebuffer);
         glDeleteTextures(lodDepth);
         glDeleteTextures(lodDistance);
-        lodFramebuffer = lodDepth = lodDistance = 0;
+        java.util.Arrays.fill(textures, 0);
+        framebuffer = capacityWidth = capacityHeight = lodFramebuffer = lodDepth = lodDistance = 0;
     }
 
     @Override
     public void close() {
         releaseStorage();
-        java.util.Arrays.fill(textures, 0);
         if (nearResolve != null) glDeleteProgram(nearResolve.id());
         if (lodResolve != null) glDeleteProgram(lodResolve.id());
         nearResolve = lodResolve = null;
-        framebuffer = capacityWidth = capacityHeight = 0;
     }
 }

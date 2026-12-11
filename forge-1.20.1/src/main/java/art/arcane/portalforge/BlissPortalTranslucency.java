@@ -19,12 +19,14 @@ import static org.lwjgl.opengl.GL45C.*;
 /** Accumulates destination glass and water after Iris snapshots opaque depth. */
 final class BlissPortalTranslucency implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int TEXTURE_COUNT = 6;
+    private static final int TEXTURE_COUNT = 8;
     private static final int[] FLAGS = {GL_DEPTH_TEST, GL_CULL_FACE, GL_STENCIL_TEST, GL_SCISSOR_TEST};
     private final List<View> views = new ArrayList<>();
     private int framebuffer;
     private int opticalDepth;
     private int scattering;
+    private int cropFramebuffer, cropOptical, cropScattering, cropWidth, cropHeight;
+    private int resolve, resolveCoordinates, cropIdleFrames;
     private int clearVao;
     private int frame;
     private int width;
@@ -33,12 +35,16 @@ final class BlissPortalTranslucency implements AutoCloseable {
     private boolean failed;
 
     void beginFrame(int frame) {
+        if (cropFramebuffer != 0 && ++cropIdleFrames >= 120) {
+            releaseCrop();
+            cropWidth = cropHeight = 0;
+        }
         this.frame = frame;
         views.clear();
     }
 
-    void add(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod) {
-        views.add(new View(aperture, destination, hasLod));
+    void add(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod, boolean capture) {
+        views.add(new View(aperture, destination, hasLod, capture));
     }
 
     void render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, Matrix4fc projection,
@@ -97,7 +103,14 @@ final class BlissPortalTranslucency implements AutoCloseable {
             for (var batch : batches) {
                 var aperture = batch.view().aperture();
                 var path = batch.view().destination();
-                scissor(aperture.bounds());
+                boolean reduced = batch.view().capture() && aperture.quality().density() < 1
+                    && (!batch.view().hasLod() || voxy.supportsCroppedTranslucency());
+                var crop = reduced ? PortalCrop.of(aperture.bounds(), aperture.quality().density()) : null;
+                if (crop != null) beginCrop(crop, state.stack);
+                else scissor(aperture.bounds());
+                glUseProgram(program.id());
+                if (crop != null) crop.sourceCoordinates(program.sourceCoordinates());
+                else glUniform4f(program.sourceCoordinates(), 0, 0, 1, 1);
                 glUniform1ui(program.owner(), aperture.id());
                 glUniformMatrix4fv(program.projection(), false, path.projection().get(matrix));
                 glUniform1i(program.mirrored(), path.sourceRotation().determinant() < 0 ? 1 : 0);
@@ -115,9 +128,10 @@ final class BlissPortalTranslucency implements AutoCloseable {
                     glEndConditionalRender();
                 }
                 if (batch.view().hasLod()) {
-                    voxy.renderTranslucent(aperture.path().key(), frame, framebuffer, opaqueDepth, lodDistances, contexts,
-                        projection.m22(), cache.nearCoverage(aperture.root().target().opening().dimension()));
+                    voxy.renderTranslucent(aperture.path().key(), frame, crop == null ? framebuffer : cropFramebuffer, opaqueDepth, lodDistances, contexts,
+                        projection.m22(), cache.nearCoverage(aperture.root().target().opening().dimension()), crop);
                 }
+                if (crop != null) resolveCrop(crop);
             }
             lighting.translucentLayers(opticalDepth, scattering);
         } catch (IllegalStateException failure) {
@@ -125,6 +139,50 @@ final class BlissPortalTranslucency implements AutoCloseable {
             close();
             LOGGER.error("Could not draw the AuramBliss portal translucent layers", failure);
         }
+    }
+
+    private void beginCrop(PortalCrop crop, MemoryStack stack) {
+        cropIdleFrames = 0;
+        if (crop.width() > cropWidth || crop.height() > cropHeight) {
+            releaseCrop();
+            cropWidth = Math.max(cropWidth, (crop.width() + 31) & ~31);
+            cropHeight = Math.max(cropHeight, (crop.height() + 31) & ~31);
+            cropOptical = texture(GL_RGBA32F, cropWidth, cropHeight);
+            cropScattering = texture(GL_RGBA16F, cropWidth, cropHeight);
+            cropFramebuffer = opticalFramebuffer(cropOptical, cropScattering);
+        }
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, cropFramebuffer);
+        crop.viewport(width, height);
+        var zero = stack.floats(0, 0, 0, 0);
+        glClearBufferfv(GL_COLOR, 0, zero);
+        glClearBufferfv(GL_COLOR, 1, zero);
+    }
+
+    private void resolveCrop(PortalCrop crop) {
+        if (resolve == 0) {
+            resolve = BlissPortalMask.link("terrain_depth.vert", "capture_optical_resolve.frag");
+            glUseProgram(resolve);
+            glUniform1i(glGetUniformLocation(resolve, "owners"), 1);
+            glUniform1i(glGetUniformLocation(resolve, "optical"), 6);
+            glUniform1i(glGetUniformLocation(resolve, "scatter"), 7);
+            resolveCoordinates = glGetUniformLocation(resolve, "sourceCoordinates");
+        }
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+        glViewport(0, 0, width, height);
+        scissor(crop.bounds());
+        glUseProgram(resolve);
+        crop.sourceCoordinates(resolveCoordinates);
+        bind(6, cropOptical);
+        bind(7, cropScattering);
+        glBindVertexArray(clearVao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    private void releaseCrop() {
+        glDeleteFramebuffers(cropFramebuffer);
+        glDeleteTextures(cropOptical);
+        glDeleteTextures(cropScattering);
+        cropFramebuffer = cropOptical = cropScattering = 0;
     }
 
     private static List<Draw> draws(View view, Map<PortalSection.Key, PortalTerrainCache.GpuMesh> meshes) {
@@ -156,7 +214,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
             program = new Program(id, glGetUniformLocation(id, "destinationProjection"), glGetUniformLocation(id, "sectionOffset"),
                 glGetUniformLocation(id, "exitPlane"), glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
                 glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "lodStamp"), glGetUniformLocation(id, "mirrored"),
-                glGetUniformLocation(id, "depthProjection"), glGetUniformLocation(id, "depthClip"));
+                glGetUniformLocation(id, "depthProjection"), glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "sourceCoordinates"));
             glUseProgram(id);
             String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts", "entryDepth"};
             for (int i = 0; i < samplers.length; i++) glUniform1i(glGetUniformLocation(id, samplers[i]), i);
@@ -166,9 +224,13 @@ final class BlissPortalTranslucency implements AutoCloseable {
         releaseTargets();
         this.width = width;
         this.height = height;
-        framebuffer = glCreateFramebuffers();
         opticalDepth = texture(GL_RGBA32F, width, height);
         scattering = texture(GL_RGBA16F, width, height);
+        framebuffer = opticalFramebuffer(opticalDepth, scattering);
+    }
+
+    private static int opticalFramebuffer(int opticalDepth, int scattering) {
+        int framebuffer = glCreateFramebuffers();
         glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT0, opticalDepth, 0);
         glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT1, scattering, 0);
         glNamedFramebufferDrawBuffers(framebuffer, new int[]{GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1});
@@ -176,6 +238,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             throw new IllegalStateException("Portal translucent framebuffer status 0x" + Integer.toHexString(status));
         }
+        return framebuffer;
     }
 
     private static int texture(int format, int width, int height) {
@@ -207,6 +270,10 @@ final class BlissPortalTranslucency implements AutoCloseable {
     public void close() {
         views.clear();
         releaseTargets();
+        releaseCrop();
+        cropWidth = cropHeight = 0;
+        glDeleteProgram(resolve);
+        resolve = 0;
         glDeleteVertexArrays(clearVao);
         clearVao = 0;
         if (program != null) {
@@ -215,11 +282,11 @@ final class BlissPortalTranslucency implements AutoCloseable {
         }
     }
 
-    private record View(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod) {}
+    private record View(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod, boolean capture) {}
     private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit) {}
     private record Batch(View view, List<Draw> draws) {}
     private record Program(int id, int projection, int offset, int exit, int scale, int jitter, int owner, int lodStamp,
-                           int mirrored, int depthProjection, int depthClip) {}
+                           int mirrored, int depthProjection, int depthClip, int sourceCoordinates) {}
 
     private static final class DrawState implements AutoCloseable {
         private final MemoryStack stack = MemoryStack.stackPush();

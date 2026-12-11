@@ -11,6 +11,7 @@ uniform bool depthClip;
 uniform int lodStamp;
 uniform bool mirrored;
 uniform vec2 depthProjection;
+uniform vec4 sourceCoordinates;
 
 in vec3 relativePosition;
 in vec4 vertexTint;
@@ -46,7 +47,7 @@ void main() {
         scattering = vec4(0.0);
         return;
     }
-    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    ivec2 pixel = ivec2(sourceCoordinates.xy + gl_FragCoord.xy * sourceCoordinates.zw);
     if (distanceToExit > 0.0001) discard;
     if (depthClip && gl_FragCoord.z <= texelFetch(entryDepth, pixel, 0).r + 2.0 / 16777215.0) discard;
     int view = int(viewId);
