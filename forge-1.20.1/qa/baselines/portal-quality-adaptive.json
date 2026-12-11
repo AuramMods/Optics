@@ -1,0 +1,1271 @@
+{
+  "fixture": "portal-quality-matrix.txt",
+  "renderer": "M4 Max / GLA, 1280x720, Java 17, Forge 47.4.10, Oculus 1.8.0",
+  "note": "Integration builds before the atlas growth and optical-layer changes. Whole-frame times include pack activity. Compare identical scene settings and sample counts separately from elapsed frame time. Per-presentation counts are medians of 60-frame probe intervals ending in the profile window (one-second log timestamps). Missing counters mean the probe did not report an interval.",
+  "artifacts": {
+    "native": {
+      "OpticsPortals-0.1.2.jar": "a869ce2d1f99bd2da49e1b20ef13b4dec9075d322654bf1d863ac86c38649f24",
+      "neo-voxy-0.4.63-beta.1.jar": "89079b67784990a8089cc30b52efa48309a057852b2ac7f757df4ceddd330d3f",
+      "AuramBliss.txt": "7cd71e1d88a3390d0cc1318359a078b31be29a28e59f3402bea1791c22d88f43",
+      "shaderTreeSha256": "84a42637e9aa8420458c533ecde5cec23f268be7b96fce51971598ffd2349dbd"
+    },
+    "0.85": {
+      "OpticsPortals-0.1.2.jar": "a869ce2d1f99bd2da49e1b20ef13b4dec9075d322654bf1d863ac86c38649f24",
+      "neo-voxy-0.4.63-beta.1.jar": "89079b67784990a8089cc30b52efa48309a057852b2ac7f757df4ceddd330d3f",
+      "AuramBliss.txt": "c7df42332c39614d177ba60d45d75200c48609969396fc4e76e8a4bad8974bcc",
+      "shaderTreeSha256": "84a42637e9aa8420458c533ecde5cec23f268be7b96fce51971598ffd2349dbd"
+    }
+  },
+  "scenesByInternalScale": {
+    "native": {
+      "home": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 37.061,
+          "p95Ms": 66.588,
+          "p99Ms": 114.908
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 26.398,
+          "p95Ms": 33.317,
+          "p99Ms": 35.403
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 8.775,
+          "p95Ms": 17.887,
+          "p99Ms": 45.675
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.145,
+          "p95Ms": 0.505,
+          "p99Ms": 2.166
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.516,
+          "p95Ms": 2.073,
+          "p99Ms": 2.578
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "frameSha256": "e7a703aad8a3e9887c62248de1fe12ac902fda197596094b9e383649c8793e6b"
+      },
+      "cold-open": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 34.964,
+          "p95Ms": 87.162,
+          "p99Ms": 109.826
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 28.069,
+          "p95Ms": 35.515,
+          "p99Ms": 38.621
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.947,
+          "p95Ms": 36.098,
+          "p99Ms": 76.518
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.142,
+          "p95Ms": 0.412,
+          "p99Ms": 0.774
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.441,
+          "p95Ms": 1.852,
+          "p99Ms": 2.436
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 498.09,
+          "reconstructed": 475.13,
+          "held": 1075.28
+        }
+      },
+      "one-at-ten": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 29.595,
+          "p95Ms": 123.434,
+          "p99Ms": 198.202
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 25.063,
+          "p95Ms": 36.871,
+          "p99Ms": 45.08
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.009,
+          "p95Ms": 22.19,
+          "p99Ms": 39.637
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.141,
+          "p95Ms": 0.422,
+          "p99Ms": 1.168
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.469,
+          "p95Ms": 2.08,
+          "p99Ms": 2.894
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 484.58,
+          "reconstructed": 470.92,
+          "held": 1092.0
+        },
+        "frameSha256": "9f8704d6ef86224f4ad0938cf76f7a126e3aecee9d8fff0f7ad122e9920ae035"
+      },
+      "one-at-ten-tiles": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 27.903,
+          "p95Ms": 84.263,
+          "p99Ms": 180.373
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 23.548,
+          "p95Ms": 33.168,
+          "p99Ms": 44.875
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.705,
+          "p95Ms": 16.983,
+          "p99Ms": 34.106
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.148,
+          "p95Ms": 0.545,
+          "p99Ms": 4.085
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.576,
+          "p95Ms": 2.035,
+          "p99Ms": 2.814
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 485.93,
+          "reconstructed": 470.32,
+          "held": 1091.25
+        }
+      },
+      "one-at-ten-exact-repeat": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 59.985,
+          "p95Ms": 134.793,
+          "p99Ms": 191.954
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 41.661,
+          "p95Ms": 97.042,
+          "p99Ms": 122.146
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 9.02,
+          "p95Ms": 14.614,
+          "p99Ms": 20.711
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.14,
+          "p95Ms": 0.43,
+          "p99Ms": 0.578
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.425,
+          "p95Ms": 1.745,
+          "p99Ms": 2.55
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 494.19,
+          "reconstructed": 478.56,
+          "held": 1074.75
+        }
+      },
+      "two-at-twenty": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 26.886,
+          "p95Ms": 47.012,
+          "p99Ms": 53.616
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 22.958,
+          "p95Ms": 29.313,
+          "p99Ms": 31.256
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 9.345,
+          "p95Ms": 13.544,
+          "p99Ms": 17.776
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.162,
+          "p95Ms": 0.428,
+          "p99Ms": 1.361
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.497,
+          "p95Ms": 2.06,
+          "p99Ms": 3.493
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 496.0,
+          "reconstructed": 478.3,
+          "held": 1078.95
+        },
+        "frameSha256": "c5b68b9b34a9d7a784b85afa810a579f4d6b76519908c6b290082e7503c3507b"
+      },
+      "five-percent": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 26.798,
+          "p95Ms": 99.126,
+          "p99Ms": 702.613
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 24.126,
+          "p95Ms": 57.638,
+          "p99Ms": 543.612
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 9.829,
+          "p95Ms": 14.559,
+          "p99Ms": 91.2
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.146,
+          "p95Ms": 0.324,
+          "p99Ms": 0.543
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.52,
+          "p95Ms": 2.024,
+          "p99Ms": 2.493
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 32761.0,
+          "reconstructed": 0.0,
+          "held": 0.0
+        },
+        "frameSha256": "ca9aa6c13622895c652de02bf886f2b10191cfccc754554a9848dfbdab3c7935"
+      },
+      "five-percent-tiles": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 20.301,
+          "p95Ms": 31.857,
+          "p99Ms": 79.045
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 19.471,
+          "p95Ms": 29.058,
+          "p99Ms": 78.283
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.263,
+          "p95Ms": 9.211,
+          "p99Ms": 10.488
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.13,
+          "p95Ms": 0.169,
+          "p99Ms": 0.28
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.361,
+          "p95Ms": 1.66,
+          "p99Ms": 2.104
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 32761.0,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "five-percent-exact-repeat": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 23.791,
+          "p95Ms": 29.674,
+          "p99Ms": 38.696
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 21.294,
+          "p95Ms": 25.462,
+          "p99Ms": 30.619
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 8.79,
+          "p95Ms": 10.989,
+          "p99Ms": 12.068
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.146,
+          "p95Ms": 0.224,
+          "p99Ms": 0.338
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.577,
+          "p95Ms": 1.74,
+          "p99Ms": 2.727
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 32761.0,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "large": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 31.939,
+          "p95Ms": 47.612,
+          "p99Ms": 86.52
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 30.664,
+          "p95Ms": 37.329,
+          "p99Ms": 43.292
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 8.057,
+          "p95Ms": 10.096,
+          "p99Ms": 19.678
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.144,
+          "p95Ms": 0.286,
+          "p99Ms": 1.185
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.374,
+          "p95Ms": 1.671,
+          "p99Ms": 1.969
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 204812.88,
+          "reconstructed": 0.0,
+          "held": 0.0
+        },
+        "frameSha256": "8494551db038933d174574c5fd8596c1c22ac0b164a4939a65a88bd028d577ad"
+      },
+      "large-tiles": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 31.637,
+          "p95Ms": 52.115,
+          "p99Ms": 141.005
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 29.848,
+          "p95Ms": 33.98,
+          "p99Ms": 39.371
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.731,
+          "p95Ms": 13.48,
+          "p99Ms": 26.119
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.14,
+          "p95Ms": 0.284,
+          "p99Ms": 0.583
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.377,
+          "p95Ms": 1.611,
+          "p99Ms": 4.079
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 204801.57,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "large-exact-repeat": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 37.41,
+          "p95Ms": 99.675,
+          "p99Ms": 246.15
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 26.228,
+          "p95Ms": 45.522,
+          "p99Ms": 183.687
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.646,
+          "p95Ms": 20.208,
+          "p99Ms": 27.541
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.161,
+          "p95Ms": 0.422,
+          "p99Ms": 1.015
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.454,
+          "p95Ms": 2.683,
+          "p99Ms": 3.316
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 204812.88,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "oblique": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 27.679,
+          "p95Ms": 55.963,
+          "p99Ms": 110.918
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 22.561,
+          "p95Ms": 27.002,
+          "p99Ms": 31.14
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 9.294,
+          "p95Ms": 15.131,
+          "p99Ms": 57.23
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.145,
+          "p95Ms": 0.231,
+          "p99Ms": 0.518
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.648,
+          "p95Ms": 1.912,
+          "p99Ms": 3.97
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 11041.35,
+          "reconstructed": 1594.65,
+          "held": 2086.62
+        },
+        "frameSha256": "5bf8375709a0a43795213b9ce550a20d6c0847531f8e3bef5d0dd7139c999399"
+      },
+      "occluded": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 21.398,
+          "p95Ms": 40.909,
+          "p99Ms": 129.207
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 19.506,
+          "p95Ms": 23.762,
+          "p99Ms": 29.529
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 6.646,
+          "p95Ms": 9.022,
+          "p99Ms": 18.905
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.481,
+          "p95Ms": 0.6,
+          "p99Ms": 0.737
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 0.123,
+          "p95Ms": 0.265,
+          "p99Ms": 0.434
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 0.0,
+          "reconstructed": 0.0,
+          "held": 0.0
+        },
+        "frameSha256": "e0b0c18e3a6b838118eef14bda222ea99cd4782d608aa84c502f49c68f342f4a"
+      },
+      "offscreen": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 31.266,
+          "p95Ms": 67.18,
+          "p99Ms": 106.212
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 20.84,
+          "p95Ms": 24.224,
+          "p99Ms": 30.235
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 8.16,
+          "p95Ms": 14.519,
+          "p99Ms": 25.788
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.15,
+          "p95Ms": 0.395,
+          "p99Ms": 4.526
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.644,
+          "p95Ms": 2.057,
+          "p99Ms": 2.482
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "frameSha256": "5909e07efa200b078a0e59d52f9e4d873594b9370fb3bb76c6cee005229bcd6f"
+      },
+      "two-half-area": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 50.44,
+          "p95Ms": 131.536,
+          "p99Ms": 507.174
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 26.926,
+          "p95Ms": 33.546,
+          "p99Ms": 49.515
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 14.666,
+          "p95Ms": 35.982,
+          "p99Ms": 76.714
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.143,
+          "p95Ms": 0.517,
+          "p99Ms": 1.209
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.438,
+          "p95Ms": 1.861,
+          "p99Ms": 4.5
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 26073.22,
+          "reconstructed": 3138.67,
+          "held": 3549.11
+        },
+        "frameSha256": "161b8a39713ebc85a3ec2afca160cc018ea9d511a08a979d9b554e119f58f2ab"
+      }
+    },
+    "0.85": {
+      "home": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 32.926,
+          "p95Ms": 59.568,
+          "p99Ms": 90.193
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 29.94,
+          "p95Ms": 34.872,
+          "p99Ms": 36.498
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 8.986,
+          "p95Ms": 10.703,
+          "p99Ms": 19.222
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.141,
+          "p95Ms": 0.339,
+          "p99Ms": 0.785
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.957,
+          "p95Ms": 2.189,
+          "p99Ms": 2.587
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "frameSha256": "db64e4f45ebd9cecfef6430f3720fcf83cbae3a38645b80a59c9ecd204404a22"
+      },
+      "cold-open": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 31.574,
+          "p95Ms": 92.317,
+          "p99Ms": 105.002
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 27.938,
+          "p95Ms": 36.79,
+          "p99Ms": 38.799
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.41,
+          "p95Ms": 20.438,
+          "p99Ms": 48.462
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.128,
+          "p95Ms": 0.252,
+          "p99Ms": 1.008
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.578,
+          "p95Ms": 2.125,
+          "p99Ms": 3.474
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 373.76,
+          "reconstructed": 330.44,
+          "held": 778.5
+        }
+      },
+      "one-at-ten": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 31.302,
+          "p95Ms": 73.583,
+          "p99Ms": 93.75
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 26.233,
+          "p95Ms": 33.4,
+          "p99Ms": 35.579
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 9.505,
+          "p95Ms": 17.477,
+          "p99Ms": 60.485
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.13,
+          "p95Ms": 0.228,
+          "p99Ms": 1.136
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.565,
+          "p95Ms": 2.271,
+          "p99Ms": 3.454
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 372.4,
+          "reconstructed": 331.68,
+          "held": 778.17
+        },
+        "frameSha256": "b57bf1aa2480561acdbd911195e03afd9df0b10d93363af66bf7bc05f5ce9530"
+      },
+      "one-at-ten-tiles": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 35.903,
+          "p95Ms": 74.683,
+          "p99Ms": 111.174
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 26.638,
+          "p95Ms": 31.829,
+          "p99Ms": 37.043
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.744,
+          "p95Ms": 19.539,
+          "p99Ms": 45.075
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.129,
+          "p95Ms": 0.21,
+          "p99Ms": 0.603
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.617,
+          "p95Ms": 2.572,
+          "p99Ms": 4.323
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 372.4,
+          "reconstructed": 331.99,
+          "held": 777.86
+        }
+      },
+      "one-at-ten-exact-repeat": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 43.024,
+          "p95Ms": 105.991,
+          "p99Ms": 247.499
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 26.393,
+          "p95Ms": 33.966,
+          "p99Ms": 55.747
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.459,
+          "p95Ms": 26.453,
+          "p99Ms": 32.428
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.129,
+          "p95Ms": 0.273,
+          "p99Ms": 0.557
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.55,
+          "p95Ms": 2.805,
+          "p99Ms": 4.078
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 365.87,
+          "reconstructed": 325.21,
+          "held": 791.17
+        }
+      },
+      "two-at-twenty": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 19.63,
+          "p95Ms": 28.969,
+          "p99Ms": 46.419
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 18.653,
+          "p95Ms": 25.602,
+          "p99Ms": 30.974
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.774,
+          "p95Ms": 10.167,
+          "p99Ms": 17.255
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.137,
+          "p95Ms": 0.206,
+          "p99Ms": 0.539
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.525,
+          "p95Ms": 1.772,
+          "p99Ms": 2.094
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 365.87,
+          "reconstructed": 326.43,
+          "held": 789.83
+        },
+        "frameSha256": "1bb2002285bcccc9e0dc21e82224fd805c244dbe06ab6f9e0f65f0e5786bbc84"
+      },
+      "five-percent": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 31.214,
+          "p95Ms": 77.529,
+          "p99Ms": 244.085
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 25.554,
+          "p95Ms": 51.701,
+          "p99Ms": 242.536
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.983,
+          "p95Ms": 12.921,
+          "p99Ms": 32.843
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.124,
+          "p95Ms": 0.162,
+          "p99Ms": 0.298
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.518,
+          "p95Ms": 1.721,
+          "p99Ms": 4.163
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 23696.75,
+          "reconstructed": 0.0,
+          "held": 0.0
+        },
+        "frameSha256": "36c2212c50254767dd438ace583ff4258ff24d59bde4075686f105a407e9fcd6"
+      },
+      "five-percent-tiles": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 22.625,
+          "p95Ms": 35.871,
+          "p99Ms": 63.585
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 20.734,
+          "p95Ms": 26.704,
+          "p99Ms": 28.619
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 8.921,
+          "p95Ms": 12.193,
+          "p99Ms": 16.644
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.136,
+          "p95Ms": 0.22,
+          "p99Ms": 0.334
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.824,
+          "p95Ms": 1.978,
+          "p99Ms": 2.055
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 23696.75,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "five-percent-exact-repeat": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 22.776,
+          "p95Ms": 30.388,
+          "p99Ms": 64.7
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 19.989,
+          "p95Ms": 25.173,
+          "p99Ms": 28.363
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.971,
+          "p95Ms": 10.763,
+          "p99Ms": 12.791
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.13,
+          "p95Ms": 0.291,
+          "p99Ms": 2.089
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.632,
+          "p95Ms": 1.739,
+          "p99Ms": 1.926
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 23695.47,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "large": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 22.0,
+          "p95Ms": 129.158,
+          "p99Ms": 450.631
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 21.098,
+          "p95Ms": 98.93,
+          "p99Ms": 440.891
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.321,
+          "p95Ms": 12.704,
+          "p99Ms": 18.334
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.129,
+          "p95Ms": 0.168,
+          "p99Ms": 1.137
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.435,
+          "p95Ms": 2.275,
+          "p99Ms": 3.264
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 147984.5,
+          "reconstructed": 0.0,
+          "held": 0.0
+        },
+        "frameSha256": "38d5d27b08b1bc07f7b461f496b4042973318c3ae0984a9831b1757532b0bb2b"
+      },
+      "large-tiles": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 17.336,
+          "p95Ms": 30.654,
+          "p99Ms": 55.802
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 16.392,
+          "p95Ms": 24.68,
+          "p99Ms": 53.624
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.44,
+          "p95Ms": 10.343,
+          "p99Ms": 12.666
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.132,
+          "p95Ms": 0.163,
+          "p99Ms": 0.29
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.567,
+          "p95Ms": 1.836,
+          "p99Ms": 1.898
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 147987.7,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "large-exact-repeat": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 16.15,
+          "p95Ms": 25.198,
+          "p99Ms": 26.938
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 14.911,
+          "p95Ms": 23.877,
+          "p99Ms": 25.97
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 6.727,
+          "p95Ms": 7.258,
+          "p99Ms": 7.829
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.129,
+          "p95Ms": 0.151,
+          "p99Ms": 0.255
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.58,
+          "p95Ms": 1.821,
+          "p99Ms": 1.973
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 147984.5,
+          "reconstructed": 0.0,
+          "held": 0.0
+        }
+      },
+      "oblique": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 15.987,
+          "p95Ms": 21.706,
+          "p99Ms": 135.771
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 15.023,
+          "p95Ms": 19.611,
+          "p99Ms": 134.414
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 7.061,
+          "p95Ms": 8.075,
+          "p99Ms": 9.058
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.124,
+          "p95Ms": 0.143,
+          "p99Ms": 0.3
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.542,
+          "p95Ms": 1.731,
+          "p99Ms": 1.817
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 8083.57,
+          "reconstructed": 1131.85,
+          "held": 1420.78
+        },
+        "frameSha256": "ee05dbe39127f9a9a4f7d544e0804c40ac2118c14507e413e81dcc34647b10e3"
+      },
+      "occluded": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 25.418,
+          "p95Ms": 96.993,
+          "p99Ms": 491.885
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 20.494,
+          "p95Ms": 77.73,
+          "p99Ms": 477.852
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 6.512,
+          "p95Ms": 12.257,
+          "p99Ms": 31.418
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.331,
+          "p95Ms": 0.482,
+          "p99Ms": 0.696
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 0.085,
+          "p95Ms": 0.326,
+          "p99Ms": 0.416
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 0.0,
+          "reconstructed": 0.0,
+          "held": 0.0
+        },
+        "frameSha256": "e5abe0c333b3bd65295edcd44f82487e8cf2a262aede0a74fb9c4c3ce18548dd"
+      },
+      "offscreen": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 20.032,
+          "p95Ms": 28.348,
+          "p99Ms": 34.038
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 16.623,
+          "p95Ms": 21.601,
+          "p99Ms": 22.876
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 5.778,
+          "p95Ms": 7.516,
+          "p99Ms": 12.197
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.126,
+          "p95Ms": 0.171,
+          "p99Ms": 0.363
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.43,
+          "p95Ms": 1.555,
+          "p99Ms": 1.741
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "frameSha256": "ea79d5c89296a57ee922a808e08e2eef5539b7a3cac0c1db50a9125bc37f1f9f"
+      },
+      "two-half-area": {
+        "frameMs": {
+          "samples": 90,
+          "medianMs": 26.08,
+          "p95Ms": 45.389,
+          "p99Ms": 59.517
+        },
+        "renderThreadCpuMs": {
+          "samples": 90,
+          "medianMs": 21.679,
+          "p95Ms": 25.401,
+          "p99Ms": 26.519
+        },
+        "gpuWorldMs": {
+          "samples": 90,
+          "medianMs": 10.453,
+          "p95Ms": 17.132,
+          "p99Ms": 21.758
+        },
+        "gpuComposite1Ms": {
+          "samples": 90,
+          "medianMs": 0.129,
+          "p95Ms": 0.218,
+          "p99Ms": 3.255
+        },
+        "gpuComposite3Ms": {
+          "samples": 90,
+          "medianMs": 1.506,
+          "p95Ms": 1.962,
+          "p99Ms": 2.758
+        },
+        "vertexBufferDrawsPerFrame": 21.0,
+        "mainFinals": 90,
+        "medianPixelsPerPresentation": {
+          "shaded": 18812.1,
+          "reconstructed": 2119.07,
+          "held": 2764.3
+        },
+        "frameSha256": "b3400dd6e3f4f2915a9bc33749b589d1283eb814ae1c3e41a4d37c18abe5cc06"
+      }
+    }
+  }
+}
