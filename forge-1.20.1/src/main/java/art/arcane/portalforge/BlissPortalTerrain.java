@@ -458,7 +458,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
      * fragments in front of the mask's entry depth are also dropped, which cuts a volume's view to its surface.
      */
     record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
-                               Matrix3f sourceRotation, Matrix3f viewRotation, Vec3d focus, boolean depthClip) {
+                               Matrix3f sourceRotation, Matrix3f rasterBasis, Matrix3f viewRotation, Vec3d focus, boolean depthClip) {
         static Destination of(BlissPortalMask.View candidate, Vec3d rootEye, Matrix4fc projectionView, Matrix4fc view) {
             var root = candidate.root();
             if (root.workshop() == null && root.volume() != null) return volume(root.volume(), rootEye, projectionView, view);
@@ -478,6 +478,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 (float) inverse.m10, (float) inverse.m11, (float) inverse.m12,
                 (float) inverse.m20, (float) inverse.m21, (float) inverse.m22);
             float scale = (float) link.scale();
+            var raster = new Matrix4f(parent == null ? projectionView : parent.projection())
+                .mul(new Matrix4f(rotation)).scale(1.0F / scale);
+            // A fixed display skews rays toward its optical center but lighting still needs an orthogonal frame.
+            var rasterBasis = parent != null && parent.rasterBasis() != parent.sourceRotation()
+                ? parent.rasterBasis().mul(rotation,new Matrix3f()) : rotation;
             if (parent != null) {
                 parent.sourceRotation().mul(rotation, rotation);
                 scale *= parent.sourceToDestinationScale();
@@ -501,13 +506,13 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 boolean outside = bp.ellipsoid() != null ? bp.ellipsoid().squaredRadius(local) > 1
                     : local.x < 0 || local.y < 0 || local.z < 0 || local.x > v.sizeX() || local.y > v.sizeY() || local.z > v.sizeZ();
                 return new Destination(cameraEye,cameraEye,new Vec3d(normal.x,normal.y,normal.z),scale,
-                    new Matrix4f(projectionView).mul(new Matrix4f(rotation)).scale(1.0F/scale),
-                    rotation,new Matrix3f(view).mul(rotation),exit,outside);
+                    raster,
+                    rotation,rasterBasis,new Matrix3f(view).mul(rotation),exit,outside);
             }
             return new Destination(new Vec3d(virtualEye.x, virtualEye.y, virtualEye.z), exit,
                 new Vec3d(clip.x, clip.y, clip.z), scale,
-                new Matrix4f(projectionView).mul(new Matrix4f(rotation)).scale(1.0F / scale),
-                rotation, new Matrix3f(view).mul(rotation), exit, false);
+                raster,
+                rotation, rasterBasis, new Matrix3f(view).mul(rotation), exit, false);
         }
 
         private static Destination reflectSurface(WorkshopView workshop, Vec3d eye, Matrix4fc projection, Matrix4fc view) {
@@ -522,7 +527,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var matrix = new Matrix4f().reflection((float)n.x,(float)n.y,(float)n.z,0);
             var rotation = new Matrix3f(matrix);
             return new Destination(reflected,plane,normal.multiply(side >= 0 ? -1 : 1),1,
-                new Matrix4f(projection).mul(matrix),rotation,new Matrix3f(view).mul(rotation),plane,false);
+                new Matrix4f(projection).mul(matrix),rotation,rotation,new Matrix3f(view).mul(rotation),plane,false);
         }
 
         /** Map the fixed camera frustum onto the entrance plane. Translating the observer changes the
@@ -571,7 +576,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var display = new Matrix3f().setColumn(0,new org.joml.Vector3f((float)t.x,(float)t.y,(float)t.z).mul(front ? lateral : -lateral))
                 .setColumn(1,new org.joml.Vector3f((float)u.x,(float)u.y,(float)u.z).mul(lateral)).setColumn(2,center);
             var project = display.mul(cameraBasis,new Matrix3f());
-            if (parent != null) parent.sourceRotation().mul(project,project);
+            var raster = new Matrix4f(parent == null ? projection : parent.projection()).mul(new Matrix4f(project));
             var origin = camera.center();
             var pos = new Vec3d(origin.x,origin.y,origin.z);
             // Skip the full unit camera housing along all forward camera rays.
@@ -582,8 +587,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 .setColumn(2,new org.joml.Vector3f((float)displayNormal.x,(float)displayNormal.y,(float)displayNormal.z).mul(front ? -1 : 1))
                 .mul(cameraBasis);
             if (parent != null) parent.sourceRotation().mul(rotation,rotation);
-            return new Destination(pos,clip,normal,1,new Matrix4f(projection).mul(new Matrix4f(project)),
-                rotation,new Matrix3f(view).mul(rotation),pos,false);
+            return new Destination(pos,clip,normal,parent == null ? 1 : parent.sourceToDestinationScale(),raster,
+                rotation,parent == null ? project : parent.rasterBasis().mul(project,new Matrix3f()),new Matrix3f(view).mul(rotation),pos,false);
         }
 
         /**
@@ -616,7 +621,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             boolean depthClip = !bounds.contains(eye.x(), eye.y(), eye.z());
             return new Destination(new Vec3d(virtualEye.x, virtualEye.y, virtualEye.z), new Vec3d(plane.x, plane.y, plane.z),
                 new Vec3d(clip.x, clip.y, clip.z), 1.0F, new Matrix4f(projectionView).mul(new Matrix4f(rotation)),
-                rotation, new Matrix3f(view).mul(rotation), new Vec3d(focus.x, focus.y, focus.z), depthClip);
+                rotation, rotation, new Matrix3f(view).mul(rotation), new Vec3d(focus.x, focus.y, focus.z), depthClip);
         }
     }
 }

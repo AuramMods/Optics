@@ -21,6 +21,7 @@ final class WorkshopScreen extends Screen {
     private final PortalRenderStyle defaults;
     private final ListTag choices;
     private final UUID peer;
+    private final String peerName;
     private final boolean cameraPlaced;
     private PortalRenderStyle style;
     private boolean inherited, traversal, pending, linking;
@@ -50,6 +51,12 @@ final class WorkshopScreen extends Screen {
         inherited = data.getBoolean("inherit");
         choices = data.getList("choices",Tag.TAG_COMPOUND);
         peer = data.hasUUID("peer") ? data.getUUID("peer") : null;
+        String linked = "";
+        for (var choice : choices) {
+            var row=(CompoundTag)choice;
+            if (row.getUUID("id").equals(peer)) { linked=row.getString("name"); break; }
+        }
+        peerName = linked;
         cameraPlaced = data.contains("camera");
         rebuildPreview();
     }
@@ -127,8 +134,10 @@ final class WorkshopScreen extends Screen {
         for (int i=page*perPage; i<choices.size() && i<(page+1)*perPage; i++) {
             var choice = choices.getCompound(i);
             String label = choice.getString("name")+" · "+choice.getString("location");
-            button(x,y,panelWidth-16,font.plainSubstrByWidth(label,panelWidth-28),() ->
-                request(PortalWorkshop.Action.LINK,choice)).active = !pending;
+            var item = button(x,y,panelWidth-16,font.plainSubstrByWidth(label,panelWidth-28),() ->
+                request(PortalWorkshop.Action.LINK,choice));
+            item.active = !pending;
+            item.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(label)));
             y += 24;
         }
         int bottom = top+panelHeight-25;
@@ -213,11 +222,11 @@ final class WorkshopScreen extends Screen {
             preview.draw(g,px+6,top+30,previewWidth-12,panelHeight-109);
             g.drawString(font,v.sizeX()+" × "+v.sizeY()+" × "+v.sizeZ()+" · "+v.cellCount()+" markers",px,top+panelHeight-70,0xdbd9d5);
             String status = switch (kind) {
-                case PORTAL -> peer==null ? "Unlinked" : "Linked";
+                case PORTAL -> peer==null ? "Unlinked" : "Linked to " + peerName;
                 case MIRROR -> "Mirror";
                 case VIEWER -> cameraPlaced ? "Camera placed" : "Awaiting camera";
             };
-            g.drawString(font,status,px,top+panelHeight-57,0xffda94);
+            g.drawString(font,font.plainSubstrByWidth(status,previewWidth),px,top+panelHeight-57,0xffda94);
             if (id==null) g.drawString(font,"Create consumes markers",x,top+panelHeight-17,0xbdbbb6);
         } else if (choices.isEmpty()) g.drawString(font,"Create another Portal to link it here.",x,y+4,0xe4e1dc);
         if (!error.isEmpty()) g.drawWordWrap(font,Component.literal(error),x,top+panelHeight-49,panelWidth-16,0xffb595);

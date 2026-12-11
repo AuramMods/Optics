@@ -33,7 +33,15 @@ public final class ClientPortalViews {
     static long captureGeneration() { return captureGeneration; }
     private static PortalViews.Snapshot snapshot;
     private static PortalGraph.Snapshot graph;
-    private static Map<UUID, PortalPair.End> targets = Map.of();
+    private record MeshTarget(ResourceLocation dimension,SectionPos section,PortalPair.End animated) {
+        static MeshTarget of(PortalViews.Root root) {
+            if (root.workshop()!=null) return new MeshTarget(root.target().opening().dimension(),
+                SectionPos.of(root.destinationBlock(0)),null);
+            return new MeshTarget(root.target().opening().dimension(),null,root.target());
+        }
+        SectionPos center() { return animated==null ? section : SectionPos.of(animated.sceneBlock(animationTime())); }
+    }
+    private static Map<UUID, MeshTarget> targets = Map.of();
     private static Map<ResourceLocation, List<PortalViews.Root>> links = Map.of();
     private static Set<UUID> lastDemand = Set.of();
     private static long lastDemandRevision;
@@ -117,11 +125,11 @@ public final class ClientPortalViews {
     }
 
     private static void rebuildTargets() {
-        var known = new LinkedHashMap<UUID, PortalPair.End>();
+        var known = new LinkedHashMap<UUID, MeshTarget>();
         if (snapshot != null) {
-            snapshot.roots().forEach(root -> known.put(root.target().id(), root.target()));
+            snapshot.roots().forEach(root -> known.put(root.target().id(), MeshTarget.of(root)));
             if (graph != null && graph.dimension().equals(snapshot.dimension())) {
-                graph.links().forEach(link -> known.put(link.target().id(), link.target()));
+                graph.links().forEach(link -> known.put(link.target().id(), MeshTarget.of(link)));
             }
         }
         var ids = new java.util.HashSet<>(known.keySet());
@@ -132,7 +140,7 @@ public final class ClientPortalViews {
             targets = known;
             ENVIRONMENTS.entrySet().removeIf(entry -> {
                 var target = targets.get(entry.getKey());
-                return target == null || !target.opening().dimension().toString().equals(entry.getValue().state().world().dimensionKey());
+                return target == null || !target.dimension().toString().equals(entry.getValue().state().world().dimensionKey());
             });
             sectionGeneration++;
         }
@@ -227,7 +235,7 @@ public final class ClientPortalViews {
 
     static void updateEnvironment(PortalEnvironments.Sample sample) {
         var target = targets.get(sample.target());
-        if (target == null || !target.opening().dimension().toString().equals(sample.state().world().dimensionKey())) {
+        if (target == null || !target.dimension().toString().equals(sample.state().world().dimensionKey())) {
             return;
         }
         var previous = ENVIRONMENTS.get(sample.target());
@@ -250,10 +258,10 @@ public final class ClientPortalViews {
         for (var entry : targets.entrySet()) {
             var end = entry.getValue();
             var sample = ENVIRONMENTS.get(entry.getKey());
-            if (sample == null || !end.opening().dimension().equals(key.dimension())) {
+            if (sample == null || !end.dimension().equals(key.dimension())) {
                 continue;
             }
-            var center = SectionPos.of(end.sceneBlock(animationTime()));
+            var center = end.center();
             int dx = Math.abs(section.x() - center.x());
             int dy = Math.abs(section.y() - center.y());
             int dz = Math.abs(section.z() - center.z());

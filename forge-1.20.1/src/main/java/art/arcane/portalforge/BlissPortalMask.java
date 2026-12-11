@@ -112,6 +112,7 @@ public final class BlissPortalMask implements AutoCloseable {
         float jitterY = jitterY(jitterFrame, height);
         for (int i = 0; i < roots.size(); i++) {
             var root = WorkshopCarryClient.present(PortalStyleScreen.previewOpening(roots.get(i)));
+            if (!root.source().opening().dimension().equals(game.level.dimension().location())) continue;
             Aperture aperture = Aperture.of(root, eye, i + 1);
             if (aperture.intersects(frustum)) {
                 var projected = aperture.project(viewProjection, width, height, scale, jitterX, jitterY, ProjectedAperture.VIEWPORT);
@@ -300,7 +301,7 @@ public final class BlissPortalMask implements AutoCloseable {
         double hz = style.cadence() instanceof PortalRenderStyle.MaxFps cap ? cap.hz() : Double.POSITIVE_INFINITY;
         double blur = style.sampling() == PortalRenderStyle.Automatic.COVERAGE ? adaptive.blur() : 0;
         var grazing = style.qualityCurve().grazing();
-        if (aperture.volume() == null && (grazing.density() < 1 || grazing.cadence() < 1)) {
+        if ((aperture.volume() == null || root.workshop()!=null) && (grazing.density() < 1 || grazing.cadence() < 1)) {
             double weight = grazing.weight(aperture.incidenceDegrees());
             density *= 1 + weight * (grazing.density() - 1);
             double cadenceFactor = 1 + weight * (grazing.cadence() - 1);
@@ -400,7 +401,7 @@ public final class BlissPortalMask implements AutoCloseable {
             var link = WorkshopCarryClient.present(published);
             if (nextView > nestedLimit) break;
             UUID source = link.source().id();
-            if (link.volume() != null || source.equals(exit.id())
+            if (link.volume() != null || !link.source().opening().dimension().equals(exit.opening().dimension()) || source.equals(exit.id())
                 || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
             var aperture = Aperture.of(link, eye, nextView);
             double clipDistance = path.eye().subtract(path.exit()).dot(path.clipNormal());
@@ -859,7 +860,9 @@ public final class BlissPortalMask implements AutoCloseable {
             if (parentScene == null) return new Vector4f(aperture.nx, aperture.ny, aperture.nz,
                 aperture.x * aperture.nx + aperture.y * aperture.ny + aperture.z * aperture.nz);
             // An unfolded ray crosses this plane at dot(plane.xyz, ray) * distance = plane.w.
-            var normal = parentScene.sourceRotation().transform(new Vector3f(aperture.nx(), aperture.ny(), aperture.nz()));
+            var normal = new Vector3f(aperture.nx(), aperture.ny(), aperture.nz());
+            if (parentScene.rasterBasis() == parentScene.sourceRotation()) parentScene.sourceRotation().transform(normal);
+            else parentScene.rasterBasis().normal(new Matrix3f()).transform(normal);
             float offset = aperture.x() * aperture.nx() + aperture.y() * aperture.ny() + aperture.z() * aperture.nz();
             return new Vector4f(normal, offset / parentScene.sourceToDestinationScale());
         }

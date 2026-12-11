@@ -1,10 +1,12 @@
 # Portals from another Forge mod
 
-Use Optics Portals 0.1.3 or later on the client and server. In a ForgeGradle development project, put the release jar in `libs/` and let ForgeGradle remap it into your workspace.
+The [creative workshop guide](workshop.md) covers named openings, fitted geometry, cameras and carrying from the public service.
+
+Use Optics Portals 0.1.4 or later on the client and server. In a ForgeGradle development project, put the release jar in `libs/` and let ForgeGradle remap it into your workspace.
 
 ```groovy
 repositories { flatDir { dirs 'libs' } }
-dependencies { implementation fg.deobf('local:OpticsPortals:0.1.3') }
+dependencies { implementation fg.deobf('local:OpticsPortals:0.1.4') }
 ```
 
 Declare `optics_portals` as a dependency in your mod's `mods.toml`. Import the types from `art.arcane.portalforge.api`. Get the service on the logical server thread. A server tick handler, command, or queued server task can use it. Keep the returned endpoint or volume UUID in your own saved data if you need to find it again. The returned records describe the portal at the time of the call. Optics saves the portal itself and publishes changes to clients.

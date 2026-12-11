@@ -58,6 +58,10 @@ public final class StyleEditorQa {
             });
             return 1;
         }));
+        root.then(Commands.literal("observer").then(Commands.argument("phase",StringArgumentType.word()).executes(ctx -> {
+            WorkshopObserver.run(ctx.getSource().getLevel().players().get(0),StringArgumentType.getString(ctx,"phase"));
+            return 1;
+        })));
         root.then(Commands.literal("fixture").then(Commands.argument("name",StringArgumentType.word()).executes(ctx -> {
             WorkshopFixtures.set(ctx.getSource().getServer(),StringArgumentType.getString(ctx,"name"));
             return 1;

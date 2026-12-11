@@ -1,0 +1,59 @@
+server gamerule doDaylightCycle false
+server time set noon
+server gamemode creative @p
+server tp @p 16.5 101 24.5 180 0
+server fill 4 100 5 59 100 32 minecraft:smooth_quartz
+server fill 35 101 6 60 111 6 minecraft:lime_concrete
+server fill 6 101 29 29 112 29 minecraft:orange_concrete
+server tp @p 16.5 101 24.5 180 0
+server optics_editor_qa fixture VOLUMETRIC_PORTAL
+wait 3
+server tp @p 16.5 101 20.2 180 0
+wait 1
+server optics_editor_qa walk true
+wait 1.4
+server optics_editor_qa walk false
+server execute if entity @p[x=16,y=100,z=5,dx=1,dy=4,dz=11] run say WORKSHOP_GAP_PASSED
+server optics_editor_qa fixture disable
+server tp @p 14.8 101 20.2 180 0
+wait 1
+server optics_editor_qa walk true
+wait 1.4
+server optics_editor_qa walk false
+server execute if entity @p[x=14,y=100,z=5,dx=2,dy=4,dz=11] run say WORKSHOP_DISABLED_PASSED
+server optics_editor_qa fixture PARABOLIC_PORTAL
+server optics_editor_qa fixture tilt
+server tp @p 16.5 101 25.8 180 0
+server fill 15 101 22 17 103 22 optics_portals:portal_block
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Held across opening
+server optics_editor_qa press Portal
+server optics_editor_qa press Create
+wait 1
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa press Pick Up
+wait 1
+server optics_editor_qa walk true
+wait 3
+server optics_editor_qa walk false
+server optics_editor_qa objects
+server execute if entity @p[x=40,y=98,z=6,dx=16,dy=10,dz=22] run say WORKSHOP_HELD_CROSSED
+server optics_editor_qa input right
+wait 1
+server tp @p 16.5 101 25.8 180 0
+wait 1
+server optics_editor_qa objects
+server optics_editor_qa fixture clear
+server optics_editor_qa observer start
+wait 3
+capture observer-initial
+server optics_editor_qa observer move
+wait 2
+capture observer-moved
+server optics_editor_qa observer stop
+wait 2
+capture observer-placed

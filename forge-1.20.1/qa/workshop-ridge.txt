@@ -20,6 +20,13 @@ capture ridge-through-portal
 server fill 148 77 128 172 92 128 minecraft:magenta_wool replace minecraft:lime_wool
 wait 16
 capture edited-ridge-through-portal
+server optics_editor_qa fixture ridgeViewer
+server execute in minecraft:the_nether run tp @p 0.5 82.4 7.5 180 0
+wait 13
+capture ridge-viewer-front
+server execute in minecraft:the_nether run tp @p 3.0 82.4 7.5 180 0
+wait 9
+capture ridge-viewer-offset
 server execute in minecraft:overworld run tp @p 160.5 81 -4 0 0
 wait 16
 server optics_editor_qa fixture clear

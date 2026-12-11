@@ -8,7 +8,9 @@ Documentation lives on the Volmit wiki at `/optics`. The [Optics manual](https:/
 
 ## Forge 1.20.1 portal controls
 
-In creative mode or as an operator, run `/optics wand`. With the wand in hand, right-click two opposite corners on vertical wall faces to set opening A. Both clicks for one opening need the same facing. Repeat at opening B to link the pair. You can change dimensions between openings. Sneak-right-click or run `/optics reset` to cancel an unfinished selection.
+To build a named portal, mirror or camera viewer with the in-game GUI, place Portal Blocks and right-click one with the gold wand. See the [creative workshop walkthrough](forge-1.20.1/workshop.md).
+
+For a quick pair on ordinary walls, in creative mode or as an operator, run `/optics wand`. With the wand in hand, right-click two opposite corners on vertical wall faces to set opening A. Both clicks for one opening need the same facing. Repeat at opening B to link the pair. You can change dimensions between openings. Sneak-right-click or run `/optics reset` to cancel an unfinished selection.
 
 To create a 3 × 4 test pair in the current dimension, run this command in a disposable world with clear space around both openings.
 

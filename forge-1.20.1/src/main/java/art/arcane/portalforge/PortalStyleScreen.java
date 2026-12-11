@@ -54,7 +54,8 @@ final class PortalStyleScreen extends Screen {
     private Tab tab = Tab.IMAGE;
     private final Map<Integer, String> labels = new LinkedHashMap<>();
     private final Map<String, String> errors = new LinkedHashMap<>();
-    private int row;
+    private int row, scroll, maxScroll;
+    private final java.util.Map<net.minecraft.client.gui.components.AbstractWidget,Integer> body = new java.util.LinkedHashMap<>();
     private Button apply;
     private PortalPair.End original;
     private PortalPair.End attachment;
@@ -128,7 +129,7 @@ final class PortalStyleScreen extends Screen {
         var level = Minecraft.getInstance().level;
         if (level != null && opened.target() != null)
             for (var root : ClientPortalViews.roots(level.dimension().location())) {
-                if (root.volume() == null && root.source().id().equals(opened.target())) original = root.source();
+                if (root.volume() == null && root.workshop() == null && root.source().id().equals(opened.target())) original = root.source();
             }
         draft = opened.state().style();
         inherit = opened.state().inherited();
@@ -142,16 +143,18 @@ final class PortalStyleScreen extends Screen {
 
     @Override
     protected void init() {
+        body.clear();
         labels.clear();
         errors.clear();
         int x = 8;
         for (var value : Tab.values()) {
             String label = switch (value) { case IMAGE -> "Image"; case OUTLINE -> "Outline"; case REFRESH -> "Refresh"; case EFFECTS -> "Effects"; };
             var button = button(x, 38, 46, label,
-                () -> { tab = value; rebuildWidgets(); });
+                () -> { tab = value; scroll = 0; rebuildWidgets(); });
             button.active = tab != value;
             x += 47;
         }
+        int firstBody = children().size();
         row = 61;
         switch (tab) {
             case IMAGE -> { if (point == null) imageFields(); else curveFields(); }
@@ -159,6 +162,15 @@ final class PortalStyleScreen extends Screen {
             case REFRESH -> refreshFields();
             case EFFECTS -> effectFields();
         }
+        int last = row + (tab == Tab.REFRESH && opened.target()!=null ? 46 : 12);
+        for (int i=firstBody; i<children().size(); i++) {
+            if (children().get(i) instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+                body.put(w,w.getY());
+                last = Math.max(last,w.getY()+w.getHeight());
+            }
+        }
+        maxScroll = Math.max(0,last-(height-57));
+        scrollTo(scroll);
         button(8, height - 43, 184, conflict ? "Reload server values" : opened.target() == null && workshop == null ? "Use adaptive default" : "Inherit server default",
             () -> {
                 if (conflict) load();
@@ -184,6 +196,27 @@ final class PortalStyleScreen extends Screen {
         });
         button(101, height - 22, 91, "Cancel", this::onClose);
         updateApply();
+    }
+
+    private void scrollTo(int offset) {
+        scroll = Math.clamp(offset,0,maxScroll);
+        body.forEach((widget,y) -> {
+            widget.setY(y-scroll);
+            widget.visible = widget.getY()>=59 && widget.getY()+widget.getHeight()<=height-55;
+        });
+    }
+
+    @Override public boolean mouseScrolled(double x,double y,double delta) {
+        if (maxScroll==0 || x>201 || y<38 || y>height-43) return super.mouseScrolled(x,y,delta);
+        scrollTo(scroll - (int)Math.copySign(20,delta));
+        return true;
+    }
+
+    @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if (maxScroll>0 && (key==org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP || key==org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN)) {
+            scrollTo(scroll+(key==org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN ? 60 : -60)); return true;
+        }
+        return super.keyPressed(key,scan,modifiers);
     }
 
     private void updateApply() {
@@ -438,18 +471,28 @@ final class PortalStyleScreen extends Screen {
         if (measured != null) {
             g.drawString(font, "%.2f%% screen".formatted(100 * measured.coverage()), 100, 27, 0xbec8db);
             if (tab == Tab.REFRESH) {
-                g.drawString(font, "%s · depth %d".formatted(measured.mode(), measured.depth()), 8, row + 2, 0xd0d0d0);
-                g.drawString(font, "%d×%d · %.0f%% density".formatted(measured.width(), measured.height(), 100 * measured.density()), 8, row + 13, 0xd0d0d0);
+                g.enableScissor(0,58,201,height-55);
+                g.drawString(font, "%s · depth %d".formatted(measured.mode(), measured.depth()), 8, row-scroll + 2, 0xd0d0d0);
+                g.drawString(font, "%d×%d · %.0f%% density".formatted(measured.width(), measured.height(), 100 * measured.density()), 8, row-scroll + 13, 0xd0d0d0);
                 String rate = measured.hz() > 0 ? "%.1f Hz".formatted(measured.hz()) : "Per presentation";
-                g.drawString(font, "%s · %.0f ms old".formatted(rate, 1000 * measured.age()), 8, row + 24, 0xd0d0d0);
-                g.drawString(font, "%,.0f KiB cached".formatted(measured.bytes() / 1024.0), 8, row + 35, 0xd0d0d0);
+                g.drawString(font, "%s · %.0f ms old".formatted(rate, 1000 * measured.age()), 8, row-scroll + 24, 0xd0d0d0);
+                g.drawString(font, "%,.0f KiB cached".formatted(measured.bytes() / 1024.0), 8, row-scroll + 35, 0xd0d0d0);
+                g.disableScissor();
             }
         }
-        labels.forEach((y, text) -> g.drawString(font, text, 8, y, 0xffffff));
+        g.enableScissor(0,58,201,height-55);
+        labels.forEach((y, text) -> { if(y-scroll>=64 && y-scroll+13<=height-55) g.drawString(font,text,8,y-scroll,0xffffff); });
         if (tab == Tab.EFFECTS && opened.target() != null) {
             var state = ClientPortalViews.style(opened.target());
             state.instability().ifPresent(signal -> g.drawString(font, font.plainSubstrByWidth(
-                "%s  %.2f".formatted(signal.controller(), signal.at(ClientPortalViews.animationTime())), 184), 8, row + 3, 0xd0d0d0));
+                "%s  %.2f".formatted(signal.controller(), signal.at(ClientPortalViews.animationTime())), 184), 8, row-scroll + 3, 0xd0d0d0));
+        }
+        g.disableScissor();
+        if (maxScroll>0) {
+            int rail=height-115;
+            int thumb=Math.max(10,rail*rail/(rail+maxScroll));
+            int start=59+scroll*(rail-thumb)/maxScroll;
+            g.fill(196,start,199,start+thumb,0xffb7a677);
         }
         String status = unavailable ? "Portal unavailable or access revoked" : conflict ? "Style changed on server" :
             pending ? "Saving…" : errors.values().stream().findFirst().orElse("");

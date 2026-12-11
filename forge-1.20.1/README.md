@@ -2,6 +2,8 @@
 
 Build from the Optics root with `./gradlew -p forge-1.20.1 build`. The production jar is `forge-1.20.1/build/libs/OpticsPortals-<version>.jar`. The build compiles the checked-out Optics sources into the mod, relocates them, then downgrades and reobfuscates the archive for Java 17 and Forge 47.4.10.
 
+Build, name and link an opening with the [creative workshop walkthrough](workshop.md). It also covers fixed cameras, mirrors and carrying.
+
 See the [portal API guide](portal-api.md) for Java and command examples covering animation, rotation, mirrors, shapes and block-built windows.
 
 ## Make a test pair
@@ -35,7 +37,7 @@ The matching AuramBliss sources shade all visible paths in one frame pipeline. P
 
 With matching Neo-Voxy builds, singleplayer and dedicated-server portals draw destination LODs through the same aperture. Voxy uses a separate far depth buffer and tests against the near meshes. Dedicated streams can import saved columns as the observer opens a portal. Cameras share compatible destination meshes. A steady portal camera can also reuse its Voxy draw list while the terrain stays unchanged.
 
-Nested openings use the same ownership mask and G-buffer. A child tests against its parent's near and Voxy depth, then updates ownership only inside that parent's winning samples. A repeated endpoint on the same side closes that branch in black. The optional graph channel discovers links as the client demands scenes within 96 blocks of an exit. Each observer can request up to 128 nested endpoints, and each frame has room for 256 path records. The original version 2 root-view channel stays available.
+Nested openings use the same ownership mask and G-buffer. A child tests against its parent's near and Voxy depth, then updates ownership only inside that parent's winning samples. A repeated endpoint on the same side closes that branch in black. The optional graph channel discovers links as the client demands scenes within 96 blocks of an exit. Each observer can request up to 128 nested endpoints, and the frame budget covers 256 logical view records with extra rows for visible spatial mirror facets. The original version 2 root-view channel stays available.
 
 Create shafts and cogs use Flywheel's baked models with speed and angle offset from the destination server. Contraptions and train carriages stream geometry separately from their interpolated poses. The matching Neo-Voxy and Optics builds share Create motion data across the near and distant renderers, including articulation for moving carriages and bogeys. Their geometry stays on the GPU while they move.
 

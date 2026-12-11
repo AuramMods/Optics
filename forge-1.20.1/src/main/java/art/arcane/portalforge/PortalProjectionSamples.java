@@ -29,7 +29,7 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
         int gridOwner = inheritGrid ? parent.gridOwner() : grid == null ? 0 : view.id();
         var effects = style.imageEffects();
         double grazing = 0;
-        if (effects.grazingBlur() > 0 && view.root().volume() == null) {
+        if (effects.grazingBlur() > 0 && (view.root().volume() == null || view.root().workshop() != null)) {
             double degrees = view.incidenceDegrees();
             double t = Math.clamp((degrees - effects.grazingStart()) / (effects.grazingEnd() - effects.grazingStart()), 0, 1);
             grazing = effects.grazingBlur() * t * t * (3 - 2 * t);

@@ -46,6 +46,36 @@ final class WorkshopStateQa {
             .withGrazing(new PortalQualityCurve.Grazing(20,75,0.5f,0.25f))));
         System.out.println("OPTICS_WORKSHOP_QA state passed");
     }
+    static void cameraBlocks(net.minecraft.server.level.ServerPlayer first, net.minecraft.server.level.ServerPlayer second) {
+        var api = OpticsPortalsApi.portals(first.server);
+        var home = first.serverLevel();
+        var away = second.serverLevel();
+        var pos = new BlockPos(8,125,8);
+        var block = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(new net.minecraft.resources.ResourceLocation("optics_portals:portal_camera"));
+        var shape = new PortalBlueprint(PortalVolume.box(home.dimension(),pos,pos.above()),PortalBlueprint.Shape.CUBIC,Direction.SOUTH);
+        var viewer = api.createAuthored("Spare camera",AuthoredPortal.Kind.VIEWER,shape,false,PortalEdge.PLAIN);
+        var item = new net.minecraft.world.item.ItemStack(block);
+        item.getOrCreateTag().putUUID("OpticsViewer",viewer.id());
+        home.setBlockAndUpdate(pos,block.defaultBlockState());
+        block.setPlacedBy(home,pos,home.getBlockState(pos),first,item);
+        check(api.findAuthored(viewer.id()).orElseThrow().camera().dimension()==home.dimension(),"camera first placement");
+        away.setBlockAndUpdate(pos,block.defaultBlockState());
+        second.setXRot(19);
+        block.setPlacedBy(away,pos,away.getBlockState(pos),second,item.copy());
+        home.removeBlock(pos,false);
+        var active=api.findAuthored(viewer.id()).orElseThrow().camera();
+        check(active.dimension()==away.dimension() && active.pitch()==19,"duplicate replacement survives old housing removal");
+        block.playerWillDestroy(away,pos,away.getBlockState(pos),second);
+        away.removeBlock(pos,false);
+        check(api.findAuthored(viewer.id()).orElseThrow().camera()==null && second.getInventory().contains(item),"recover bound camera");
+        api.remove(viewer.id());
+        home.setBlockAndUpdate(pos,block.defaultBlockState());
+        block.setPlacedBy(home,pos,home.getBlockState(pos),first,item);
+        check(api.findAuthored(viewer.id()).isEmpty(),"orphan camera stays inert");
+        home.removeBlock(pos,false);
+        System.out.println("OPTICS_WORKSHOP_CAMERA replacement, mining and orphan passed");
+    }
+
     private static void check(boolean ok,String name) {
         if (!ok) throw new AssertionError(name);
     }

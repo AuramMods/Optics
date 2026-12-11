@@ -33,6 +33,10 @@ capture viewer-front
 server tp @p 18 101 22.5 180 0
 wait 2
 capture viewer-offset
+server execute positioned 16 103 17 run optics style nearest fps 1
+wait 3
+capture viewer-held-offset
+server execute positioned 16 103 17 run optics style nearest reset
 server tp @p 16.5 101 12.5 0 0
 wait 2
 capture viewer-back

@@ -1,0 +1,33 @@
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server tp @p 16.5 101 24.5 180 0
+server fill 4 100 5 59 100 32 minecraft:smooth_quartz
+server fill 6 101 29 29 112 29 minecraft:orange_concrete
+server fill 14 101 17 18 104 17 optics_portals:portal_block
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+server tp @p 16.5 101 21.5 180 0
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Amber
+server optics_editor_qa press Portal
+server optics_editor_qa press Create
+wait 2
+server optics_editor_qa grant
+server execute as @p at @s run optics style edit nearest
+wait 1
+server optics_editor_qa press Effects
+server optics_editor_qa tint ffcc88
+server optics_editor_qa press Apply
+wait 1
+server execute positioned 16 103 17 run optics style nearest density 1
+server execute positioned 16 103 17 run optics style nearest incidence 10 65 0.5 0.5
+server execute positioned 16 103 17 run optics style nearest fps 30
+server tp @p 16.5 101 24.5 180 0
+wait 4
+capture style-front
+server tp @p 23.5 101 19.5 106 0
+wait 5
+capture style-grazing
+server execute positioned 16 103 17 run optics style nearest

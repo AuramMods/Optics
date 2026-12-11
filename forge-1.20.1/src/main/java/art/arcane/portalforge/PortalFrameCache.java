@@ -245,9 +245,9 @@ final class PortalFrameCache implements AutoCloseable {
     private static RayMap rayMap(Matrix4f recorded, Vec3d eye, BlissPortalTerrain.Destination scene) {
         var delta = scene.eye().subtract(eye);
         var offset = recorded.transform(new Vector4f((float) delta.x(), (float) delta.y(), (float) delta.z(), 1));
-        var deltaSource = scene.sourceRotation().transform(new Vector3f((float) delta.x(), (float) delta.y(), (float) delta.z()));
+        var deltaSource = scene.rasterBasis().transform(new Vector3f((float) delta.x(), (float) delta.y(), (float) delta.z()));
         var direction = new Matrix3f(recorded.m00(), recorded.m01(), recorded.m03(), recorded.m10(), recorded.m11(),
-            recorded.m13(), recorded.m20(), recorded.m21(), recorded.m23()).mul(scene.sourceRotation().transpose(new Matrix3f()));
+            recorded.m13(), recorded.m20(), recorded.m21(), recorded.m23()).mul(scene.rasterBasis().invert(new Matrix3f()));
         return new RayMap(direction, new Vector3f(offset.x, offset.y, offset.w), deltaSource);
     }
 

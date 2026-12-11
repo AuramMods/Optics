@@ -57,6 +57,20 @@ final class BlueprintQa {
             }
             check(ellipse.squaredRadius(new Vec3(0, 14, spatial ? 2 : 0.5)) > 2, "fit rejects off-diagonal box corners");
         }
+        var large = new PortalBlueprint(PortalVolume.box(level.dimension(), p, p.offset(31,31,31)), Shape.PARABOLIC, Direction.SOUTH);
+        var edge = large.ellipsoid().squaredRadius(new Vec3(32,32,32));
+        check(large.markers().cellCount()==32768 && Math.abs(edge-1)<1e-6, "maximum cube enclosing sphere");
+        var line = p.above(8);
+        for (int i=0;i<=32;i++) {
+            var next = line.east(i);
+            level.getChunkAt(next.east());
+            level.getChunkAt(next.north());
+            level.setBlockAndUpdate(next,marker.defaultBlockState());
+        }
+        boolean oversized = false;
+        try { PortalBlueprint.select(level,line,Direction.SOUTH,Shape.CUBIC,marker,support); }
+        catch (IllegalArgumentException rejected) { oversized = rejected.getMessage().contains("exceeds 32"); }
+        check(oversized && level.getBlockState(line.east(32)).is(marker), "oversized selection fails intact");
         System.out.println("OPTICS_BLUEPRINT_QA passed");
     }
 

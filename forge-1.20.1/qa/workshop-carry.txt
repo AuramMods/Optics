@@ -29,6 +29,7 @@ server execute in minecraft:the_nether run fill 71 100 71 92 100 92 minecraft:qu
 server execute in minecraft:the_nether run tp @p 80.5 101 80.5 45 12
 wait 3
 server optics_editor_qa objects
+capture carried-nether
 server optics_editor_qa input left
 wait 1
 server execute in minecraft:the_nether run tp @p 88.5 101 86.5 10 0

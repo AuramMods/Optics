@@ -12,16 +12,25 @@ import java.util.ArrayList;
 final class WorkshopFixtures {
     static void set(MinecraftServer server,String scene) {
         var api = OpticsPortalsApi.portals(server);
+        if (scene.equals("disable") || scene.equals("tilt")) {
+            var p=api.authored().stream().filter(o -> o.name().equals("Fixture entrance")).findFirst().orElseThrow();
+            if (scene.equals("disable")) api.editAuthored(p.id(),p.revision(),p.name(),false,p.edge());
+            else api.placeAuthored(p.id(),WorkshopPose.of(p.pose().dimension(),p.pose().center(),new org.joml.Quaterniond().rotationYXZ(0.3,0.09,0.03)));
+            return;
+        }
         for (var p : api.authored()) if (p.name().startsWith("Fixture ")) api.remove(p.id());
         if (scene.equals("clear")) return;
-        if (scene.equals("bearing") || scene.equals("ridge")) {
-            boolean lod = scene.equals("ridge");
+        if (scene.equals("bearing") || scene.equals("ridge") || scene.equals("ridgeViewer")) {
+            boolean lod = !scene.equals("bearing");
             var dimension = lod ? Level.NETHER : Level.OVERWORLD;
             var origin = lod ? new BlockPos(-3,81,0) : new BlockPos(5,81,8);
             var target = lod ? new BlockPos(157,81,0) : new BlockPos(221,81,8);
             var a = new PortalBlueprint(PortalVolume.box(dimension,origin,origin.offset(6,5,0)),PortalBlueprint.Shape.CUBIC,Direction.SOUTH);
             var b = new PortalBlueprint(PortalVolume.box(Level.OVERWORLD,target,target.offset(6,5,0)),PortalBlueprint.Shape.CUBIC,Direction.NORTH);
-            pair(api,a,b);
+            if (scene.equals("ridgeViewer")) {
+                var viewer = api.createAuthored("Fixture ridge camera",AuthoredPortal.Kind.VIEWER,a,false,PortalEdge.PLAIN);
+                api.aimCamera(viewer.id(),new AuthoredPortal.Camera(Level.OVERWORLD,new BlockPos(160,83,-4),0,0));
+            } else pair(api,a,b);
             return;
         }
         var parts = scene.split("_");

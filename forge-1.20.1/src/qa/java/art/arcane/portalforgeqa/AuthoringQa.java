@@ -77,6 +77,7 @@ public final class AuthoringQa {
         BlueprintQa.run(server.overworld());
         WorkshopStateQa.exercise(server, false);
         WorkshopGripProbe.run(alice,bob);
+        WorkshopStateQa.cameraBlocks(alice,new Tester(server.getLevel(net.minecraft.world.level.Level.NETHER),"CameraTester",true));
         exerciseApi(server.overworld());
         System.out.println("OPTICS_AUTHORING_QA wand passed");
     }

@@ -1,6 +1,6 @@
 {
   "item.optics_portals.portal_wand": "Portal Wand",
-  "item.optics_portals.portal_wand.selection": "Right-click opposite corners of each opening",
+  "item.optics_portals.portal_wand.selection": "Use on a Portal Block to build, or on an opening to edit. On terrain, select opposite corners.",
   "item.optics_portals.portal_wand.reset": "Sneak and right-click to clear your selection",
   "item.optics_portals.portal_wand.denied": "Use the Portal Wand in Creative mode or as an operator.",
   "block.optics_portals.portal_block": "Portal Block",
