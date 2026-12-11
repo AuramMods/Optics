@@ -1,5 +1,6 @@
 package art.arcane.portalforgeqa;
 
+import art.arcane.portalforge.BlissPortalLighting;
 import art.arcane.portalforge.api.OpticsPortalsApi;
 import art.arcane.portalforge.api.PortalInstability;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -13,6 +14,9 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.system.MemoryStack;
+
+import static org.lwjgl.opengl.GL45C.*;
 
 /** Drive native widgets inside the hidden fixture without sending operating-system input. */
 @Mod.EventBusSubscriber(modid = "optics_portals_authoring_qa", value = Dist.CLIENT)
@@ -20,13 +24,30 @@ public final class StyleEditorQa {
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         var root = Commands.literal("optics_editor_qa").requires(source -> source.hasPermission(2));
-        for (String action : new String[]{"press", "tint", "name"}) {
+        root.then(Commands.literal("sampleHistory").executes(ctx -> {
+            Minecraft.getInstance().execute(StyleEditorQa::sampleHistory);
+            return 1;
+        }));
+        for (String action : new String[]{"press", "tint", "name", "wisp", "speed"}) {
             root.then(Commands.literal(action).then(Commands.argument("value", StringArgumentType.greedyString()).executes(ctx -> {
                 String value = StringArgumentType.getString(ctx, "value");
                 Minecraft.getInstance().execute(() -> interact(action, value));
                 return 1;
             })));
         }
+        root.then(Commands.literal("perspective").then(Commands.argument("mode",StringArgumentType.word()).executes(ctx -> {
+            String mode = StringArgumentType.getString(ctx,"mode");
+            Minecraft.getInstance().execute(() -> {
+                try {
+                    var perspective = Class.forName("com.github.exopandora.shouldersurfing.api.client.Perspective");
+                    var api = Class.forName("com.github.exopandora.shouldersurfing.api.client.IShoulderSurfing");
+                    var controller = api.getMethod("getInstance").invoke(null);
+                    api.getMethod("changePerspective",perspective).invoke(controller,perspective.getField(mode).get(null));
+                    System.out.println("OPTICS_QA_PERSPECTIVE " + perspective.getMethod("current").invoke(null));
+                } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+            });
+            return 1;
+        })));
         root.then(Commands.literal("input").then(Commands.argument("key",StringArgumentType.word()).executes(ctx -> {
             var key=StringArgumentType.getString(ctx,"key");
             var game=Minecraft.getInstance();
@@ -40,10 +61,10 @@ public final class StyleEditorQa {
             });
             return 1;
         })));
-        root.then(Commands.literal("walk").then(Commands.argument("down",com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> {
+        for (String key : new String[]{"walk", "sneak"}) root.then(Commands.literal(key).then(Commands.argument("down",com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> {
             boolean down=com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx,"down");
             var game=Minecraft.getInstance();
-            game.execute(() -> game.options.keyUp.setDown(down));
+            game.execute(() -> (key.equals("walk") ? game.options.keyUp : game.options.keyShift).setDown(down));
             return 1;
         })));
         root.then(Commands.literal("wand").executes(ctx -> {
@@ -122,11 +143,29 @@ public final class StyleEditorQa {
         event.getDispatcher().register(root);
     }
 
+    /** Read the shader's history settings for the single root in mirror-quality.txt. */
+    private static void sampleHistory() {
+        int table = BlissPortalLighting.contextTexture();
+        if (table == 0) throw new IllegalStateException("No published portal context");
+        int previousPackBuffer = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+        try (var stack = MemoryStack.stackPush()) {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            var data = stack.mallocFloat(4);
+            glGetTextureSubImage(table, 0, 50, 1, 0, 1, 1, 1,
+                GL_RGBA, GL_FLOAT, data);
+            System.out.println("OPTICS_QA_HISTORY fade=" + data.get(0) + " interval=" + data.get(3)
+                + " previous=" + BlissPortalLighting.previousCaptureColor());
+        } finally {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, previousPackBuffer);
+        }
+    }
+
     private static void interact(String action, String value) {
         var screen = Minecraft.getInstance().screen;
         if (screen == null)
             throw new IllegalStateException("Expected the portal style editor");
-        String label = action.equals("tint") ? "Tint RGB" : action.equals("name") ? "Name" : value;
+        String label = action.equals("tint") ? "Tint RGB" : action.equals("name") ? "Name"
+            : action.equals("wisp") ? "Wisp width" : action.equals("speed") ? "Wisp speed" : value;
         for (var child : screen.children()) {
             if (!(child instanceof AbstractWidget widget) || !widget.active || !widget.getMessage().getString().equals(label)) continue;
             if (widget instanceof EditBox box && !action.equals("press")) box.setValue(value);

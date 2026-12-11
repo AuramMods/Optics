@@ -25,25 +25,7 @@ in vec2 aperturePosition;
 in vec3 apertureLocation;
 layout(location = 0) out uint owner;
 
-float gradient(vec3 vertex, vec3 displacement) {
-    vec3 hash = vec3(dot(vertex, vec3(127.1, 311.7, 74.7)),
-        dot(vertex, vec3(269.5, 183.3, 246.1)), dot(vertex, vec3(113.5, 271.9, 124.6)));
-    return dot(fract(sin(hash) * 43758.5453) * 2.0 - 1.0, displacement);
-}
-
-float perlin(vec3 point) {
-    vec3 origin = floor(point);
-    vec3 f = fract(point);
-    vec3 weight = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    float nx00 = mix(gradient(origin, f), gradient(origin + vec3(1, 0, 0), f - vec3(1, 0, 0)), weight.x);
-    float nx10 = mix(gradient(origin + vec3(0, 1, 0), f - vec3(0, 1, 0)),
-        gradient(origin + vec3(1, 1, 0), f - vec3(1, 1, 0)), weight.x);
-    float nx01 = mix(gradient(origin + vec3(0, 0, 1), f - vec3(0, 0, 1)),
-        gradient(origin + vec3(1, 0, 1), f - vec3(1, 0, 1)), weight.x);
-    float nx11 = mix(gradient(origin + vec3(0, 1, 1), f - vec3(0, 1, 1)),
-        gradient(origin + vec3(1, 1, 1), f - vec3(1, 1, 1)), weight.x);
-    return mix(mix(nx00, nx10, weight.y), mix(nx01, nx11, weight.y), weight.z);
-}
+#include "rim_perlin.glsl"
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -88,9 +70,7 @@ void main() {
     }
     if (distanceToEdge > amplitude) discard;
     if (amplitude > 0.0 && distanceToEdge >= -amplitude) {
-        vec3 noisePosition = vec3(outlinePosition * 3.2 + seed, time * edgeShape.x);
-        float offset = perlin(noisePosition) * 0.7 + perlin(noisePosition * 2.19) * 0.3;
-        if (distanceToEdge > clamp(offset * 1.6, -1.0, 1.0) * amplitude) discard;
+        if (distanceToEdge > rimOffset(outlinePosition, seed, time * edgeShape.x) * amplitude) discard;
     }
     owner = viewId;
 }

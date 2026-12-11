@@ -98,17 +98,19 @@ final class BlissPortalTranslucency implements AutoCloseable {
             glUniform2f(program.depthProjection(), projection.m22(), projection.m32());
             glUniform1i(program.lodStamp(), BlissPortalLighting.lodDistanceStamp());
             glUniform1f(program.scale(), scale);
-            glUniform2f(program.jitter(), BlissPortalMask.jitterX(jitterFrame, width), BlissPortalMask.jitterY(jitterFrame, height));
+            float jitterX = BlissPortalMask.jitterX(jitterFrame,width), jitterY = BlissPortalMask.jitterY(jitterFrame,height);
             var matrix = state.stack.mallocFloat(16);
             for (var batch : batches) {
                 var aperture = batch.view().aperture();
                 var path = batch.view().destination();
                 boolean reduced = batch.view().capture() && aperture.quality().density() < 1
                     && (!batch.view().hasLod() || voxy.supportsCroppedTranslucency());
-                var crop = reduced ? PortalCrop.of(aperture.bounds(), aperture.quality().density()) : null;
+                var crop = reduced ? PortalCrop.forView(aperture, aperture.quality().density(), width, height) : null;
                 if (crop != null) beginCrop(crop, state.stack);
                 else scissor(aperture.bounds());
                 glUseProgram(program.id());
+                boolean stable = crop != null && crop.stable();
+                glUniform2f(program.jitter(),stable ? 0 : jitterX,stable ? 0 : jitterY);
                 if (crop != null) crop.sourceCoordinates(program.sourceCoordinates());
                 else glUniform4f(program.sourceCoordinates(), 0, 0, 1, 1);
                 glUniform1ui(program.owner(), aperture.id());

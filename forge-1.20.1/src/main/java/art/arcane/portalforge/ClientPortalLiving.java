@@ -29,14 +29,17 @@ final class ClientPortalLiving {
         var actor = previous != null ? previous : new Actor(message.id());
         if (message.appearance() != null) {
             actor.appearance = message.appearance();
-            actor.remote = null;
+            actor.appearanceDirty = true;
         }
         var level = Minecraft.getInstance().level;
         double now = level == null ? 0 : level.getGameTime() + Minecraft.getInstance().getFrameTime();
         boolean interpolate = actor.pose != null && actor.pose.dimension().equals(message.pose().dimension())
             && actor.pose.position().distanceToSqr(message.pose().position()) < 64;
         actor.start = interpolate ? actor.position(now) : message.pose().position();
-        actor.startYaw = interpolate ? actor.body(now) : message.pose().body();
+        actor.startBody = interpolate ? actor.body(now) : message.pose().body();
+        actor.startYaw = interpolate ? actor.yaw(now) : message.pose().yaw();
+        actor.startHead = interpolate ? actor.head(now) : message.pose().head();
+        actor.startPitch = interpolate ? actor.pitch(now) : message.pose().pitch();
         actor.began = now;
         actor.pose = message.pose();
         actors.put(message.id(), actor);
@@ -47,14 +50,19 @@ final class ClientPortalLiving {
         PortalLivingFeed.Pose pose;
         private LivingEntity remote;
         private byte[] appearance;
+        private boolean appearanceDirty;
+        private final Map<Integer, SynchedEntityData.DataValue<?>> defaults = new HashMap<>();
         private Vec3 start;
-        private float startYaw;
+        private float startBody, startYaw, startHead, startPitch;
         private double began;
         private long walked = Long.MIN_VALUE;
         Actor(UUID id) { this.id = id; }
         private float fraction(double now) { return (float) Mth.clamp((now - began) / 4, 0, 1); }
         Vec3 position(double now) { return start.lerp(pose.position(), fraction(now)); }
-        float body(double now) { return Mth.rotLerp(fraction(now), startYaw, pose.body()); }
+        float body(double now) { return Mth.rotLerp(fraction(now), startBody, pose.body()); }
+        float yaw(double now) { return Mth.rotLerp(fraction(now), startYaw, pose.yaw()); }
+        float head(double now) { return Mth.rotLerp(fraction(now), startHead, pose.head()); }
+        float pitch(double now) { return Mth.lerp(fraction(now), startPitch, pose.pitch()); }
 
         LivingEntity local(ClientLevel level) {
             if (!level.dimension().location().equals(pose.dimension())) return null;
@@ -62,36 +70,59 @@ final class ClientPortalLiving {
             return entity instanceof LivingEntity living && living.getUUID().equals(id) ? living : null;
         }
 
+        private static <T> SynchedEntityData.DataValue<T> original(LivingEntity entity, SynchedEntityData.DataValue<T> value) {
+            var key = value.serializer().createAccessor(value.id());
+            return SynchedEntityData.DataValue.create(key, entity.getEntityData().get(key));
+        }
+
         LivingEntity remote(ClientLevel level, double now) {
-            if (remote == null || remote.level() != level) {
+            if (appearanceDirty || remote == null || remote.level() != level) {
                 var data = new FriendlyByteBuf(Unpooled.wrappedBuffer(appearance));
                 try {
                     var type = ForgeRegistries.ENTITY_TYPES.getValue(data.readResourceLocation());
-                    if (type == EntityType.PLAYER) {
-                        var info = Minecraft.getInstance().getConnection().getPlayerInfo(id);
-                        if (info == null) return null;
-                        remote = new RemotePlayer(level, info.getProfile());
-                    } else if (type != null && type.create(level) instanceof LivingEntity living) {
-                        remote = living;
-                    } else return null;
-                    remote.setUUID(id);
+                    if (remote == null || remote.level() != level || remote.getType() != type) {
+                        if (type == EntityType.PLAYER) {
+                            var info = Minecraft.getInstance().getConnection().getPlayerInfo(id);
+                            if (info == null) return null;
+                            remote = new RemotePlayer(level, info.getProfile());
+                        } else if (type != null && type.create(level) instanceof LivingEntity living) {
+                            remote = living;
+                        } else return null;
+                        remote.setUUID(id);
+                        defaults.clear();
+                        walked = Long.MIN_VALUE;
+                    }
                     int count = data.readVarInt();
                     if (count < 0 || count > 255) throw new io.netty.handler.codec.DecoderException("Invalid entity data count: " + count);
                     List<SynchedEntityData.DataValue<?>> values = new ArrayList<>(count);
-                    for (int i = 0; i < count; i++)
-                        values.add(SynchedEntityData.DataValue.read(data, data.readUnsignedByte()));
+                    // Packets are complete non-default metadata snapshots. Restore a field that
+                    // disappeared while preserving the model instance and its animation variables.
+                    var omitted = new HashSet<>(defaults.keySet());
+                    for (int i = 0; i < count; i++) {
+                        var value = SynchedEntityData.DataValue.read(data, data.readUnsignedByte());
+                        defaults.computeIfAbsent(value.id(), ignored -> original(remote, value));
+                        omitted.remove(value.id());
+                        values.add(value);
+                    }
+                    for (int key : omitted) values.add(defaults.remove(key));
                     remote.getEntityData().assignValues(values);
                     for (var slot : EquipmentSlot.values()) remote.setItemSlot(slot, data.readItem());
+                    appearanceDirty = false;
                 } finally { data.release(); }
             }
             var pos = position(now);
+            var last = position(now - 1);
+            remote.xOld = remote.xo = last.x;
+            remote.yOld = remote.yo = last.y;
+            remote.zOld = remote.zo = last.z;
             remote.setPos(pos);
-            remote.yRotO = pose.yaw();
-            remote.setYRot(pose.yaw());
-            remote.xRotO = pose.pitch();
-            remote.setXRot(pose.pitch());
+            remote.setDeltaMovement(pos.subtract(last));
+            remote.yRotO = yaw(now);
+            remote.setYRot(remote.yRotO);
+            remote.xRotO = pitch(now);
+            remote.setXRot(remote.xRotO);
             remote.yBodyRotO = remote.yBodyRot = body(now);
-            remote.yHeadRotO = remote.yHeadRot = pose.head();
+            remote.yHeadRotO = remote.yHeadRot = head(now);
             remote.tickCount = (int) now;
             if (walked != (long) now) {
                 remote.walkAnimation.update(pose.walk(), 1);

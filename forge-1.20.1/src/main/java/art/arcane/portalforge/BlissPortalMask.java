@@ -90,7 +90,7 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     public void draw(Matrix4fc view, Matrix4fc projection, int localDepth, int width, int height,
-                     float scale, int jitterFrame, float time) {
+                     float scale, int jitterFrame, float time, BlissPortalTerrain terrain) {
         var game = Minecraft.getInstance();
         collectVisibility();
         internalPixelCount = (double) width * height * scale * scale;
@@ -122,8 +122,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 if (bounds.width() > 0 && bounds.height() > 0) {
                     if (!root.inactive()) {
                         cameraRoots.add(root.source().id());
-                        var key = new PortalSection.Key(root.target().opening().dimension(), net.minecraft.core.SectionPos.asLong(root.destinationBlock(ClientPortalViews.animationTime())));
-                        if (ClientPortalViews.section(key) == null || ClientPortalViews.environment(root.target().id()) == null) continue;
+                        if (!terrain.ready(root)) continue;
                     }
                     var path = Path.enter(null, root, eye);
                     var quality = quality(root, path, aperture, projected, PortalSampling.NATIVE);
@@ -801,6 +800,14 @@ public final class BlissPortalMask implements AutoCloseable {
                 throw new IllegalStateException("Missing portal shader " + name);
             }
             String source = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            for (String include : new String[]{"rim_perlin.glsl", "hull_noise.glsl"}) {
+                String directive = "#include \"" + include + "\"";
+                if (!source.contains(directive)) continue;
+                try (var part = BlissPortalMask.class.getResourceAsStream("/assets/optics_portals/shaders/" + include)) {
+                    if (part == null) throw new IOException("Missing " + include);
+                    source = source.replace(directive, new String(part.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
             int shader = glCreateShader(type);
             glShaderSource(shader, source);
             glCompileShader(shader);

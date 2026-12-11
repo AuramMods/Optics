@@ -79,6 +79,8 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
     }
 
     boolean current(PortalSection.Key key) {
+        // An air section produces no geometry, including when a neighbor or the biome changes.
+        if (empty()) return inputs[index(0, 0, 0)] == ClientPortalViews.section(key);
         if (!Objects.equals(environment, ClientPortalViews.meshEnvironment(key))) {
             return false;
         }

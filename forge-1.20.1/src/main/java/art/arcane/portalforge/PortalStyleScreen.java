@@ -236,8 +236,8 @@ final class PortalStyleScreen extends Screen {
             field("Rows", "" + size.rows(), v -> change(draft.withSampling(new Grid(((Grid) draft.sampling()).columns(), Integer.parseInt(v)))));
         } else if (draft.sampling() instanceof Density density)
             field("Density", "" + density.scale(), v -> change(draft.withSampling(new Density(Float.parseFloat(v)))));
-        choice("Filter", draft.filter() == Filter.NEAREST ? "Nearest" : "Filtered",
-            () -> change(draft.withFilter(draft.filter() == Filter.NEAREST ? Filter.FILTERED : Filter.NEAREST)));
+        choice("Filter", switch (draft.filter()) { case NEAREST -> "Nearest"; case FILTERED -> "Filtered"; case GAUSSIAN -> "Gaussian blur"; },
+            () -> change(draft.withFilter(Filter.values()[(draft.filter().ordinal()+1) % Filter.values().length])));
         button(8, row, 184, "Edit coverage curve", () -> { point = PortalQualityCurve.Size.SMALL; rebuildWidgets(); });
     }
 
@@ -380,7 +380,9 @@ final class PortalStyleScreen extends Screen {
             case COATING -> coatingFields();
             case HISTORY -> {
                 var h = draft.history();
-                number("Fade (s)", h.fadeSeconds(), x -> change(draft.withHistory(new PortalHistory(x, draft.history().trailHalfLife(), draft.history().shutter()))));
+                choice("Blending", h.automatic() ? "Automatic" : "Custom",
+                    () -> change(draft.withHistory(h.automatic() ? PortalHistory.NONE : PortalHistory.AUTO)));
+                number("Fade (s)", h.automatic() ? h.resolved(draft,true).fadeSeconds() : h.fadeSeconds(), x -> change(draft.withHistory(new PortalHistory(x, draft.history().trailHalfLife(), draft.history().shutter()))));
                 number("Half-life (s)", h.trailHalfLife(), x -> change(draft.withHistory(new PortalHistory(draft.history().fadeSeconds(), x, draft.history().shutter()))));
                 number("Shutter", h.shutter(), x -> change(draft.withHistory(new PortalHistory(draft.history().fadeSeconds(), draft.history().trailHalfLife(), x))));
             }

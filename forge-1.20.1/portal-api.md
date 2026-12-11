@@ -183,7 +183,7 @@ Mods can use `style.withSurface(new PortalSurface(0.6f, 0.3f, 0.8f, 0x708399, Po
 
 ### Capture history
 
-Use `/optics style nearest history 0 3 0` for a three-second trail half-life. After the destination changes, the captured HDR color retains half of its previous contribution every three seconds. Use `/optics style nearest history 2 0 0` with `/optics style nearest fps 0.5` for a two-second transition between updates. Fades last at most one capture interval. Set the third number to a shutter length in capture intervals (0–2) to soften moving camera or exit edges along their projected displacement. A stationary camera and exit keep their sharpness. Use `history off` to clear all three settings.
+Use `/optics style nearest history 0 3 0` for a three-second trail half-life. After the destination changes, the captured HDR color retains half of its previous contribution every three seconds. Use `/optics style nearest history 2 0 0` with `/optics style nearest fps 0.5` for a two-second transition between updates. Fades last at most one capture interval. Set the third number to a shutter length in capture intervals (0–2) to soften moving camera or exit edges along their projected displacement. A stationary camera and exit keep their sharpness. Use `history off` to clear all three settings. The default, `history auto`, cross-fades capped nearest-neighbor grids over up to 0.10 seconds. Unrestricted, every-frame grids use live rendering.
 
 The Java equivalent is `style.withHistory(new PortalHistory(fadeSeconds, trailHalfLife, shutter))`. Edit the same settings under **Effects → History**. Captures retain the deepest path's key. A history tap must match that key and fall within valid recorded pixels. The home scene and cycle fills keep their own colors.
 
@@ -204,3 +204,12 @@ Use `style.withPackEffect(new PortalPackEffect(new ResourceLocation("auram", "de
 Visible destination regions stream the public model data and equipment of up to 128 living entities per observer within 32 blocks of the region centers. Locally tracked actors use their live client models. Cross-dimension actors use detached models with interpolated position and body angle. Textured Forge entity quads participate in near color and sunlight shadows. A mod renderer that draws directly through OpenGL, uses custom vertex formats, or relies on ticking a client-side companion entity needs its own integration. Items dropped in the world, particles, and non-living entities other than supported Create contraptions are outside this living-model feed.
 
 A fixed image grid applies to visible descendants. When two nested openings specify grids, the coarser projected grid supplies the sample positions and reconstruction filter. Shader hooks still receive the selected entrance’s own UVs.
+
+
+### Mirror quality and workshop controls
+
+The client setting `mirrorReflectionDepth` in `config/optics_portals-client.toml` counts mirror reflections on a path. Its default is four, and it accepts 1–32. Ordinary portal cycles and the final reflection beyond the selected limit end in black. The existing view and visibility budgets still apply. Nested reflections use planar openings. A volumetric mirror continues to render its visible faces as surface views.
+
+Use `/optics style nearest filter gaussian` or select **Gaussian blur** under **Appearance** to blend neighboring samples. With an image grid the filter samples neighboring grid cells. With density sampling it uses screen pixels. The Blur setting increases the kernel width. **Nearest** keeps hard pixel cells, and **Filtered** retains bilinear reconstruction. Mods can use `style.withFilter(PortalRenderStyle.Filter.GAUSSIAN)` and `style.withHistory(PortalHistory.AUTO)`.
+
+Wand management includes **Destroy…** with confirmation. `/optics list` includes named mirrors, viewers and portal ends. `/optics inspect aim` and `/optics remove aim` select the visible opening within reach. Both also accept `nearest` or an ID. Deleting a linked workshop end leaves the surviving end unlinked. The shape preview animates the draft wisp width and speed. Speed zero freezes the outline.

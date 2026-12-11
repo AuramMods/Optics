@@ -106,6 +106,8 @@ final class PortalLivingGeometry implements AutoCloseable {
     }
 
     private static final class Model implements AutoCloseable {
+        private static final Field RENDER_SHADOW = ObfuscationReflectionHelper.findField(
+            net.minecraft.client.renderer.entity.EntityRenderDispatcher.class, "f_114368_");
         int drawn = -1;
         final Map<ResourceLocation, Layer> layers = new LinkedHashMap<>();
 
@@ -113,17 +115,24 @@ final class PortalLivingGeometry implements AutoCloseable {
                      PortalTerrainCache cache) {
             for (var layer : layers.values()) layer.clear();
             var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-            var renderer = dispatcher.getRenderer(entity);
-            var pose = new PoseStack();
-            var offset = renderer.getRenderOffset(entity, partial);
-            pose.translate(offset.x, offset.y, offset.z);
-            renderer.render(entity, entity.getYRot(), partial, pose, type -> {
-                while (type instanceof WrappableRenderType wrapped) type = wrapped.unwrap();
-                if (type.mode() != VertexFormat.Mode.QUADS || type.format() != DefaultVertexFormat.NEW_ENTITY)
-                    return Layer.IGNORED;
-                var texture = textures.computeIfAbsent(type, Materials::texture);
-                return texture.isPresent() ? layers.computeIfAbsent(texture.get(), k -> new Layer()) : Layer.IGNORED;
-            }, LightTexture.pack(packed & 15, packed >>> 4));
+            // EMF/ETF establish and clear the active animation/model in dispatcher hooks.
+            // Suppress the vanilla ground shadow here; Optics draws destination shadow geometry separately.
+            boolean shadows;
+            try { shadows = RENDER_SHADOW.getBoolean(dispatcher); }
+            catch (IllegalAccessException e) { throw new IllegalStateException("Cannot read entity shadow state", e); }
+            dispatcher.setRenderShadow(false);
+            try {
+                dispatcher.render(entity, 0, 0, 0, net.minecraft.util.Mth.rotLerp(partial, entity.yRotO, entity.getYRot()),
+                    partial, new PoseStack(), type -> {
+                        while (type instanceof WrappableRenderType wrapped) type = wrapped.unwrap();
+                        if (type.mode() != VertexFormat.Mode.QUADS || type.format() != DefaultVertexFormat.NEW_ENTITY)
+                            return Layer.IGNORED;
+                        var texture = textures.computeIfAbsent(type, Materials::texture);
+                        return texture.isPresent() ? layers.computeIfAbsent(texture.get(), k -> new Layer()) : Layer.IGNORED;
+                    }, LightTexture.pack(packed & 15, packed >>> 4));
+            } finally {
+                dispatcher.setRenderShadow(shadows);
+            }
             layers.values().removeIf(layer -> {
                 if (layer.vertices != null && layer.vertices.position() != 0) {
                     layer.upload(cache);

@@ -127,7 +127,7 @@ final class PortalStyleCommands {
         root.then(literal("coating").then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withSurface(PortalSurface.CLEAR))))
             .then(argument("strength", FloatArgumentType.floatArg(0, 1)).then(argument("roughness", FloatArgumentType.floatArg(0, 1))
                 .then(argument("fresnel", FloatArgumentType.floatArg(0, 1)).then(blend)))));
-        root.then(literal("history").then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withHistory(PortalHistory.NONE))))
+        root.then(literal("history").then(literal("auto").executes(c -> edit(c, target, (ctx,s) -> s.withHistory(PortalHistory.AUTO)))).then(literal("off").executes(c -> edit(c, target, (ctx, s) -> s.withHistory(PortalHistory.NONE))))
             .then(argument("fade", FloatArgumentType.floatArg(0, 10)).then(argument("halfLife", FloatArgumentType.floatArg(0, 30))
                 .then(argument("shutter", FloatArgumentType.floatArg(0, 2)).executes(c -> edit(c, target, (ctx, s) ->
                     s.withHistory(new PortalHistory(value(ctx, "fade"), value(ctx, "halfLife"), value(ctx, "shutter")))))))));

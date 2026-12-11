@@ -5,7 +5,7 @@ import java.util.Objects;
 /** Appearance of the destination viewed through one source endpoint or volume. */
 public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadence, Hold hold, Grade grade, PortalOutline outline,
                                 PortalQualityCurve qualityCurve, PortalImageEffects imageEffects, PortalSurface surface, PortalHistory history, PortalPackEffect packEffect) {
-    public enum Filter { FILTERED, NEAREST }
+    public enum Filter { FILTERED, NEAREST, GAUSSIAN }
     public enum Hold { DEPTH_REPROJECTED, SURFACE_LOCKED }
 
     /** Density relative to the game's internal viewport, or a grid fixed in the entrance's UV coordinates. */
@@ -63,7 +63,7 @@ public record PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadenc
 
     public PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadence, Hold hold, Grade grade, PortalOutline outline,
                              PortalQualityCurve qualityCurve, PortalImageEffects imageEffects, PortalSurface surface) {
-        this(sampling, filter, cadence, hold, grade, outline, qualityCurve, imageEffects, surface, PortalHistory.NONE);
+        this(sampling, filter, cadence, hold, grade, outline, qualityCurve, imageEffects, surface, PortalHistory.AUTO);
     }
 
     public PortalRenderStyle(Sampling sampling, Filter filter, Cadence cadence, Hold hold, Grade grade, PortalOutline outline,

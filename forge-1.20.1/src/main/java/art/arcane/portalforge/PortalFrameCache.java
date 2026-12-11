@@ -35,7 +35,7 @@ final class PortalFrameCache implements AutoCloseable {
         final Set<UUID> demand = new HashSet<>(), descendants = new HashSet<>();
         final Map<UUID, PortalViews.Root> dependencies = new HashMap<>();
         Slot slot;
-        long lastSeen, writtenAt;
+        long lastSeen, writtenAt, writtenFrame;
         boolean pending, valid;
         int depth, updates, holds;
         long priorWrite;
@@ -152,7 +152,9 @@ final class PortalFrameCache implements AutoCloseable {
         var geometry = view.uvToPixel();
         var source = view.root().source().id();
         var style = PortalStyleScreen.preview(source, ClientPortalViews.style(source));
-        boolean temporal = style.history().enabled();
+        boolean limited = sampling.ratio() < 1 || Double.isFinite(sampling.maximumHz());
+        var history = style.history().resolved(style, limited);
+        boolean temporal = history.enabled();
         if (!temporal && sampling.ratio() >= 1 && Double.isInfinite(sampling.maximumHz())) return null;
         boolean surfaceLock = style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED && (geometry != null || view.volumeToPixel() != null);
         if (surfaceLock && geometry != null && Math.abs(geometry.determinant()) < 1e-6F) return null;
@@ -188,8 +190,10 @@ final class PortalFrameCache implements AutoCloseable {
             return new Binding(surfaceLock ? 2 : 3, image.slot.x, image.slot.y, image.bounds, mapping, rays,
                 (nanos - image.writtenAt) * 1e-9F, previous(image, geometry, scene), image.volumeToPixel);
         }
-        if (temporal && image.valid && visibleLastFrame && image.depthClip == scene.depthClip()) {
-            if (style.history().fadeSeconds() > 0 || style.history().trailHalfLife() > 0) {
+        boolean heldBetweenUpdates = frame - image.writtenFrame > 1;
+        if (temporal && (!style.history().automatic() || heldBetweenUpdates)
+            && image.valid && visibleLastFrame && image.depthClip == scene.depthClip()) {
+            if (history.fadeSeconds() > 0 || history.trailHalfLife() > 0) {
                 if (previousColor == 0) {
                     previousColor = allocate(GL_RGBA32F);
                     previousKeys = allocate(GL_RGBA32UI);
@@ -219,6 +223,7 @@ final class PortalFrameCache implements AutoCloseable {
         image.depthClip = scene.depthClip();
         image.destinationToPixel = new Matrix4f().translation(width * (scale + jitterX) * 0.5F, height * (scale + jitterY) * 0.5F, 0)
             .scale(width * scale * 0.5F, height * scale * 0.5F, 1).mul(scene.projection());
+        image.writtenFrame = frame;
         image.pending = true;
         writing = true;
         image.valid = false;

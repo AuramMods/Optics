@@ -30,6 +30,8 @@ final class PortalCameraDemand {
     }
 
     private record Seen(List<UUID> sources, int tick) {}
+    // A shader reload or a stalled render thread can miss several one-second heartbeats.
+    private static final int REPORT_TIMEOUT_TICKS = 20 * 15;
     private final Map<ServerPlayer,Seen> requests = new IdentityHashMap<>();
 
     PortalCameraDemand() {
@@ -45,7 +47,7 @@ final class PortalCameraDemand {
 
     List<PortalViews.Root> visible(ServerPlayer player,List<PortalViews.Root> nearby) {
         var seen = requests.get(player);
-        if (seen == null || player.tickCount-seen.tick()>60) return List.of();
+        if (seen == null || player.tickCount - seen.tick() > REPORT_TIMEOUT_TICKS) return List.of();
         var byId = new java.util.HashMap<UUID, PortalViews.Root>();
         for (var root : nearby) byId.put(root.source().id(), root);
         return seen.sources().stream().map(byId::get).filter(java.util.Objects::nonNull).toList();

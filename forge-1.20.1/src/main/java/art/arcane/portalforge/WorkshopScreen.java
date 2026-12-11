@@ -29,7 +29,9 @@ final class WorkshopScreen extends Screen {
     private PortalBlueprint blueprint;
     private AuthoredPortal.Kind kind;
     private String name;
+    private final String savedName;
     private String amplitude, speed;
+    private PortalEdge previewEdge = PortalEdge.WISPY;
     private String error = "";
     private double yaw = -0.48, pitch = -0.32;
     private BlueprintPreview preview;
@@ -43,6 +45,7 @@ final class WorkshopScreen extends Screen {
         blueprint = WorkshopCodec.blueprint(data);
         kind = id == null ? AuthoredPortal.Kind.PORTAL : AuthoredPortal.Kind.valueOf(data.getString("kind"));
         name = id == null ? "New portal" : data.getString("name");
+        savedName = name;
         traversal = id == null || data.getBoolean("traversal");
         amplitude = Float.toString(id == null ? PortalEdge.DEFAULT_AMPLITUDE : data.getFloat("amplitude"));
         speed = Float.toString(id == null ? PortalEdge.DEFAULT_SPEED : data.getFloat("speed"));
@@ -58,6 +61,7 @@ final class WorkshopScreen extends Screen {
         }
         peerName = linked;
         cameraPlaced = data.contains("camera");
+        updateEdge();
         rebuildPreview();
     }
 
@@ -112,8 +116,8 @@ final class WorkshopScreen extends Screen {
         row += 22;
         button(x,row,formWidth,"Appearance…",() -> PortalStyleScreen.editDraft(this,id,style,inherited,defaults));
         row += 22;
-        text(x+36,row,Math.max(26, half-36),"Wisp width",amplitude,8).setResponder(v -> { amplitude=v; validity(); });
-        text(x+half+38,row,Math.max(26,formWidth-half-38),"Wisp speed",speed,8).setResponder(v -> { speed=v; validity(); });
+        text(x+36,row,Math.max(26, half-36),"Wisp width",amplitude,8).setResponder(v -> { amplitude=v; updateEdge(); validity(); });
+        text(x+half+38,row,Math.max(26,formWidth-half-38),"Wisp speed",speed,8).setResponder(v -> { speed=v; updateEdge(); validity(); });
         row += 21;
         if (kind == AuthoredPortal.Kind.PORTAL) {
             button(x,row,formWidth, traversal ? "☑  Allow traversal" : "☐  Allow traversal",() -> { traversal=!traversal; rebuildWidgets(); });
@@ -127,7 +131,8 @@ final class WorkshopScreen extends Screen {
             button(x+w+4,bottom,w,"Destroy…",() -> minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirm -> {
                 minecraft.setScreen(this);
                 if (confirm) request(PortalWorkshop.Action.DELETE,new CompoundTag());
-            }, Component.literal("Destroy " + objectName() + "?"), Component.literal("This removes the opening and its link."))));
+            }, Component.literal("Destroy " + savedName + "?"), Component.literal("This removes the opening and its link.")))).active =
+                minecraft.getConnection() != null && PortalCameraDemand.CHANNEL.isRemotePresent(minecraft.getConnection().getConnection());
         }
         save = button(left+panelWidth-155,bottom,72,id == null ? "Create" : "Apply",this::save);
         button(left+panelWidth-79,bottom,72,"Cancel",this::onClose);
@@ -205,12 +210,25 @@ final class WorkshopScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
 
-    private void rebuildPreview() { preview = new BlueprintPreview(blueprint,yaw,pitch); }
+    private void updateEdge() {
+        try { previewEdge = new PortalEdge(Float.parseFloat(amplitude), Float.parseFloat(speed)); }
+        catch (IllegalArgumentException ignored) { /* Keep the last valid draft while typing. */ }
+    }
+
+    private void rebuildPreview() {
+        if (preview != null) preview.close();
+        preview = new BlueprintPreview(blueprint, (id == null ? token : id).hashCode());
+    }
+
+    @Override public void removed() {
+        preview.close();
+        super.removed();
+    }
 
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
         if (!linking && button==0 && x>left+formWidth+12 && x<left+panelWidth-5 && y>top+21 && y<top+panelHeight-58) {
             yaw += dx*0.025; pitch = Math.max(-1.55,Math.min(1.55,pitch+dy*0.025));
-            rebuildPreview(); return true;
+            return true;
         }
         return super.mouseDragged(x,y,button,dx,dy);
     }
@@ -226,7 +244,7 @@ final class WorkshopScreen extends Screen {
             g.drawString(font,"Speed",x+(formWidth-4)/2+4,y+93,0xe5e2de);
             var v = blueprint.markers();
             g.fill(px,top+24,px+previewWidth,top+panelHeight-73,0xff17191b);
-            preview.draw(g,px+6,top+30,previewWidth-12,panelHeight-109);
+            preview.draw(g,px+6,top+30,previewWidth-12,panelHeight-109, yaw, pitch, previewEdge);
             g.drawString(font,v.sizeX()+" × "+v.sizeY()+" × "+v.sizeZ()+" · "+v.cellCount()+" markers",px,top+panelHeight-70,0xdbd9d5);
             String status = switch (kind) {
                 case PORTAL -> peer==null ? "Unlinked" : "Linked to " + peerName;

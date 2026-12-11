@@ -28,6 +28,7 @@ final class PortalSectionFeed {
     private static final int SECTION_BUDGET = 4;
     private static final int SECTIONS_PER_OBSERVER = 108;
     private static final int GRAPH_SECTIONS_PER_OBSERVER = 432;
+    private static final int[] VIEW_LAYERS = {0, -1, 1};
 
     private final Map<ServerPlayer, Set<PortalSection.Key>> demand = new IdentityHashMap<>();
     private final LinkedHashMap<PortalSection.Key, Watch> watches = new LinkedHashMap<>();
@@ -99,7 +100,9 @@ final class PortalSectionFeed {
     private static void addViewSections(Set<PortalSection.Key> out, ServerLevel level, SectionPos center, int limit) {
         int lowest = Math.max(level.getMinSection(), center.y() - 1);
         int highest = Math.min(level.getMaxSection() - 1, center.y() + 1);
-        for (int dy = lowest; dy <= highest; dy++) {
+        for (int offset : VIEW_LAYERS) {
+            int dy = center.y() + offset;
+            if (dy < lowest || dy > highest) continue;
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     if (out.size() >= limit) {

@@ -13,7 +13,7 @@ import java.nio.FloatBuffer;
 
 /** Describes the same sample lattice to Bliss lighting and reconstruction. Coordinates use the internal viewport. */
 record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gridY, float density,
-                               float blur, int gridOwner, double gridDensity, boolean nearest, BlissPortalMask.Bounds crop, PortalImageEffects effects,
+                               float blur, int gridOwner, double gridDensity, PortalRenderStyle.Filter filter, boolean stableGrid, BlissPortalMask.Bounds crop, PortalImageEffects effects,
                                PortalSurface surface, PortalHistory history, PortalFrameCache.Previous previous,
                                PortalPackEffect packEffect, float displayTime, float captureTime,
                                Matrix4f volumeToPixel, Matrix4f recordedVolume, PortalVolume volume, boolean lockVolume) {
@@ -40,7 +40,8 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
             inheritGrid ? parent.gridY() : grid == null ? 0 : grid.rows(),
             REFERENCE ? 1 : (float) view.quality().density(), REFERENCE ? 0 : blurRadius,
             gridOwner, inheritGrid ? parent.gridDensity() : gridDensity,
-            inheritGrid ? parent.nearest() : style.filter() == PortalRenderStyle.Filter.NEAREST, view.bounds(), effects, style.surface(), style.history(), capture == null ? null : capture.previous(),
+            inheritGrid ? parent.filter() : style.filter(), grid != null && view.quality().density() < 1 && !REFERENCE, view.bounds(), effects, style.surface(),
+            style.history().resolved(style, view.quality().ratio() < 1 || Double.isFinite(view.quality().maximumHz())), capture == null ? null : capture.previous(),
             style.packEffect(), displayTime, capture == null ? displayTime : displayTime - capture.age(), view.volumeToPixel(),
             capture == null ? null : capture.recordedVolume(), view.root().volume() == null ? null : view.root().volume().volume(),
             capture != null && style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED);
@@ -51,7 +52,7 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
         matrix(out, toUv);
         out.put(gridX).put(gridY).put(density).put(blur);
         out.put(crop.x()).put(crop.y()).put(crop.width()).put(crop.height());
-        out.put(nearest ? 1 : 0).put(gridOwner).put(0).put(0);
+        out.put(filter == PortalRenderStyle.Filter.NEAREST ? 1 : 0).put(gridOwner).put(filter == PortalRenderStyle.Filter.GAUSSIAN ? 1 : 0).put(stableGrid ? 1 : 0);
         int rgb = effects.hazeRgb();
         out.put(BlissPortalLighting.linear(rgb >> 16)).put(BlissPortalLighting.linear(rgb >> 8))
             .put(BlissPortalLighting.linear(rgb)).put(effects.haze());

@@ -103,7 +103,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
             int entrySampler = glGetInteger(GL_SAMPLER_BINDING);
             glActiveTexture(GL_TEXTURE1);
             try {
-                cache.updateMeshes();
                 prepare(renderTargets, flipped);
                 framebuffer.bindAsDrawBuffer();
                 int width = targets.getCurrentWidth();
@@ -188,7 +187,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency(), capture);
                     var requested = new LinkedHashSet<UUID>();
                     mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand, requested,
-                        link -> hasCenter(link) && ClientPortalViews.environment(link.target().id()) != null);
+                        this::ready);
                     lighting.cache.track(candidate, requested);
                 }
                 ClientPortalViews.demand(demand);
@@ -251,14 +250,15 @@ public final class BlissPortalTerrain implements AutoCloseable {
         try {
             clearDepth(candidate);
             int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
-            PortalCrop crop = capture ? PortalCrop.of(candidate.bounds(), NATIVE_CAPTURE_REFERENCE ? 1 : candidate.quality().density()) : null;
+            PortalCrop crop = capture ? PortalCrop.forView(candidate, NATIVE_CAPTURE_REFERENCE ? 1 : candidate.quality().density(), width, height) : null;
             if (capture) captures.begin(crop, width, height, stack);
             glUseProgram(terrain.id());
             glUniform1i(terrain.capture(), capture ? 1 : 0);
             if (capture) crop.sourceCoordinates(terrain.sourceCoordinates());
             int samples = PROBE && probeFrames % 60 == 0 ? glGenQueries() : 0;
             if (samples != 0) glBeginQuery(GL_SAMPLES_PASSED, samples);
-            int draws = drawGeometry(candidate, path, scale, jitterX, jitterY, stack, recentlyVisible);
+            boolean stable = crop != null && crop.stable();
+            int draws = drawGeometry(candidate, path, scale, stable ? 0 : jitterX, stable ? 0 : jitterY, stack, recentlyVisible);
             if (samples != 0) {
                 glEndQuery(GL_SAMPLES_PASSED);
                 LOGGER.info("Optics opaque samples path={} coverage={} density={} captured={} passed={} draws={}",
@@ -340,9 +340,27 @@ public final class BlissPortalTerrain implements AutoCloseable {
         glDrawElements(GL_TRIANGLES, mesh.indices(), GL_UNSIGNED_INT, 0L);
     }
 
+    public void prepareViews() {
+        cache.collectChanges();
+        if (!cache.hasMeshWork()) return;
+        int vao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+        int array = glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        try {
+            cache.updateMeshes();
+        } finally {
+            glBindVertexArray(vao);
+            glBindBuffer(GL_ARRAY_BUFFER, array);
+        }
+    }
+
+    boolean ready(PortalViews.Root root) {
+        return hasCenter(root) && ClientPortalViews.environment(root.target().id()) != null;
+    }
+
     private boolean hasCenter(PortalViews.Root link) {
         var target = link.target().opening();
-        return cache.sections().containsKey(new PortalSection.Key(target.dimension(), SectionPos.asLong(link.destinationBlock(ClientPortalViews.animationTime()))));
+        var center = cache.sections().get(new PortalSection.Key(target.dimension(), SectionPos.asLong(link.destinationBlock(ClientPortalViews.animationTime()))));
+        return center != null && center.drawable();
     }
 
     private void clearCycle(BlissPortalMask.View candidate) {

@@ -202,7 +202,7 @@ public final class ClientPortalViews {
     private static final Map<UUID,Integer> recentCameraRoots = new HashMap<>();
     private static List<UUID> reportedRoots = List.of();
     private static int checkedTick = Integer.MIN_VALUE;
-    private static int lastReport;
+    private static long lastReportNanos;
     private static ResourceLocation reportedLevel;
 
     static void cameraDemand(ResourceLocation dimension, Set<UUID> visible) {
@@ -221,11 +221,12 @@ public final class ClientPortalViews {
             if (recentCameraRoots.containsKey(root.source().id())) wanted.add(root.source().id());
         }
         var ordered = List.copyOf(wanted);
-        if (!changedLevel && ordered.equals(reportedRoots) && (wanted.isEmpty() || tick-lastReport<20)) return;
+        long now = System.nanoTime();
+        if (!changedLevel && ordered.equals(reportedRoots) && (wanted.isEmpty() || now - lastReportNanos < 1_000_000_000L)) return;
         PortalCameraDemand.CHANNEL.sendToServer(new PortalCameraDemand.Report(dimension,ordered));
         reportedLevel=dimension;
         reportedRoots=ordered;
-        lastReport=tick;
+        lastReportNanos = now;
     }
 
     static void demand(Set<UUID> sources) {

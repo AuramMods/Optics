@@ -115,6 +115,8 @@ final class PortalTerrainCache implements AutoCloseable {
         }
     }
 
+    boolean hasMeshWork() { return pending != null ? pending.build().isDone() : !dirty.isEmpty(); }
+
     void updateMeshes() {
         if (pending != null && pending.build().isDone()) {
             var job = pending;
@@ -134,10 +136,13 @@ final class PortalTerrainCache implements AutoCloseable {
                 }
             }
         }
-        if (pending == null && !dirty.isEmpty()) {
+        // Complete cheap air entries together. Keep expensive model builds asynchronous and serial.
+        for (int i = 0; i < 16 && pending == null && !dirty.isEmpty(); i++) {
             var iterator = dirty.iterator();
             var key = iterator.next();
             iterator.remove();
+            var resident = sections.get(key);
+            if (resident != null && resident.inputs().current(key)) continue;
             var game = Minecraft.getInstance();
             var biomes = game.level.registryAccess().registryOrThrow(Registries.BIOME);
             var environment = ClientPortalViews.meshEnvironment(key);

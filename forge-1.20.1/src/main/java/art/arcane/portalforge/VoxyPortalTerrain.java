@@ -75,6 +75,9 @@ final class VoxyPortalTerrain implements AutoCloseable {
                 path.eye().x(), path.eye().y(), path.eye().z(), path.projection(), path.sourceRotation(), plane, viewport,
                 width, height, mask.texture(), nearDepth, candidate.id(), candidate.query()};
             if (capture != null && renderCropped != null && (!path.depthClip() || renderTranslucentCropped != null)) {
+                var region = capture.crop().bounds();
+                if (capture.crop().stable()) projection.set(cullingProjection);
+                viewport.set(region.x(), region.y(), region.width(), region.height());
                 int n = arguments.length;
                 var cropped = Arrays.copyOf(arguments, n + 6);
                 cropped[n] = path.depthClip() ? mask.entryDepth() : 0;

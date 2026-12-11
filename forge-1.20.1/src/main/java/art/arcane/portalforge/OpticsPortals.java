@@ -48,7 +48,7 @@ public final class OpticsPortals {
 
     private static final net.minecraftforge.common.ForgeConfigSpec.Builder CLIENT = new net.minecraftforge.common.ForgeConfigSpec.Builder();
     static final net.minecraftforge.common.ForgeConfigSpec.IntValue MIRROR_DEPTH = CLIENT
-        .comment("Maximum path depth for repeated mirror reflections. The first mirror is depth one.")
+        .comment("Maximum mirror reflections along a single visible path. The first mirror is depth one.")
         .defineInRange("mirrorReflectionDepth", 4, 1, 32);
 
     public OpticsPortals() {

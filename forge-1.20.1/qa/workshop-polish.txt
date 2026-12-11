@@ -1,0 +1,76 @@
+server optics_editor_qa perspective FIRST_PERSON
+server gamerule doDaylightCycle false
+server time set noon
+server gamemode creative @p
+server fill 12 100 13 24 100 24 minecraft:smooth_quartz
+server fill 14 101 17 18 104 17 optics_portals:portal_block
+server item replace entity @p weapon.mainhand with optics_portals:portal_wand
+server tp @p 16.5 101 21.5 180 0
+wait 2
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa wisp 0.48
+server optics_editor_qa speed 2
+capture preview-moving-a
+wait 0.8
+capture preview-moving-b
+server optics_editor_qa speed 0
+capture preview-frozen-a
+wait 1
+capture preview-frozen-b
+server optics_editor_qa name Looking Glass
+server optics_editor_qa press Portal
+server optics_editor_qa press Create
+wait 4
+server optics list
+server execute as @p at @s run optics inspect aim
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa press Destroy…
+wait 1
+server optics_editor_qa press No
+server optics_editor_qa press Destroy…
+wait 1
+server optics_editor_qa press Yes
+wait 1
+server optics list
+server fill 14 101 17 18 104 17 optics_portals:portal_block
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Command Mirror
+server optics_editor_qa press Portal
+server optics_editor_qa press Create
+wait 1
+server execute as @p at @s run optics remove aim
+server optics list
+server item replace entity @p armor.chest with minecraft:diamond_chestplate
+server fill 1 80 0 17 80 31 minecraft:smooth_quartz
+server fill 1 81 0 17 92 31 minecraft:air
+server fill 2 81 26 7 88 26 minecraft:red_concrete
+server fill 9 81 26 14 88 26 minecraft:yellow_concrete
+server tp @p 8.5 81 20.5 0 0
+server optics mirror 5 81 8 south 7 5
+server execute positioned 5 81 8 run optics style nearest preset clear
+server execute positioned 5 81 8 run optics edge nearest plain
+hide-hud
+freeze-shader-time 0
+wait 4
+server optics_editor_qa perspective THIRD_PERSON_FRONT
+wait 8
+capture front-facing-away
+server optics_editor_qa perspective SHOULDER_SURFING
+server tp @p 8.5 81 14.5 180 0
+wait 6
+capture shoulder-mirror
+server optics_editor_qa perspective FIRST_PERSON
+wait 3
+capture animated-player
+server optics_editor_qa sneak true
+wait 2
+capture crouching-player
+server optics_editor_qa sneak false
+wait 1
+server execute positioned 5 81 8 run optics remove nearest
+wait 2
+capture player-mirror-removed
+snapshot pack=AuramBliss dimension=minecraft:overworld

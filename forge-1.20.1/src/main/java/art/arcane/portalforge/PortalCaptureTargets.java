@@ -19,7 +19,11 @@ final class PortalCaptureTargets implements AutoCloseable {
         if (framebuffer != 0 && ++idleFrames >= 120) releaseStorage();
     }
 
+    private PortalCrop crop;
+    PortalCrop crop() { return crop; }
+
     void begin(PortalCrop crop, int viewportWidth, int viewportHeight, MemoryStack stack) {
+        this.crop = crop;
         idleFrames = 0;
         width = crop.width();
         height = crop.height();
@@ -88,7 +92,7 @@ final class PortalCaptureTargets implements AutoCloseable {
     }
 
     private void sample(BlissPortalMask.View view, int vao, ResolveProgram program, int fourth, int stamp, boolean depthClip, MemoryStack stack) {
-        var b = view.bounds();
+        var b = crop.bounds();
         glUseProgram(program.id());
         glUniform1ui(program.view(), view.id());
         glUniform1i(program.depthClip(), depthClip ? 1 : 0);

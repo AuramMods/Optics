@@ -55,7 +55,8 @@ abstract class BlissPortalFrameMixin {
         var projection = state.getGbufferProjection();
         float time = SystemTimeUniforms.TIMER.getFrameTimeCounter();
         if (optics$mask.pending()) {
-            optics$mask.draw(view, projection, renderTargets.getDepthTexture(), width, height, scale, jitter, time);
+            optics$terrain.prepareViews();
+            optics$mask.draw(view, projection, renderTargets.getDepthTexture(), width, height, scale, jitter, time, optics$terrain);
         }
         optics$lighting.validatePreviousMask(optics$mask);
         optics$terrain.render(optics$mask, view, projection, scale, jitter, frame, time, renderTargets,

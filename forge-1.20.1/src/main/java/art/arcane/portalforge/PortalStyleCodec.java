@@ -27,7 +27,9 @@ final class PortalStyleCodec {
         if (style.cadence() instanceof MaxFps fps) tag.putFloat("fps", fps.hz());
         else if (style.cadence() instanceof FrameRatio ratio) tag.putFloat("ratio", ratio.ratio());
         else if (style.cadence() == Rate.EVERY_FRAME) tag.putBoolean("everyFrame", true);
-        tag.putString("filter", style.filter().name());
+        // Older style readers require one of their original enum values.
+        if (style.filter() == Filter.GAUSSIAN) tag.putBoolean("gaussian", true);
+        tag.putString("filter", style.filter() == Filter.GAUSSIAN ? Filter.FILTERED.name() : style.filter().name());
         tag.putString("hold", style.hold().name());
         tag.putInt("tint", style.grade().rgb());
         tag.putFloat("desaturation", style.grade().desaturation());
@@ -80,7 +82,7 @@ final class PortalStyleCodec {
             tag.put("surface", coating);
         }
         var history = style.history();
-        if (history.enabled()) {
+        if (!history.automatic()) {
             var h = new CompoundTag();
             h.putFloat("fade", history.fadeSeconds());
             h.putFloat("halfLife", history.trailHalfLife());
@@ -149,14 +151,14 @@ final class PortalStyleCodec {
                 c.getInt("fallback"), PortalSurface.Blend.valueOf(c.getString("blend")));
         }
         var h = tag.getCompound("history");
-        var history = new PortalHistory(h.getFloat("fade"), h.getFloat("halfLife"), h.getFloat("shutter"));
+        var history = !tag.contains("history") ? PortalHistory.AUTO : new PortalHistory(h.getFloat("fade"), h.getFloat("halfLife"), h.getFloat("shutter"));
         var effect = PortalPackEffect.NONE;
         if (tag.contains("packEffect")) {
             var e = tag.getCompound("packEffect");
             effect = new PortalPackEffect(new ResourceLocation(e.getString("id")),
                 e.getFloat("x"), e.getFloat("y"), e.getFloat("z"), e.getFloat("w"));
         }
-        return new PortalRenderStyle(sampling, Filter.valueOf(tag.getString("filter")), cadence,
+        return new PortalRenderStyle(sampling, tag.getBoolean("gaussian") ? Filter.GAUSSIAN : Filter.valueOf(tag.getString("filter")), cadence,
             Hold.valueOf(tag.getString("hold")), new Grade(tag.getInt("tint"), tag.getFloat("desaturation"), tag.getFloat("exposure")), outline, curve, effects, surface, history, effect);
     }
 
