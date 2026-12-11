@@ -36,6 +36,32 @@ final class PortalStyleScreen extends Screen {
     private final Map<String, String> errors = new LinkedHashMap<>();
     private int row;
     private Button apply;
+    private PortalPair.End original;
+    private PortalPair.End attachment;
+
+    static PortalViews.Root previewOpening(PortalViews.Root root) {
+        if (!(Minecraft.getInstance().screen instanceof PortalStyleScreen editor)
+            || editor.attachment == null || editor.conflict || editor.unavailable) return root;
+        if (root.source().id().equals(editor.opened.target()))
+            return new PortalViews.Root(editor.attachment, root.mirror() ? editor.attachment : root.target(), root.wispy());
+        return root;
+    }
+
+    private void pickHost() {
+        var game = Minecraft.getInstance();
+        if (game.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+            && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            var pos = hit.getBlockPos();
+            var block = game.level.getBlockState(pos).getBlock();
+            var host = new art.arcane.portalforge.api.PortalHostFace(
+                net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block), hit.getDirection());
+            attachment = PortalPair.End.onFace(original.id(), game.level.dimension().location(), pos, host);
+            if (draft.outline().mask() == PortalOutline.Full.INSTANCE)
+                change(draft.withOutline(draft.outline().withMask(new PortalOutline.SpriteMasks(
+                    ResourceLocation.tryParse("optics_portals:ores")))));
+            rebuildWidgets();
+        }
+    }
 
     private PortalStyleScreen(PortalStyleEditorPackets.Reply opened) {
         super(Component.literal("Portal style"));
@@ -77,6 +103,13 @@ final class PortalStyleScreen extends Screen {
     }
 
     private void load() {
+        original = null;
+        attachment = null;
+        var level = Minecraft.getInstance().level;
+        if (level != null && opened.target() != null)
+            for (var root : ClientPortalViews.roots(level.dimension().location())) {
+                if (root.volume() == null && root.source().id().equals(opened.target())) original = root.source();
+            }
         draft = opened.state().style();
         inherit = opened.state().inherited();
         conflict = false;
@@ -117,8 +150,11 @@ final class PortalStyleScreen extends Screen {
             });
         apply = button(8, height - 22, 89, "Apply", () -> {
             pending = true;
-            PortalStyleFeed.CHANNEL.sendToServer(new PortalStyleEditorPackets.Apply(opened.editor(), opened.target(),
-                opened.state().baseRevision(), opened.defaults().baseRevision(), inherit ? null : draft));
+            var edit = new PortalStyleEditorPackets.Apply(opened.editor(), opened.target(),
+                opened.state().baseRevision(), opened.defaults().baseRevision(), inherit ? null : draft);
+            if (attachment == null) PortalStyleFeed.CHANNEL.sendToServer(edit);
+            else PortalViews.HOST_VIEWS.sendToServer(new PortalStyleEditorPackets.Attach(edit, original.save(),
+                attachment.opening().dimension(), attachment.opening().origin(), attachment.host().face(), attachment.host().block()));
             updateApply();
         });
         button(101, height - 22, 91, "Cancel", this::onClose);
@@ -127,7 +163,7 @@ final class PortalStyleScreen extends Screen {
 
     private void updateApply() {
         if (apply != null) apply.active = errors.isEmpty() && !pending && !conflict && !unavailable
-            && (!opened.state().style().equals(draft) || inherit != opened.state().inherited());
+            && (attachment != null || !opened.state().style().equals(draft) || inherit != opened.state().inherited());
     }
 
     private void imageFields() {
@@ -160,11 +196,12 @@ final class PortalStyleScreen extends Screen {
             });
         }
         var mask = outline.mask();
-        String kind = mask instanceof PortalOutline.Bits ? "Bit grid" : mask instanceof PortalOutline.Texture ? "Texture" : "None";
+        String kind = mask instanceof PortalOutline.SpriteMasks ? "By sprite" : mask instanceof PortalOutline.Bits ? "Bit grid" : mask instanceof PortalOutline.Texture ? "Texture" : "None";
         choice("Mask", kind, () -> {
             PortalOutline.Mask next = mask == PortalOutline.Full.INSTANCE
                 ? new PortalOutline.Texture(new ResourceLocation(OpticsPortals.ID, "diamond_ore"))
-                : mask instanceof PortalOutline.Texture ? new PortalOutline.Bits(4, 4, "90606090") : PortalOutline.Full.INSTANCE;
+                : mask instanceof PortalOutline.Texture ? new PortalOutline.SpriteMasks(ResourceLocation.tryParse("optics_portals:ores"))
+                : mask instanceof PortalOutline.SpriteMasks ? new PortalOutline.Bits(4, 4, "90606090") : PortalOutline.Full.INSTANCE;
             change(draft.withOutline(draft.outline().withMask(next)));
         });
         if (mask instanceof PortalOutline.Texture texture)
@@ -173,6 +210,12 @@ final class PortalStyleScreen extends Screen {
                 if (id == null || id.getPath().isEmpty()) throw new IllegalArgumentException();
                 change(draft.withOutline(draft.outline().withMask(new PortalOutline.Texture(id))));
             });
+        if (mask instanceof PortalOutline.SpriteMasks sprites)
+            field("Directory", sprites.directory().toString(), text -> {
+                var id = ResourceLocation.tryParse(text);
+                if (id == null || id.getPath().isEmpty()) throw new IllegalArgumentException();
+                change(draft.withOutline(draft.outline().withMask(new PortalOutline.SpriteMasks(id))));
+            });
         if (mask instanceof PortalOutline.Bits bits)
             field("Grid and hex", bits.width() + "x" + bits.height() + ":" + bits.hex(), text -> {
                 int colon = text.indexOf(':');
@@ -180,6 +223,16 @@ final class PortalStyleScreen extends Screen {
                 int[] size = dimensions(text.substring(0, colon));
                 change(draft.withOutline(draft.outline().withMask(new PortalOutline.Bits(size[0], size[1], text.substring(colon + 1)))));
             });
+        if (original != null && minecraft.getConnection() != null
+            && PortalViews.HOST_VIEWS.isRemotePresent(minecraft.getConnection().getConnection())) {
+            var pick = button(8, row, 184, attachment == null ? "Attach to targeted block face" : "Undo face attachment",
+                () -> {
+                    if (attachment == null) pickHost();
+                    else { attachment = null; rebuildWidgets(); }
+                });
+            pick.active = attachment != null || minecraft.hitResult != null
+                && minecraft.hitResult.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK;
+        }
     }
 
     private static int[] dimensions(String text) {

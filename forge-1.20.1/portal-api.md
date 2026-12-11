@@ -143,3 +143,26 @@ var effects = base.imageEffects().withGrazing(45, 80, 3)
     .withHaze(0xbbccee, 0.12f).withWarp(0, 12, 0.75f);
 portals.setRenderStyle(entranceId, base.withQualityCurve(curve).withImageEffects(effects));
 ```
+
+### Put a remote view or a mirror into ore flecks
+
+The following creates a view from the south face of a diamond ore block at (0, 80, 0) to an opening 24 blocks east. The ore remains a normal solid, mineable block. The far endpoint acts as the camera for this view.
+
+```mcfunction
+/setblock 0 80 0 minecraft:diamond_ore
+/optics create 0 80 1 south 24 80 0 north 1 1
+/execute positioned 0 80 1 run optics edge nearest plain
+/execute positioned 0 80 1 run optics attach nearest 0 80 0 south
+/execute positioned 0 80 0 run optics style nearest mask sprites optics_portals:ores
+```
+
+For a micro-mirror, start with `/optics mirror 0 80 1 south 1 1` and run the attachment and mask commands. All six host faces work with an opaque baked model face on the block boundary. In the operator editor, aim at that block, open `/optics style edit <endpoint UUID>`, select **Outline → Attach to targeted block face**, then **Apply**. A newly attached face needs a mask. The editor selects the ore sprite masks when the draft has none. Moving the source endpoint with the normal move API detaches it.
+
+```java
+portals.attachFace(id, level.dimension(), pos, Direction.UP);
+var style = portals.renderStyle(id).style();
+var masks = new PortalOutline.SpriteMasks(ResourceLocation.tryParse("optics_portals:ores"));
+portals.setRenderStyle(id, style.withOutline(style.outline().withMask(masks)));
+```
+
+Each face uses the positions and UVs of the quads selected by its block model at that position. For `mask sprites examplemod:flecks`, a quad displaying `minecraft:block/diamond_ore` reads `assets/examplemod/textures/portal_masks/flecks/minecraft/block/diamond_ore.png`. A different sprite selects its own companion. Missing companions leave the host visible. Use a fixed texture or bit grid when every variant should use the same pattern. Clients that lack the host-view channel receive neither a face-bound opening nor its return view.

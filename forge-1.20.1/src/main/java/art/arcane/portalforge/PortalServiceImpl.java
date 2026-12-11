@@ -14,6 +14,7 @@ import art.arcane.portalforge.api.PortalOpening;
 import art.arcane.portalforge.api.PortalPairInfo;
 import art.arcane.portalforge.api.PortalPlacement;
 import art.arcane.portalforge.api.PortalService;
+import art.arcane.portalforge.api.PortalHostFace;
 import art.arcane.portalforge.api.PortalShape;
 import art.arcane.portalforge.api.PortalVolume;
 import art.arcane.portalforge.api.PortalVolumeEvent;
@@ -218,6 +219,18 @@ public final class PortalServiceImpl implements PortalService {
     }
 
     @Override
+    public PortalPairInfo attachFace(UUID endpoint, ResourceKey<Level> dimension, BlockPos position, net.minecraft.core.Direction face) {
+        var pair = require(endpoint);
+        var level = server.getLevel(dimension);
+        if (level == null) throw new IllegalArgumentException("Unknown host dimension.");
+        var state = level.getBlockState(position);
+        if (state.isAir()) throw new IllegalArgumentException("Choose a block to host the portal.");
+        var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        var next = PortalPair.End.onFace(endpoint, dimension.location(), position, new PortalHostFace(block, face));
+        return change(pair, () -> store().reanchor(server, pair, next));
+    }
+
+    @Override
     public PortalPairInfo setMotion(UUID endpoint, PortalMotion motion) {
         var pair = require(endpoint);
         return change(pair, () -> store().setMotion(pair, endpoint, motion));
@@ -332,7 +345,7 @@ public final class PortalServiceImpl implements PortalService {
     }
 
     static PortalEndpointInfo info(PortalPair.End end) {
-        return new PortalEndpointInfo(end.id(), opening(end.opening()), end.motion());
+        return new PortalEndpointInfo(end.id(), opening(end.opening()), end.motion(), end.host());
     }
 
     static PortalOpening opening(PortalPair.Opening opening) {

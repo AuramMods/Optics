@@ -169,10 +169,15 @@ final class PortalStore extends SavedData {
     }
 
     PortalPair move(MinecraftServer server, PortalPair pair, UUID endpoint, PortalPair.Opening opening, PortalMotion motion) {
-        validateOpening(server, opening);
-        var end = pair.end(endpoint);
+        return reanchor(server, pair, new PortalPair.End(endpoint, opening, motion));
+    }
+
+    PortalPair reanchor(MinecraftServer server, PortalPair pair, PortalPair.End replacement) {
+        validateOpening(server, replacement.opening());
+        var end = pair.end(replacement.id());
         if (end == null) throw new IllegalArgumentException("The endpoint does not belong to this pair.");
-        var next = pair.with(new PortalPair.End(end.id(), opening, motion));
+        if (end.equals(replacement)) return pair;
+        var next = pair.with(replacement);
         replace(pair, next);
         return next;
     }
@@ -278,7 +283,7 @@ final class PortalStore extends SavedData {
         for (var crossing : fixed) {
             var id = crossing.portal().id();
             var pair = find(id);
-            if (movable.contains(id) || !includeMirrors && pair.mirror()) continue;
+            if (movable.contains(id) || !includeMirrors && (pair.mirror() || pair.faceBound())) continue;
             if (!posed && (pair.mirror() || !pair.target(id).motion().isRest())) continue;
             best = new Hit(pair, pair.end(id), PortalPose.of(pair.end(id), time), crossing);
             break;
@@ -286,7 +291,7 @@ final class PortalStore extends SavedData {
         if (!posed) return best;
         for (var id : movable) {
             var pair = find(id);
-            if (!includeMirrors && pair.mirror()) continue;
+            if (!includeMirrors && (pair.mirror() || pair.faceBound())) continue;
             var endpoint = pair.end(id);
             var pose = PortalPose.of(endpoint, time);
             var unplace = pose.unplace();

@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import net.minecraft.network.FriendlyByteBuf;
+import art.arcane.portalforge.PortalViews.Format;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -42,8 +43,9 @@ final class PortalGraph {
 
     PortalGraph(SimpleChannel posedViews) {
         this.posedViews = posedViews;
-        registerSnapshot(CHANNEL, 0, false);
-        registerSnapshot(posedViews, 1, true);
+        registerSnapshot(CHANNEL, 0, Format.LEGACY);
+        registerSnapshot(posedViews, 1, Format.POSED);
+        registerSnapshot(PortalViews.HOST_VIEWS, 1, Format.HOST);
         CHANNEL.messageBuilder(Demand.class, 1, NetworkDirection.PLAY_TO_SERVER)
             .encoder(Demand::write)
             .decoder(Demand::read)
@@ -56,10 +58,10 @@ final class PortalGraph {
             }).add();
     }
 
-    private static void registerSnapshot(SimpleChannel destination, int id, boolean posed) {
+    private static void registerSnapshot(SimpleChannel destination, int id, Format format) {
         destination.messageBuilder(Snapshot.class, id, NetworkDirection.PLAY_TO_CLIENT)
-            .encoder((snapshot, buf) -> snapshot.write(buf, posed))
-            .decoder(buf -> Snapshot.read(buf, posed))
+            .encoder((snapshot, buf) -> snapshot.write(buf, format))
+            .decoder(buf -> Snapshot.read(buf, format))
             .consumerMainThread((graph, context) -> {
                 ClientPortalViews.replaceGraph(graph);
                 context.get().setPacketHandled(true);
@@ -70,7 +72,7 @@ final class PortalGraph {
         CHANNEL.sendToServer(new Demand(revision, sources));
     }
 
-    List<PortalViews.Root> refresh(ServerPlayer player, PortalStore store, List<PortalViews.Root> roots, boolean posed) {
+    List<PortalViews.Root> refresh(ServerPlayer player, PortalStore store, List<PortalViews.Root> roots, Format format) {
         if (roots.isEmpty() && !observers.containsKey(player)) {
             return roots;
         }
@@ -105,7 +107,7 @@ final class PortalGraph {
                 exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS));
             for (var link : links) {
                 UUID source = link.source().id();
-                if (source.equals(exit.id()) || !posed && !link.legacy()) continue;
+                if (source.equals(exit.id()) || !format.accepts(link)) continue;
                 if (offered.size() < MAX_LINKS) offered.putIfAbsent(source, link);
                 if (observer.demand.contains(source) && queued.add(source)) frontier.addLast(link);
             }
@@ -114,7 +116,7 @@ final class PortalGraph {
         if (observer.snapshot == null || !observer.snapshot.dimension().equals(dimension)
             || !observer.snapshot.links().equals(links)) {
             observer.snapshot = new Snapshot(++revision, dimension, links);
-            (posed ? posedViews : CHANNEL).send(PacketDistributor.PLAYER.with(() -> player), observer.snapshot);
+            (format == Format.HOST ? PortalViews.HOST_VIEWS : format.posed() ? posedViews : CHANNEL).send(PacketDistributor.PLAYER.with(() -> player), observer.snapshot);
         }
         observer.roots = List.copyOf(roots);
         observer.resolvedStore = storeRevision;
@@ -143,12 +145,12 @@ final class PortalGraph {
     }
 
     record Snapshot(long revision, ResourceLocation dimension, List<PortalViews.Root> links) {
-        private void write(FriendlyByteBuf buffer, boolean posed) {
+        private void write(FriendlyByteBuf buffer, Format format) {
             buffer.writeVarLong(revision).writeResourceLocation(dimension).writeVarInt(links.size());
-            links.forEach(link -> PortalViews.Snapshot.writeLink(buffer, link, posed));
+            links.forEach(link -> PortalViews.Snapshot.writeLink(buffer, link, format));
         }
 
-        private static Snapshot read(FriendlyByteBuf buffer, boolean posed) {
+        private static Snapshot read(FriendlyByteBuf buffer, Format format) {
             long revision = buffer.readVarLong();
             var dimension = buffer.readResourceLocation();
             int count = buffer.readVarInt();
@@ -156,7 +158,7 @@ final class PortalGraph {
             var sources = new HashSet<UUID>();
             var links = new ArrayList<PortalViews.Root>(count);
             for (int i = 0; i < count; i++) {
-                var link = PortalViews.Snapshot.readLink(buffer, posed);
+                var link = PortalViews.Snapshot.readLink(buffer, format);
                 if (!sources.add(link.source().id())) throw new IllegalArgumentException("Duplicate portal graph source");
                 links.add(link);
             }

@@ -39,6 +39,24 @@ final class PortalViews {
         .clientAcceptedVersions(NetworkRegistry.acceptMissingOr("1"))
         .serverAcceptedVersions(NetworkRegistry.acceptMissingOr("1"))
         .simpleChannel();
+    static final SimpleChannel HOST_VIEWS = NetworkRegistry.ChannelBuilder
+        .named(ResourceLocation.tryParse(OpticsPortals.ID + ":host_views"))
+        .networkProtocolVersion(() -> "1")
+        .clientAcceptedVersions(NetworkRegistry.acceptMissingOr("1"))
+        .serverAcceptedVersions(NetworkRegistry.acceptMissingOr("1"))
+        .simpleChannel();
+
+    enum Format {
+        LEGACY, POSED, HOST;
+        boolean posed() { return this != LEGACY; }
+
+        boolean accepts(Root root) {
+            if (root.source().host() != null) return this == HOST;
+            // A remote camera for an attached face does not create a return opening.
+            if (root.target().host() != null) return false;
+            return posed() || root.legacy();
+        }
+    }
     private final PortalSectionFeed sections = new PortalSectionFeed(channel);
     private final PortalEnvironments environments = new PortalEnvironments();
     private final PortalGraph graph = new PortalGraph(POSED_VIEWS);
@@ -48,8 +66,9 @@ final class PortalViews {
     private final PortalContraptions contraptions = new PortalContraptions();
 
     PortalViews() {
-        registerViews(channel, false);
-        registerViews(POSED_VIEWS, true);
+        registerViews(channel, Format.LEGACY);
+        registerViews(POSED_VIEWS, Format.POSED);
+        registerViews(HOST_VIEWS, Format.HOST);
         channel.messageBuilder(PortalSection.class, 1, NetworkDirection.PLAY_TO_CLIENT)
             .encoder(PortalSection::write)
             .decoder(PortalSection::read)
@@ -66,10 +85,10 @@ final class PortalViews {
             }).add();
     }
 
-    private void registerViews(SimpleChannel destination, boolean posed) {
+    private void registerViews(SimpleChannel destination, Format format) {
         destination.messageBuilder(Snapshot.class, 0, NetworkDirection.PLAY_TO_CLIENT)
-            .encoder((snapshot, buf) -> snapshot.write(buf, posed))
-            .decoder(buf -> Snapshot.read(buf, posed))
+            .encoder((snapshot, buf) -> snapshot.write(buf, format))
+            .decoder(buf -> Snapshot.read(buf, format))
             .consumerMainThread((snapshot, context) -> {
                 ClientPortalViews.replace(snapshot);
                 context.get().setPacketHandled(true);
@@ -92,12 +111,13 @@ final class PortalViews {
             if (roots.size() >= MAX_ROOTS) break;
             roots.add(volume.root());
         }
-        boolean posed = supportsPoses(player);
-        if (!posed) roots.removeIf(root -> !root.legacy());
+        Format format = HOST_VIEWS.isRemotePresent(player.connection.connection) ? Format.HOST
+            : supportsPoses(player) ? Format.POSED : Format.LEGACY;
+        roots.removeIf(root -> !format.accepts(root));
         Snapshot snapshot = new Snapshot(dimension, roots.stream()
             .sorted(Comparator.comparing(root -> root.source().id())).toList());
         if (!snapshot.equals(sent.get(player))) {
-            (posed ? POSED_VIEWS : channel).send(PacketDistributor.PLAYER.with(() -> player), snapshot);
+            (format == Format.HOST ? HOST_VIEWS : format.posed() ? POSED_VIEWS : channel).send(PacketDistributor.PLAYER.with(() -> player), snapshot);
             sent.put(player, snapshot);
         }
         var looking = player.getLookAngle();
@@ -107,7 +127,7 @@ final class PortalViews {
             var toward = Vec3.atCenterOf(root.source().sceneBlock(player.level().getGameTime())).subtract(eye);
             return toward.dot(looking) >= -Math.max(source.width(), source.height());
         }).toList();
-        var watched = graph.refresh(player, store, inFront, posed);
+        var watched = graph.refresh(player, store, inFront, format);
         appearances.refresh(player, store, roots, watched);
         styles.refresh(player, store, roots, watched);
         var active = sections.update(player, watched, watched.size() > inFront.size());
@@ -183,15 +203,15 @@ final class PortalViews {
     }
 
     record Snapshot(ResourceLocation dimension, List<Root> roots) {
-        private void write(FriendlyByteBuf buffer, boolean posed) {
+        private void write(FriendlyByteBuf buffer, Format format) {
             buffer.writeResourceLocation(dimension);
             buffer.writeVarInt(roots.size());
             for (Root root : roots) {
-                writeLink(buffer, root, posed);
+                writeLink(buffer, root, format);
             }
         }
 
-        private static Snapshot read(FriendlyByteBuf buffer, boolean posed) {
+        private static Snapshot read(FriendlyByteBuf buffer, Format format) {
             ResourceLocation dimension = buffer.readResourceLocation();
             int count = buffer.readVarInt();
             if (count < 0 || count > MAX_ROOTS) {
@@ -199,7 +219,7 @@ final class PortalViews {
             }
             List<Root> roots = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
-                var link = readLink(buffer, posed);
+                var link = readLink(buffer, format);
                 if (!link.source().opening().dimension().equals(dimension)) {
                     throw new IllegalArgumentException("Invalid portal view link");
                 }
@@ -208,29 +228,29 @@ final class PortalViews {
             return new Snapshot(dimension, List.copyOf(roots));
         }
 
-        static void writeLink(FriendlyByteBuf buffer, Root root, boolean posed) {
-            if (posed) buffer.writeBoolean(root.volume() != null);
+        static void writeLink(FriendlyByteBuf buffer, Root root, Format format) {
+            if (format.posed()) buffer.writeBoolean(root.volume() != null);
             if (root.volume() != null) {
                 root.volume().write(buffer);
                 return;
             }
-            writeEnd(buffer, root.source(), posed);
-            if (posed) buffer.writeBoolean(root.mirror());
-            if (!root.mirror()) writeEnd(buffer, root.target(), posed);
+            writeEnd(buffer, root.source(), format);
+            if (format.posed()) buffer.writeBoolean(root.mirror());
+            if (!root.mirror()) writeEnd(buffer, root.target(), format);
             buffer.writeBoolean(root.wispy());
         }
 
-        static Root readLink(FriendlyByteBuf buffer, boolean posed) {
-            if (posed && buffer.readBoolean()) return VolumePortal.read(buffer).root();
-            var source = readEnd(buffer, posed);
-            var target = posed && buffer.readBoolean() ? source : readEnd(buffer, posed);
+        static Root readLink(FriendlyByteBuf buffer, Format format) {
+            if (format.posed() && buffer.readBoolean()) return VolumePortal.read(buffer).root();
+            var source = readEnd(buffer, format);
+            var target = format.posed() && buffer.readBoolean() ? source : readEnd(buffer, format);
             if (target != source && source.id().equals(target.id())) {
                 throw new IllegalArgumentException("Invalid portal view link");
             }
             return new Root(source, target, buffer.readBoolean());
         }
 
-        private static void writeEnd(FriendlyByteBuf buffer, PortalPair.End end, boolean posed) {
+        private static void writeEnd(FriendlyByteBuf buffer, PortalPair.End end, Format format) {
             PortalPair.Opening opening = end.opening();
             buffer.writeUUID(end.id());
             buffer.writeResourceLocation(opening.dimension());
@@ -238,14 +258,21 @@ final class PortalViews {
             buffer.writeEnum(opening.facing());
             buffer.writeVarInt(opening.width());
             buffer.writeVarInt(opening.height());
-            if (posed) PortalCodecs.writeMotion(buffer, end.motion());
+            if (format.posed()) PortalCodecs.writeMotion(buffer, end.motion());
+            if (format == Format.HOST) {
+                buffer.writeBoolean(end.host() != null);
+                if (end.host() != null) buffer.writeResourceLocation(end.host().block()).writeEnum(end.host().face());
+            }
         }
 
-        private static PortalPair.End readEnd(FriendlyByteBuf buffer, boolean posed) {
+        private static PortalPair.End readEnd(FriendlyByteBuf buffer, Format format) {
             var id = buffer.readUUID();
             var opening = new PortalPair.Opening(buffer.readResourceLocation(), buffer.readBlockPos(),
                 buffer.readEnum(Direction.class), buffer.readVarInt(), buffer.readVarInt());
-            return posed ? new PortalPair.End(id, opening, PortalCodecs.readMotion(buffer)) : new PortalPair.End(id, opening);
+            var motion = format.posed() ? PortalCodecs.readMotion(buffer) : art.arcane.portalforge.api.PortalMotion.REST;
+            var host = format == Format.HOST && buffer.readBoolean()
+                ? new art.arcane.portalforge.api.PortalHostFace(buffer.readResourceLocation(), buffer.readEnum(Direction.class)) : null;
+            return new PortalPair.End(id, opening, motion, host);
         }
     }
 }

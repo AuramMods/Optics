@@ -22,6 +22,13 @@ final class PortalStyleEditorPackets {
                 PortalStyleScreen.receive(reply);
                 ctx.get().setPacketHandled(true);
             }).add();
+        PortalViews.HOST_VIEWS.messageBuilder(Attach.class, 2, NetworkDirection.PLAY_TO_SERVER)
+            .encoder(Attach::write).decoder(Attach::read)
+            .consumerMainThread((attach, ctx) -> {
+                var player = ctx.get().getSender();
+                if (player != null) attach.edit.run(player, attach);
+                ctx.get().setPacketHandled(true);
+            }).add();
         channel.messageBuilder(Apply.class, 2, NetworkDirection.PLAY_TO_SERVER)
             .encoder(Apply::write).decoder(Apply::read)
             .consumerMainThread((apply, ctx) -> {
@@ -66,7 +73,9 @@ final class PortalStyleEditorPackets {
             return new Apply(editor, target, revision, defaultRevision, data == null ? null : PortalStyleCodec.read(data));
         }
 
-        void run(ServerPlayer player) {
+        void run(ServerPlayer player) { run(player, null); }
+
+        void run(ServerPlayer player, Attach attach) {
             var api = OpticsPortalsApi.portals(player.server);
             if (!player.hasPermissions(2) || (target != null && api.find(target).isEmpty() && api.findVolume(target).isEmpty())) {
                 send(player, new Reply(editor, target, Status.UNAVAILABLE, null, null));
@@ -79,10 +88,41 @@ final class PortalStyleEditorPackets {
                 send(player, new Reply(editor, target, Status.CONFLICT, current, defaults));
                 return;
             }
+            if (attach != null) {
+                var pair = PortalStore.get(player.server).find(target);
+                var level = player.serverLevel();
+                if (pair == null || !pair.end(target).save().equals(attach.expectedEnd)
+                    || !level.dimension().location().equals(attach.dimension)
+                    || !level.hasChunkAt(attach.position) || !level.isInWorldBounds(attach.position)
+                    || !net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(attach.position).getBlock()).equals(attach.block)) {
+                    send(player, new Reply(editor, target, Status.CONFLICT, current, defaults));
+                    return;
+                }
+                try {
+                    api.attachFace(target, level.dimension(), attach.position, attach.face);
+                } catch (IllegalArgumentException failure) {
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.literal(failure.getMessage()));
+                    send(player, new Reply(editor, target, Status.CONFLICT, current, defaults));
+                    return;
+                }
+            }
             PortalStyleState result;
             if (target == null) result = api.setDefaultRenderStyle(style == null ? PortalRenderStyle.ADAPTIVE : style);
             else result = style == null ? api.resetRenderStyle(target) : api.setRenderStyle(target, style);
             send(player, new Reply(editor, target, Status.SAVED, result, api.defaultRenderStyle()));
+        }
+    }
+
+    record Attach(Apply edit, net.minecraft.nbt.CompoundTag expectedEnd, net.minecraft.resources.ResourceLocation dimension,
+                  net.minecraft.core.BlockPos position, net.minecraft.core.Direction face, net.minecraft.resources.ResourceLocation block) {
+        void write(FriendlyByteBuf buf) {
+            edit.write(buf);
+            buf.writeNbt(expectedEnd);
+            buf.writeResourceLocation(dimension).writeBlockPos(position).writeEnum(face).writeResourceLocation(block);
+        }
+        static Attach read(FriendlyByteBuf buf) {
+            return new Attach(Apply.read(buf), buf.readNbt(), buf.readResourceLocation(), buf.readBlockPos(),
+                buf.readEnum(net.minecraft.core.Direction.class), buf.readResourceLocation());
         }
     }
 

@@ -472,6 +472,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var virtualEye = link.point(eye.x(), eye.y(), eye.z());
             var exit = new Vec3d(link.exit().x, link.exit().y, link.exit().z);
             var clip = link.clipNormal();
+            // A surface mirror sees the room in front of the substrate. Exclude the host's own
+            // coplanar geometry from the reflected scene; the live entrance depth stays exact.
+            if (root.mirror() && root.source().host() != null)
+                exit = exit.subtract(new Vec3d(clip.x, clip.y, clip.z).multiply(0.001));
             return new Destination(new Vec3d(virtualEye.x, virtualEye.y, virtualEye.z), exit,
                 new Vec3d(clip.x, clip.y, clip.z), scale,
                 new Matrix4f(projectionView).mul(new Matrix4f(rotation)).scale(1.0F / scale),

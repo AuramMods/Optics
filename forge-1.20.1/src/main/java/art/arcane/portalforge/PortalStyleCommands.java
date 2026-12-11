@@ -70,6 +70,8 @@ final class PortalStyleCommands {
             .then(literal("none").executes(c -> edit(c, target, (ctx, s) -> s.withOutline(s.outline().withMask(PortalOutline.Full.INSTANCE)))))
             .then(literal("texture").then(argument("asset", ResourceLocationArgument.id()).executes(c -> edit(c, target, (ctx, s) ->
                 s.withOutline(s.outline().withMask(new PortalOutline.Texture(ResourceLocationArgument.getId(ctx, "asset"))))))))
+            .then(literal("sprites").then(argument("directory", ResourceLocationArgument.id()).executes(c -> edit(c, target, (ctx, s) ->
+                s.withOutline(s.outline().withMask(new PortalOutline.SpriteMasks(ResourceLocationArgument.getId(ctx, "directory"))))))))
             .then(literal("bits").then(argument("width", IntegerArgumentType.integer(1, 128))
                 .then(argument("height", IntegerArgumentType.integer(1, 128)).then(argument("hex", StringArgumentType.word())
                     .executes(c -> edit(c, target, (ctx, s) -> s.withOutline(s.outline().withMask(new PortalOutline.Bits(

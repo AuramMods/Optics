@@ -5,6 +5,8 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.portal.PortalDefinition;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.portalforge.api.PortalMotion;
+import art.arcane.portalforge.api.PortalPlacement;
+import art.arcane.portalforge.api.PortalHostFace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -36,6 +38,10 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
 
     boolean mirror() {
         return second == null;
+    }
+
+    boolean faceBound() {
+        return first.host() != null || second != null && second.host() != null;
     }
 
     boolean wispy() {
@@ -123,7 +129,11 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
         }
     }
 
-    record End(UUID id, Opening opening, PortalMotion motion) {
+    record End(UUID id, Opening opening, PortalMotion motion, PortalHostFace host) {
+        End(UUID id, Opening opening, PortalMotion motion) {
+            this(id, opening, motion, null);
+        }
+
         End {
             if (motion == null) motion = PortalMotion.REST;
         }
@@ -132,7 +142,17 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             this(id, opening, PortalMotion.REST);
         }
 
+        static End onFace(UUID id, ResourceLocation dimension, BlockPos pos, PortalHostFace host) {
+            var face = host.face();
+            var anchor = face.getAxis().isVertical() ? Direction.SOUTH : face;
+            var opening = new Opening(dimension, pos, anchor, 1, 1);
+            var pose = new PortalPlacement(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5,
+                0, -90 * face.getStepY(), 0);
+            return new End(id, opening, PortalMotion.hold(pose), host);
+        }
+
         End withMotion(PortalMotion next) {
+            if (host != null) throw new IllegalArgumentException("Move the endpoint off its host before animating it.");
             return new End(id, opening, next);
         }
 
@@ -152,6 +172,10 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             tag.putString("facing", opening.facing().getName());
             tag.putInt("width", opening.width());
             tag.putInt("height", opening.height());
+            if (host != null) {
+                tag.putString("hostBlock", host.block().toString());
+                tag.putString("hostFace", host.face().getName());
+            }
             if (!motion.isRest()) tag.put("motion", PortalCodecs.saveMotion(motion));
             return tag;
         }
@@ -163,8 +187,10 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             }
             var motion = tag.contains("motion", Tag.TAG_COMPOUND) ? PortalCodecs.loadMotion(tag.getCompound("motion"))
                 : PortalMotion.REST;
+            var host = tag.contains("hostBlock") ? new PortalHostFace(ResourceLocation.tryParse(tag.getString("hostBlock")),
+                Direction.byName(tag.getString("hostFace"))) : null;
             return new End(tag.getUUID("id"), new Opening(ResourceLocation.tryParse(tag.getString("dimension")),
-                NbtUtils.readBlockPos(tag.getCompound("origin")), facing, tag.getInt("width"), tag.getInt("height")), motion);
+                NbtUtils.readBlockPos(tag.getCompound("origin")), facing, tag.getInt("width"), tag.getInt("height")), motion, host);
         }
     }
 }

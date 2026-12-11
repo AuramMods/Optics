@@ -22,12 +22,21 @@ public record PortalOutline(Optional<PortalRenderStyle.Grid> steps, Mask mask) {
     public PortalOutline smoothEdges() { return new PortalOutline(Optional.empty(), mask); }
     public PortalOutline withMask(Mask next) { return new PortalOutline(steps, next); }
 
-    public sealed interface Mask permits Full, Bits, Texture {}
+    public sealed interface Mask permits Full, Bits, Texture, SpriteMasks {}
     public enum Full implements Mask { INSTANCE }
 
     /** Asset ID resolves to textures/portal_masks/&lt;path&gt;.png. Alpha of at least 128 selects the remote view. */
     public record Texture(ResourceLocation id) implements Mask {
         public Texture { Objects.requireNonNull(id); }
+    }
+
+    /** Per-sprite companion masks under a pack directory, for host models with multiple texture variants. */
+    public record SpriteMasks(ResourceLocation directory) implements Mask {
+        public SpriteMasks { Objects.requireNonNull(directory); }
+
+        public Texture forSprite(ResourceLocation sprite) {
+            return new Texture(directory.withSuffix("/" + sprite.getNamespace() + "/" + sprite.getPath()));
+        }
     }
 
     /** Hex-encoded rows from top to bottom. Each row starts a new byte, with its left pixel in the high bit. */

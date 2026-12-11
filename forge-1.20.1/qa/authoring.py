@@ -97,6 +97,9 @@ def main():
         invoke(f"optics animate {second} 0 3.5 0 45 19 0 100 sine ping_pong", r"Animating portal endpoint")
         mirror = invoke("optics mirror 8 64 0 north 3 4", r"Created mirror ([0-9a-f-]+)").group(1)
         invoke("forceload add 0 0", r"forceload|force load")
+        invoke("setblock 8 64 0 minecraft:diamond_ore", r"Changed the block")
+        invoke(f"optics attach {mirror} 8 64 0 up", r"Attached .* to up face")
+        invoke(f"optics style {mirror} mask sprites optics_portals:ores", r"maskSprites")
         invoke("setblock 0 100 0 minecraft:stone", r"Changed the block")
         volume = invoke("optics volume create 0 100 0 2 101 1 minecraft:the_nether 42 70 4 clockwise_90",
                         r"Created volume portal ([0-9a-f-]+) with 1 block").group(1)
@@ -112,7 +115,8 @@ def main():
     with server(str(args.java.resolve()), work, "restart.log") as invoke:
         invoke("optics list", r"1 linked portal pair.*1 mirror.*1 volume portal")
         invoke(f"optics inspect {second}", r"100 ticks \(sine, ping_pong\)")
-        invoke(f"optics inspect {mirror}", r"Mirror")
+        invoke(f"optics inspect {mirror}", r"view-only up face of minecraft:diamond_ore")
+        invoke(f"optics style {mirror}", r"maskSprites")
         style = invoke(f"optics style {second}", r"Portal style .*fps:30.0f.*").group()
         assert all(field in style for field in ("grazingBlur:3.0f", "instabilityWarp:8.0f", "ratio:0.6f", "haze:0.4f")), style
         invoke(f"optics style {volume}", r"desaturation:0.8f")

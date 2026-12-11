@@ -72,6 +72,7 @@ final class PortalAuthoring {
                 return store.pairCount() + volumes;
             }))
             .then(PortalStyleCommands.command())
+            .then(hostFace())
             .then(createCommand())
             .then(literal("inspect").executes(context -> inspect(context.getSource(), targeted(context.getSource())))
                 .then(literal("nearest").executes(context -> inspect(context.getSource(), nearest(context.getSource()))))
@@ -104,6 +105,31 @@ final class PortalAuthoring {
      * {@code /optics volume create <from> <to> <dimension> <target> [rotation] [blocks|solid|live]} and the
      * {@code list}, {@code inspect}, {@code remove}, {@code refresh}, {@code retarget} and {@code live} subcommands.
      */
+    private static LiteralArgumentBuilder<CommandSourceStack> hostFace() {
+        var command = literal("attach").requires(source -> source.hasPermission(2));
+        for (boolean nearest : new boolean[]{true, false}) {
+            ArgumentBuilder<CommandSourceStack, ?> target = nearest ? literal("nearest") : argument("id", UuidArgument.uuid());
+            var pos = argument("host", BlockPosArgument.blockPos());
+            for (var face : Direction.values()) {
+                pos.then(literal(face.getName()).executes(ctx -> {
+                    var source = ctx.getSource();
+                    try {
+                        var id = nearest ? PortalStyleCommands.nearest(source) : UuidArgument.getUuid(ctx, "id");
+                        var block = BlockPosArgument.getLoadedBlockPos(ctx, "host");
+                        OpticsPortalsApi.portals(source.getServer()).attachFace(id, source.getLevel().dimension(), block, face);
+                        source.sendSuccess(() -> Component.literal("Attached " + id + " to " + face.getName() + " face at " + block.toShortString()), true);
+                        return 1;
+                    } catch (IllegalArgumentException e) {
+                        source.sendFailure(Component.literal(e.getMessage()));
+                        return 0;
+                    }
+                }));
+            }
+            command.then(target.then(pos));
+        }
+        return command;
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> volumeCommand() {
         var mode = argument("mode", StringArgumentType.word())
             .suggests((context, builder) -> SharedSuggestionProvider.suggest(new String[]{"blocks", "solid", "live"}, builder))
@@ -585,7 +611,8 @@ final class PortalAuthoring {
             : "\n  animating from " + describe(motion.from()) + " to " + describe(motion.to()) + " over "
             + motion.durationTicks() + " ticks (" + motion.easing().name().toLowerCase(java.util.Locale.ROOT) + ", "
             + motion.repeat().name().toLowerCase(java.util.Locale.ROOT) + ")";
-        return Component.literal(end.opening().describe() + " [" + end.id() + "]" + placement);
+        String host = end.host() == null ? "" : "\n  view-only " + end.host().face().getName() + " face of " + end.host().block();
+        return Component.literal(end.opening().describe() + " [" + end.id() + "]" + placement + host);
     }
 
     private static int remove(CommandSourceStack source, UUID id) {

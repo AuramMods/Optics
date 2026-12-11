@@ -15,6 +15,8 @@ uniform uint viewId;
 uniform vec2 edgeShape;
 uniform vec2 outlineSteps;
 uniform bool masked;
+uniform bool hosted;
+in vec2 hostUv;
 uniform sampler2D apertureMask;
 
 in vec2 aperturePosition;
@@ -50,10 +52,14 @@ void main() {
             if (farSurface.y == float(lodStamp) && farSurface.x <= length(apertureLocation)) discard;
         }
     }
-    if (gl_FragCoord.z >= texelFetch(localDepth, pixel, 0).r) discard;
+    float sceneDepth = texelFetch(localDepth, pixel, 0).r;
+    if (hosted) {
+        // Admit only the coplanar host sample. The separate entry-depth attachment still uses GL_LESS.
+        if (sceneDepth >= 1.0 || abs(sceneDepth - gl_FragCoord.z) > 3.0 / 16777215.0) discard;
+    } else if (gl_FragCoord.z >= sceneDepth) discard;
     vec2 uv = aperturePosition / (2.0 * halfSize) + 0.5;
     if (masked) {
-        vec2 spriteUv = vec2(uv.x, 1.0 - uv.y);
+        vec2 spriteUv = hosted ? hostUv : vec2(uv.x, 1.0 - uv.y);
         if (any(lessThan(spriteUv, vec2(0))) || any(greaterThanEqual(spriteUv, vec2(1)))) discard;
         ivec2 maskPixel = ivec2(spriteUv * vec2(textureSize(apertureMask, 0)));
         if (texelFetch(apertureMask, maskPixel, 0).r < 0.5) discard;

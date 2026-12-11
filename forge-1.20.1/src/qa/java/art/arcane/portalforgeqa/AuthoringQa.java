@@ -89,6 +89,9 @@ public final class AuthoringQa {
         require(moving.second().placementAt(portals.gameTime() + 100).equals(tilt), "animated exit");
         var mirror = portals.mirror(entry.movedTo(new BlockPos(80, 80, 0)));
         require(mirror.isMirror() && mirror.target(mirror.first().id()).equals(mirror.first()), "mirror");
+        level.setBlockAndUpdate(entry.origin(), net.minecraft.world.level.block.Blocks.DIAMOND_ORE.defaultBlockState());
+        var attached = portals.attachFace(mirror.first().id(), level.dimension(), entry.origin(), Direction.UP);
+        require(attached.first().host().face() == Direction.UP && attached.isMirror(), "attached micro mirror");
         var cells = PortalVolume.of(level.dimension(), java.util.List.of(entry.origin(), entry.origin().above()));
         var house = portals.volume(cells, level.dimension(), new BlockPos(24, 80, 0));
         require(house.volume().faceCount() == 10, "shared volume face");

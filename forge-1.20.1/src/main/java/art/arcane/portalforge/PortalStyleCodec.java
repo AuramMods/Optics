@@ -38,6 +38,7 @@ final class PortalStyleCodec {
             tag.putInt("maskHeight", bits.height());
             tag.putString("maskBits", bits.hex());
         } else if (style.outline().mask() instanceof PortalOutline.Texture texture) tag.putString("maskTexture", texture.id().toString());
+        else if (style.outline().mask() instanceof PortalOutline.SpriteMasks sprites) tag.putString("maskSprites", sprites.directory().toString());
         if (!style.qualityCurve().equals(PortalQualityCurve.DEFAULT)) {
             var curve = new CompoundTag();
             curve.put("small", point(style.qualityCurve().small()));
@@ -89,6 +90,7 @@ final class PortalStyleCodec {
         if (tag.contains("maskBits")) outline = outline.withMask(new PortalOutline.Bits(
             tag.getInt("maskWidth"), tag.getInt("maskHeight"), tag.getString("maskBits")));
         else if (tag.contains("maskTexture")) outline = outline.withMask(new PortalOutline.Texture(new ResourceLocation(tag.getString("maskTexture"))));
+        else if (tag.contains("maskSprites")) outline = outline.withMask(new PortalOutline.SpriteMasks(new ResourceLocation(tag.getString("maskSprites"))));
         var curve = PortalQualityCurve.DEFAULT;
         if (tag.contains("curve")) {
             var c = tag.getCompound("curve");

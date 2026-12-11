@@ -78,6 +78,10 @@ public interface PortalService {
         return move(endpoint, opening, PortalPlacement.IDENTITY);
     }
 
+    /** Re-anchor this entrance to a block face. The pair becomes view-only. A face needs a nonempty
+     * outline mask to draw. Moving this endpoint to an ordinary opening detaches it. */
+    PortalPairInfo attachFace(UUID endpoint, ResourceKey<Level> dimension, BlockPos position, net.minecraft.core.Direction face);
+
     /** Sets a fixed placement immediately, stopping any animation. */
     default PortalPairInfo place(UUID endpoint, PortalPlacement placement) {
         return setMotion(endpoint, PortalMotion.hold(placement));
