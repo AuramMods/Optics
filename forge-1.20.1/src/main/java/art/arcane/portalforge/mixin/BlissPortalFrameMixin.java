@@ -69,6 +69,11 @@ abstract class BlissPortalFrameMixin {
             optics$renderScale, optics$jitter, renderTargets, optics$lighting);
     }
 
+    @Inject(method = "finalizeLevelRendering", at = @At("RETURN"))
+    private void optics$publishPortalCaptures(CallbackInfo ci) {
+        optics$lighting.finishCaptures();
+    }
+
     @Inject(method = "destroy", at = @At("HEAD"))
     private void optics$releaseApertures(CallbackInfo ci) {
         optics$lighting.close();

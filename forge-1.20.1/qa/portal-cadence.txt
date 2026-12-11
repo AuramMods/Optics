@@ -1,0 +1,42 @@
+# Matched square apertures at the same angular size, followed by a camera approach.
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set 6000
+server weather clear
+server gamemode spectator @p
+server execute in minecraft:overworld run tp @p 2000.5 179.88 2010.5 180 0
+wait 8
+server execute in minecraft:overworld run forceload add 1984 1984 2063 2031
+server execute in minecraft:overworld run fill 1990 178 1990 2010 192 2025 minecraft:air
+server execute in minecraft:overworld run fill 2030 178 1990 2050 192 2020 minecraft:air
+server execute in minecraft:overworld run fill 2032 178 1996 2048 190 1996 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2032 178 2004 2048 190 2004 minecraft:magenta_concrete
+server execute in minecraft:overworld run fill 2040 178 1996 2040 190 1996 minecraft:yellow_concrete
+server execute in minecraft:overworld run fill 2040 178 2004 2040 190 2004 minecraft:yellow_concrete
+hide-hud
+wait 5
+server execute in minecraft:overworld run optics create 2000 181 2000 south 2040 181 2000 north 2 2
+server execute in minecraft:overworld positioned 2000 181 2000 run optics edge nearest plain
+server execute in minecraft:overworld run tp @p 2001 180.38 2006.5 180 0
+server execute positioned 2000 181 2000 run optics style nearest preset clear
+wait 8
+capture live-display
+server execute positioned 2000 181 2000 run optics style nearest hold surface_locked
+server execute positioned 2000 181 2000 run optics style nearest ratio 0.5
+wait 12
+capture surface-half
+server execute positioned 2000 181 2000 run optics style nearest hold depth_reprojected
+wait 12
+capture depth-half
+server execute positioned 2000 181 2000 run optics style nearest hold surface_locked
+server execute positioned 2000 181 2000 run optics style nearest fps 0.05
+wait 3
+capture wall-before
+server fill 2032 178 2004 2048 190 2004 minecraft:lime_concrete
+server fill 2032 178 1996 2048 190 1996 minecraft:lime_concrete
+capture wall-held
+wait 22
+capture wall-refreshed
+server execute positioned 2000 181 2000 run optics style nearest preset clear
+wait 4
+capture wall-live

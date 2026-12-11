@@ -28,6 +28,9 @@ public final class ClientPortalViews {
     private static final Map<UUID, PortalAppearance> APPEARANCES = new HashMap<>();
     private static final Map<UUID, PortalStyleState> STYLES = new HashMap<>();
     private static long styleSequence;
+    private static long captureGeneration;
+
+    static long captureGeneration() { return captureGeneration; }
     private static PortalViews.Snapshot snapshot;
     private static PortalGraph.Snapshot graph;
     private static Map<UUID, PortalPair.End> targets = Map.of();
@@ -40,12 +43,14 @@ public final class ClientPortalViews {
     }
 
     static void replace(PortalViews.Snapshot next) {
+        if (!next.equals(snapshot)) captureGeneration++;
         snapshot = next;
         rebuildTargets();
         LOGGER.debug("Received {} portal views in {}", next.roots().size(), next.dimension());
     }
 
     static void replaceGraph(PortalGraph.Snapshot next) {
+        if (!next.equals(graph)) captureGeneration++;
         graph = next;
         links = next.links().stream().collect(Collectors.groupingBy(link -> link.source().opening().dimension()));
         rebuildTargets();
@@ -94,12 +99,13 @@ public final class ClientPortalViews {
     }
 
     static void confirmStyle(UUID id, PortalStyleState state) {
-        STYLES.put(id, state);
+        if (!state.equals(STYLES.put(id, state))) captureGeneration++;
     }
 
     static void applyStyles(PortalStyleFeed.Batch batch) {
         if (batch.sequence() <= styleSequence) return;
         styleSequence = batch.sequence();
+        captureGeneration++;
         if (batch.reset()) STYLES.clear();
         for (var delta : batch.changes()) {
             if (delta.flags() == 0) STYLES.remove(delta.id());
@@ -108,6 +114,7 @@ public final class ClientPortalViews {
     }
 
     static void updateAppearance(UUID source, PortalAppearance appearance) {
+        if (!java.util.Objects.equals(appearance, APPEARANCES.get(source))) captureGeneration++;
         if (appearance == null) APPEARANCES.remove(source);
         else APPEARANCES.put(source, appearance);
     }
@@ -207,6 +214,7 @@ public final class ClientPortalViews {
     static void drop(PortalSection.Key key) {
         KINETICS.remove(key);
         if (SECTIONS.remove(key) != null) {
+            captureGeneration++;
             sectionGeneration++;
             LOGGER.debug("Released portal section {}", key);
         }
@@ -223,6 +231,7 @@ public final class ClientPortalViews {
     }
 
     private static void reset() {
+        captureGeneration++;
         snapshot = null;
         ClientPortalActors.reset();
         graph = null;

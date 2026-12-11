@@ -51,6 +51,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
+        lighting.cache.begin(renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(), scale, projection);
         cache.collectChanges();
         translucency.beginFrame(frame);
         voxy.finish(frame);
@@ -147,6 +148,16 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     if (!hasCenter(candidate.root())) continue;
                     var path = Destination.of(candidate, rootEye, projectionView, view);
                     boolean recentlyVisible = mask.recentlyVisible(candidate.path().key());
+                    var binding = recentlyVisible && !DIRECT_REFERENCE ? lighting.cache.select(candidate, path, jitterX, jitterY) : null;
+                    lighting.capture(candidate.id(), binding);
+                    if (binding != null && binding.held()) {
+                        // The aperture and foreground continue to use this presentation's mask and entry depth.
+                        clearCycle(candidate);
+                        lighting.cache.retain(mask, candidate, demand, voxy, frame);
+                        var environment = ClientPortalViews.environment(candidate.root().target().id());
+                        if (environment != null) lighting.ready(candidate, path, environment.state(), null, null, null, null, null);
+                        continue;
+                    }
                     boolean capture = recentlyVisible && !DIRECT_REFERENCE && !path.depthClip()
                         && (NATIVE_CAPTURE_REFERENCE || candidate.quality().density() < 1);
                     try (var viewStack = MemoryStack.stackPush()) {
@@ -173,8 +184,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     }
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
                     translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency());
-                    mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand,
+                    var requested = new LinkedHashSet<UUID>();
+                    mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand, requested,
                         link -> hasCenter(link) && ClientPortalViews.environment(link.target().id()) != null);
+                    lighting.cache.track(candidate, requested);
                 }
                 ClientPortalViews.demand(demand);
                 lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, frame, stack));

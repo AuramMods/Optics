@@ -12,6 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
+import org.joml.Matrix3f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -59,6 +60,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private final ArrayList<Integer> queries = new ArrayList<>();
     private final ArrayList<PendingVisibility> pendingVisibility = new ArrayList<>();
     private final Map<UUID, Visibility> visibility = new HashMap<>();
+    private final Set<UUID> heldDescendants = new java.util.HashSet<>();
     private long queryFrame;
     private final Map<UUID, AreaHistory> areas = new HashMap<>();
     private record AreaHistory(double fraction, long frame) {}
@@ -77,6 +79,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
         visibleCandidates.clear();
         pendingVisibility.clear();
+        heldDescendants.clear();
         visibility.clear();
         areas.clear();
         return false;
@@ -111,7 +114,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 if (bounds.width() > 0 && bounds.height() > 0) {
                     var path = Path.enter(null, root, eye);
                     var quality = quality(root, path, projected, PortalSampling.NATIVE);
-                    apertures.add(new View(root, aperture, bounds, 0, path, null, 0, projected.footprint(), quality));
+                    apertures.add(new View(root, aperture, bounds, 0, path, null, 0, projected.footprint(), quality, projected.uvToPixel()));
                 }
             }
         }
@@ -247,9 +250,11 @@ public final class BlissPortalMask implements AutoCloseable {
         return last != null && last.visible();
     }
 
+    void retainDescendant(UUID path) { heldDescendants.add(path); }
+
     private void collectVisibility() {
         queryFrame++;
-        areas.values().removeIf(value -> queryFrame - value.frame() > QUERY_FRAMES);
+        areas.entrySet().removeIf(e -> queryFrame - e.getValue().frame() > QUERY_FRAMES && !heldDescendants.contains(e.getKey()));
         var iterator = pendingVisibility.iterator();
         while (iterator.hasNext()) {
             var pending = iterator.next();
@@ -264,7 +269,8 @@ public final class BlissPortalMask implements AutoCloseable {
                 iterator.remove();
             }
         }
-        visibility.values().removeIf(result -> queryFrame - result.frame() > QUERY_FRAMES);
+        visibility.entrySet().removeIf(e -> queryFrame - e.getValue().frame() > QUERY_FRAMES && !heldDescendants.contains(e.getKey()));
+        heldDescendants.clear();
     }
 
     public int texture() {
@@ -292,7 +298,7 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     void refine(View parent, BlissPortalTerrain.Destination path, int nearDepth, int farDistance, int stamp,
-                float scale, float jitterX, float jitterY, float time, Set<UUID> demand,
+                float scale, float jitterX, float jitterY, float time, Set<UUID> demand, Set<UUID> requested,
                 Predicate<PortalViews.Root> ready) {
         if (parent.root().volume() != null) return; // A volume's view does not show further portals.
         var exit = parent.root().target();
@@ -316,10 +322,11 @@ public final class BlissPortalMask implements AutoCloseable {
             if (!step.repeated()) {
                 if (demand.size() >= PortalGraph.MAX_DEMAND && !demand.contains(source)) continue;
                 demand.add(source);
+                requested.add(source);
                 if (!ready.test(link)) continue;
             }
             pending.add(new View(link, aperture, bounds, 0, step, path, parent.id(), projected.footprint(),
-                quality(link, step, projected, parent.quality())));
+                quality(link, step, projected, parent.quality()), projected.uvToPixel()));
             nextView++;
         }
         if (pending.isEmpty()) return;
@@ -416,7 +423,7 @@ public final class BlissPortalMask implements AutoCloseable {
         glEndQuery(GL_ANY_SAMPLES_PASSED);
         pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
-            candidate.parentScene(), candidate.parentId(), candidate.footprint(), candidate.quality()));
+            candidate.parentScene(), candidate.parentId(), candidate.footprint(), candidate.quality(), candidate.uvToPixel()));
     }
 
     static float jitterX(int frame, int width) {
@@ -567,6 +574,7 @@ public final class BlissPortalMask implements AutoCloseable {
         height = 0;
         visibleCandidates.clear();
         pendingVisibility.clear();
+        heldDescendants.clear();
         visibility.clear();
         areas.clear();
         queries.forEach(query -> glDeleteQueries(query));
@@ -657,7 +665,7 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query, Path path,
-                BlissPortalTerrain.Destination parentScene, int parentId, ProjectedAperture footprint, PortalSampling quality) {
+                BlissPortalTerrain.Destination parentScene, int parentId, ProjectedAperture footprint, PortalSampling quality, Matrix3f uvToPixel) {
         int id() {
             return aperture.id();
         }
@@ -671,7 +679,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    private record Projection(Bounds bounds, ProjectedAperture footprint) {}
+    private record Projection(Bounds bounds, ProjectedAperture footprint, Matrix3f uvToPixel) {}
 
     private record PendingVisibility(UUID path, int query, long frame) {}
 
@@ -754,12 +762,24 @@ public final class BlissPortalMask implements AutoCloseable {
             }
             boolean surrounded = volume != null && Math.abs(x) < halfWidth && Math.abs(y) < halfHeight && Math.abs(z) < halfDepth;
             var footprint = surrounded ? parent : parent.opening(clip);
-            if (crossesEye) return new Projection(new Bounds(0, 0, width, height), footprint);
+            Matrix3f uvToPixel = null;
+            if (volume == null) {
+                var origin = pixel(clip[0], width, height, scale, jitterX, jitterY);
+                var right = pixel(clip[1], width, height, scale, jitterX, jitterY).sub(origin);
+                var up = pixel(clip[2], width, height, scale, jitterX, jitterY).sub(origin);
+                uvToPixel = new Matrix3f().setColumn(0, right).setColumn(1, up).setColumn(2, origin);
+            }
+            if (crossesEye) return new Projection(new Bounds(0, 0, width, height), footprint, uvToPixel);
             int left = Math.max(0, (int) Math.floor(minX) - 1);
             int bottom = Math.max(0, (int) Math.floor(minY) - 1);
             int right = Math.min(width, (int) Math.ceil(maxX) + 1);
             int top = Math.min(height, (int) Math.ceil(maxY) + 1);
-            return new Projection(new Bounds(left, bottom, right - left, top - bottom), footprint);
+            return new Projection(new Bounds(left, bottom, right - left, top - bottom), footprint, uvToPixel);
+        }
+
+        private static Vector3f pixel(ClipVertex c, int width, int height, float scale, float jitterX, float jitterY) {
+            return new Vector3f((float) (width * 0.5 * (scale * c.x() + (scale + jitterX) * c.w())),
+                (float) (height * 0.5 * (scale * c.y() + (scale + jitterY) * c.w())), (float) c.w());
         }
 
         void draw(Uniforms uniforms, boolean shaped) {

@@ -24,13 +24,19 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 27;
+    private static final int COLUMNS = 37;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
     private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
+    final PortalFrameCache cache = new PortalFrameCache();
+    private final PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[ROWS];
+
+    public static int captureTexture() { return active == null ? 0 : active.cache.bindImage(); }
+    public void finishCaptures() { cache.publish(); }
+    void capture(int id, PortalFrameCache.Binding binding) { bindings[id] = binding; }
 
     private final Context[] current = new Context[ROWS];
     private final ContextTable[] tables = {new ContextTable(), new ContextTable()};
@@ -53,6 +59,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     private int weatherAtlas;
 
     public void beginFrame() {
+        Arrays.fill(bindings, null);
         previous = active == this ? published : null;
         published = null;
         active = null;
@@ -178,7 +185,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
             path.sourceRotation(), sharesSky, lights, rf, vapor, weather, PortalStyleScreen.preview(source, style).grade(),
-            (float) candidate.footprint().coverage(), instability, kind);
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()]);
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -205,7 +212,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         int kind = candidate.root().mirror() ? 2 : 1;
         current[candidate.id()] = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
             true, candidate.path().key(), 0, null, candidate.parentId(), candidate.entryPlane(), 0, null,
-            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind);
+            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind, null);
     }
 
     void publish(BlissPortalMask mask) {
@@ -357,6 +364,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         if (rendering == this) {
             rendering = null;
         }
+        cache.close();
         glDeleteTextures(emptyOwnerTexture);
         emptyOwnerTexture = 0;
         for (var table : tables) table.close();
@@ -373,7 +381,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
                            int atmosphere, Matrix3f toSource, boolean sharesSky, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
                            PortalVaporLighting.Sample vapor, Vector4f weather, PortalRenderStyle.Grade grade,
-                           float coverage, float instability, int kind) {
+                           float coverage, float instability, int kind, PortalFrameCache.Binding capture) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -443,6 +451,32 @@ public final class BlissPortalLighting implements AutoCloseable {
             row.put(linear(grade.rgb() >> 16) * exposure).put(linear(grade.rgb() >> 8) * exposure)
                 .put(linear(grade.rgb()) * exposure).put(grade.desaturation());
             row.put(coverage).put(instability).put(kind).put(0);
+            if (capture == null) {
+                for (int i = 0; i < 40; i++) row.put(0);
+            } else {
+                row.put(capture.mode()).put(capture.x()).put(capture.y()).put(capture.age());
+                var b = capture.recorded();
+                row.put(b.x()).put(b.y()).put(b.width()).put(b.height());
+                var m = capture.toRecorded();
+                if (m == null) {
+                    for (int i = 0; i < 12; i++) row.put(0);
+                } else {
+                    row.put(m.m00()).put(m.m01()).put(m.m02()).put(0);
+                    row.put(m.m10()).put(m.m11()).put(m.m12()).put(0);
+                    row.put(m.m20()).put(m.m21()).put(m.m22()).put(0);
+                }
+                var rays = capture.rayMap();
+                if (rays == null) {
+                    for (int i = 0; i < 20; i++) row.put(0);
+                } else {
+                    var d = rays.direction();
+                    row.put(d.m00()).put(d.m01()).put(d.m02()).put(0);
+                    row.put(d.m10()).put(d.m11()).put(d.m12()).put(0);
+                    row.put(d.m20()).put(d.m21()).put(d.m22()).put(0);
+                    row.put(rays.offset().x).put(rays.offset().y).put(rays.offset().z).put(0);
+                    row.put(rays.eyeDelta().x).put(rays.eyeDelta().y).put(rays.eyeDelta().z).put(0);
+                }
+            }
         }
 
         private static float linear(int channel) {
