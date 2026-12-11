@@ -33,10 +33,13 @@ final class PortalFrameCache implements AutoCloseable {
     private static final class Image {
         final PortalRefreshClock clock = new PortalRefreshClock();
         final Set<UUID> demand = new HashSet<>(), descendants = new HashSet<>();
+        final Map<UUID, PortalViews.Root> dependencies = new HashMap<>();
         Slot slot;
         long lastSeen, writtenAt;
         boolean pending, valid;
         int depth, updates, holds;
+        long priorWrite;
+        double averageInterval;
         Matrix3f projection;
         Matrix4f destinationToPixel;
         Vec3d eye;
@@ -83,6 +86,22 @@ final class PortalFrameCache implements AutoCloseable {
             }
         }
         boolean empty() { return !used && a == null; }
+    }
+
+    // Packet consumers and rendering both run on the Minecraft client thread. Only resident atlases subscribe.
+    private static final Set<PortalFrameCache> resident = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    static void invalidateSource(UUID source) {
+        invalidateViews(link -> link.source().id().equals(source));
+    }
+
+    static void invalidateViews(java.util.function.Predicate<PortalViews.Root> changed) {
+        for (var cache : resident) for (var image : cache.images.values()) {
+            if (image.dependencies.values().stream().anyMatch(changed)) {
+                image.valid = image.pending = false;
+                image.previousBounds = null;
+            }
+        }
     }
 
     private final Map<UUID, Image> images = new HashMap<>();
@@ -140,8 +159,7 @@ final class PortalFrameCache implements AutoCloseable {
             image = null;
         }
         if (image == null) {
-            ensureAtlas();
-            Slot slot = pool.claim(aligned(bounds.width()), aligned(bounds.height()));
+            Slot slot = claim(aligned(bounds.width()), aligned(bounds.height()));
             if (slot == null) return null;
             image = new Image();
             image.slot = slot;
@@ -193,6 +211,8 @@ final class PortalFrameCache implements AutoCloseable {
         writing = true;
         image.valid = false;
         image.demand.clear();
+        image.dependencies.clear();
+        image.dependencies.put(source, view.root());
         image.descendants.clear();
         return new Binding(1, image.slot.x, image.slot.y, bounds, null, null, 0, previous(image, geometry, scene));
     }
@@ -219,6 +239,16 @@ final class PortalFrameCache implements AutoCloseable {
         return new RayMap(direction, new Vector3f(offset.x, offset.y, offset.w), deltaSource);
     }
 
+    double refreshHz(UUID path) {
+        var image = images.get(path);
+        return image == null || image.averageInterval == 0 ? 0 : 1.0 / image.averageInterval;
+    }
+
+    long allocatedBytes(UUID path) {
+        var image = images.get(path);
+        return image == null ? 0 : (long) image.slot.w * image.slot.h * (previousColor == 0 ? 32 : 64);
+    }
+
     int keys() { return keys; }
     int previousColor() { return previousColor; }
     int previousKeys() { return previousKeys; }
@@ -238,7 +268,10 @@ final class PortalFrameCache implements AutoCloseable {
         track(view, image.demand);
         for (var path = view.path().parent(); path != null; path = path.parent()) {
             var ancestor = images.get(path.key());
-            if (ancestor != null && ancestor.pending) ancestor.descendants.addAll(image.descendants);
+            if (ancestor != null && ancestor.pending) {
+                ancestor.descendants.addAll(image.descendants);
+                ancestor.dependencies.putAll(image.dependencies);
+            }
         }
         voxy.keepResident(view.path().key(), renderFrame);
     }
@@ -247,6 +280,7 @@ final class PortalFrameCache implements AutoCloseable {
         for (var path = view.path(); path != null; path = path.parent()) {
             var image = images.get(path.key());
             if (image == null || !image.pending) continue;
+            image.dependencies.put(view.root().source().id(), view.root());
             image.demand.addAll(requested);
             if (path != view.path()) image.descendants.add(view.path().key());
         }
@@ -265,7 +299,11 @@ final class PortalFrameCache implements AutoCloseable {
             image.pending = false;
             if (bound) {
                 image.clock.publish(frame);
-                image.writtenAt = nanos;
+                if (image.priorWrite != 0) {
+                    double interval = (nanos - image.priorWrite) * 1e-9;
+                    image.averageInterval = image.averageInterval == 0 ? interval : 0.8 * image.averageInterval + 0.2 * interval;
+                }
+                image.priorWrite = image.writtenAt = nanos;
                 image.valid = true;
                 refreshed++;
                 image.updates++;
@@ -285,12 +323,77 @@ final class PortalFrameCache implements AutoCloseable {
 
     private static int aligned(int n) { return (n + 31) & ~31; }
 
-    private void ensureAtlas() {
-        if (texture != 0) return;
-        int max = glGetInteger(GL_MAX_TEXTURE_SIZE);
-        pool = new Slot(0, 0, Math.min(max, aligned(width)), Math.min(max, aligned(height)), null);
-        texture = allocate(GL_RGBA32F);
-        keys = allocate(GL_RGBA32UI);
+    private Slot claim(int w, int h) {
+        if (pool == null) {
+            pool = new Slot(0, 0, w, h, null);
+            texture = allocate(GL_RGBA32F);
+            keys = allocate(GL_RGBA32UI);
+            resident.add(this);
+        }
+        Slot slot = pool.claim(w, h);
+        if (slot != null) return slot;
+        // A released or enlarged entrance can leave a completely empty atlas.
+        if (pool.empty()) {
+            releaseAtlas();
+            return claim(w, h);
+        }
+        int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
+        int maxWidth = Math.min(limit, aligned(width));
+        int maxHeight = Math.min(limit, 2 * aligned(height));
+        if (w > maxWidth || h > maxHeight) return null;
+        // Extend one axis first so the second can add a continuous strip large enough for the request.
+        int nextWidth = Math.min(maxWidth, Math.max(w, Math.max(pool.w * 2, pool.w + w)));
+        int nextHeight = Math.min(maxHeight, Math.max(h, Math.max(pool.h * 2, pool.h + h)));
+        boolean addRight = h <= pool.h && nextWidth - pool.w >= w;
+        boolean addAbove = nextHeight - pool.h >= h;
+        if (addRight && (!addAbove || (long) (nextWidth - pool.w) * pool.h <= (long) (nextHeight - pool.h) * Math.max(w, pool.w))) {
+            grow(nextWidth, pool.h);
+        } else if (addAbove) {
+            grow(Math.max(w, pool.w), nextHeight);
+        } else if (nextWidth - pool.w >= w) {
+            grow(pool.w, Math.max(h, pool.h));
+            grow(nextWidth, pool.h);
+        } else {
+            images.values().removeIf(image -> {
+                if (image.lastSeen >= frame - 1) return false;
+                image.slot.release();
+                return true;
+            });
+            return pool.claim(w, h);
+        }
+        return pool.claim(w, h);
+    }
+
+    private void grow(int w, int h) {
+        var old = pool;
+        if (w > pool.w) {
+            var extended = new Slot(0, 0, w, pool.h, null);
+            extended.a = pool;
+            extended.b = new Slot(pool.w, 0, w - pool.w, pool.h, extended);
+            pool.parent = extended;
+            pool = extended;
+        }
+        if (h > pool.h) {
+            var extended = new Slot(0, 0, pool.w, h, null);
+            extended.a = pool;
+            extended.b = new Slot(0, pool.h, pool.w, h - pool.h, extended);
+            pool.parent = extended;
+            pool = extended;
+        }
+        glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+        texture = growTexture(texture, GL_RGBA32F, old);
+        keys = growTexture(keys, GL_RGBA32UI, old);
+        if (previousColor != 0) {
+            previousColor = growTexture(previousColor, GL_RGBA32F, old);
+            previousKeys = growTexture(previousKeys, GL_RGBA32UI, old);
+        }
+    }
+
+    private int growTexture(int current, int format, Slot old) {
+        int next = allocate(format);
+        glCopyImageSubData(current, GL_TEXTURE_2D, 0, 0, 0, 0, next, GL_TEXTURE_2D, 0, 0, 0, 0, old.w, old.h, 1);
+        glDeleteTextures(current);
+        return next;
     }
 
     private int allocate(int format) {
@@ -302,6 +405,7 @@ final class PortalFrameCache implements AutoCloseable {
     }
 
     private void releaseAtlas() {
+        resident.remove(this);
         glDeleteTextures(texture);
         glDeleteTextures(keys);
         glDeleteTextures(previousColor);

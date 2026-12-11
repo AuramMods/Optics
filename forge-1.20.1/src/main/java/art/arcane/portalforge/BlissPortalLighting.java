@@ -236,13 +236,26 @@ public final class BlissPortalLighting implements AutoCloseable {
         return 0;
     }
 
-    static double screenCoverage(UUID source) {
-        if (active == null || active.published == null) return 0;
-        double largest = 0;
-        for (var view : active.published.mask().views()) {
-            if (view.root().source().id().equals(source)) largest = Math.max(largest, view.footprint().coverage());
+    record Effective(double coverage, int width, int height, double density, double ratio, double hz,
+                     boolean held, float age, long bytes, int depth, String mode) {}
+
+    static Effective effective(UUID source) {
+        if (active == null || active.published == null) return null;
+        var mask = active.published.mask();
+        BlissPortalMask.View largest = null;
+        for (var view : mask.views()) {
+            if (view.root().source().id().equals(source) && mask.recentlyVisible(view.path().key())
+                && (largest == null || mask.qualityCoverage(view) > mask.qualityCoverage(largest))) largest = view;
         }
-        return largest;
+        if (largest == null) return null;
+        var q = largest.quality();
+        var b = active.bindings[largest.id()];
+        var crop = PortalCrop.of(largest.bounds(), q.density());
+        String mode = b == null ? "Live" : b.mode() == 3 ? "Reprojected" : b.mode() == 2 ? "Surface hold" : "Refreshed";
+        if (b == null && (q.ratio() < 1 || Double.isFinite(q.maximumHz()))) mode = "Direct fallback";
+        return new Effective(mask.qualityCoverage(largest), crop.width(), crop.height(), q.density(), q.ratio(),
+            b == null ? 0 : active.cache.refreshHz(largest.path().key()), b != null && b.held(), b == null ? 0 : b.age(),
+            b == null ? 0 : active.cache.allocatedBytes(largest.path().key()), largest.path().depth(), mode);
     }
 
     void black(BlissPortalMask.View candidate) {

@@ -62,6 +62,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private final Map<UUID, Visibility> visibility = new HashMap<>();
     private final Set<UUID> heldDescendants = new java.util.HashSet<>();
     private long queryFrame;
+    private double internalPixelCount;
     private final Map<UUID, AreaHistory> areas = new HashMap<>();
     private record AreaHistory(double fraction, long frame) {}
 
@@ -91,6 +92,7 @@ public final class BlissPortalMask implements AutoCloseable {
                      float scale, int jitterFrame, float time) {
         var game = Minecraft.getInstance();
         collectVisibility();
+        internalPixelCount = (double) width * height * scale * scale;
         hulls.collect();
         visibleCandidates.clear();
         nextView = PortalViews.MAX_ROOTS + 1;
@@ -258,7 +260,14 @@ public final class BlissPortalMask implements AutoCloseable {
         var source = root.source().id();
         var style = PortalStyleScreen.preview(source, ClientPortalViews.style(source));
         var previous = areas.get(path.key());
-        double coverage = PortalSampling.stableCoverage(projection.footprint().coverage(), previous == null ? 0 : previous.fraction());
+        double geometric = projection.footprint().coverage();
+        var feedback = visibility.get(path.key());
+        double visible = geometric;
+        if (feedback != null && feedback.visible() && feedback.geometric() > 0
+            && geometric < feedback.geometric() * 1.15 && geometric > feedback.geometric() * 0.85) {
+            visible = geometric * Math.min(1, feedback.coverage() / feedback.geometric());
+        }
+        double coverage = PortalSampling.stableCoverage(visible, previous == null ? 0 : previous.fraction());
         areas.put(path.key(), new AreaHistory(coverage, queryFrame));
         var adaptive = style.qualityCurve().at(coverage);
         double density = style.sampling() instanceof PortalRenderStyle.Density fixed ? fixed.scale() : adaptive.density();
@@ -285,6 +294,11 @@ public final class BlissPortalMask implements AutoCloseable {
         return last != null && last.visible();
     }
 
+    double qualityCoverage(View view) {
+        var area = areas.get(view.path().key());
+        return area == null ? view.footprint().coverage() : area.fraction();
+    }
+
     void retainDescendant(UUID path) { heldDescendants.add(path); }
 
     private void collectVisibility() {
@@ -296,8 +310,9 @@ public final class BlissPortalMask implements AutoCloseable {
             if (glGetQueryObjecti(pending.query(), GL_QUERY_RESULT_AVAILABLE) != GL_FALSE) {
                 var previous = visibility.get(pending.path());
                 if (previous == null || previous.frame() < pending.frame()) {
-                    boolean passed = glGetQueryObjecti(pending.query(), GL_QUERY_RESULT) != GL_FALSE;
-                    visibility.put(pending.path(), new Visibility(pending.frame(), passed));
+                    int samples = glGetQueryObjectui(pending.query(), GL_QUERY_RESULT);
+                    visibility.put(pending.path(), new Visibility(pending.frame(), samples != 0,
+                        Integer.toUnsignedLong(samples) / pending.viewportPixels(), pending.geometric()));
                 }
                 iterator.remove();
             } else if (queryFrame - pending.frame() >= QUERY_FRAMES) {
@@ -519,7 +534,7 @@ public final class BlissPortalMask implements AutoCloseable {
         int index = visibleCandidates.size() * QUERY_FRAMES + (int) (queryFrame % QUERY_FRAMES);
         while (queries.size() <= index) queries.add(glGenQueries());
         int query = queries.get(index);
-        glBeginQuery(GL_ANY_SAMPLES_PASSED, query);
+        glBeginQuery(GL_SAMPLES_PASSED, query);
         if (aperture.volume() != null) {
             hulls.draw(aperture.volume().volume(), aperture.x() - aperture.halfWidth(), aperture.y() - aperture.halfHeight(),
                 aperture.z() - aperture.halfDepth(), aperture.id());
@@ -533,8 +548,8 @@ public final class BlissPortalMask implements AutoCloseable {
                 }
             } else glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
-        glEndQuery(GL_ANY_SAMPLES_PASSED);
-        pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame));
+        glEndQuery(GL_SAMPLES_PASSED);
+        pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame, internalPixelCount, candidate.footprint().coverage()));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
             candidate.parentScene(), candidate.parentId(), candidate.footprint(), candidate.quality(), candidate.uvToPixel()));
     }
@@ -806,9 +821,9 @@ public final class BlissPortalMask implements AutoCloseable {
 
     private record Projection(Bounds bounds, ProjectedAperture footprint, Matrix3f uvToPixel) {}
 
-    private record PendingVisibility(UUID path, int query, long frame) {}
+    private record PendingVisibility(UUID path, int query, long frame, double viewportPixels, double geometric) {}
 
-    private record Visibility(long frame, boolean visible) {}
+    private record Visibility(long frame, boolean visible, double coverage, double geometric) {}
 
     /**
      * An endpoint's opening relative to the eye. U runs along {@code t}, V along {@code u}, and {@code n} faces out.

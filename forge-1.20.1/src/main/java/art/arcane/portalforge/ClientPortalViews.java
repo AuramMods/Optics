@@ -43,17 +43,33 @@ public final class ClientPortalViews {
     }
 
     static void replace(PortalViews.Snapshot next) {
-        if (!next.equals(snapshot)) captureGeneration++;
+        invalidateLinks(snapshot == null ? List.of() : snapshot.roots(), next.roots(), false);
         snapshot = next;
         rebuildTargets();
         LOGGER.debug("Received {} portal views in {}", next.roots().size(), next.dimension());
     }
 
     static void replaceGraph(PortalGraph.Snapshot next) {
-        if (!next.equals(graph)) captureGeneration++;
+        invalidateLinks(graph == null ? List.of() : graph.links(), next.links(), true);
         graph = next;
         links = next.links().stream().collect(Collectors.groupingBy(link -> link.source().opening().dimension()));
         rebuildTargets();
+    }
+
+    private static void invalidateLinks(List<PortalViews.Root> previous, List<PortalViews.Root> next, boolean graphLinks) {
+        if (previous.equals(next)) return;
+        var removed = new java.util.HashSet<>(previous);
+        removed.removeAll(next);
+        for (var link : removed) PortalFrameCache.invalidateSource(link.source().id());
+        if (graphLinks) {
+            var added = new java.util.HashSet<>(next);
+            added.removeAll(previous);
+            for (var link : added) {
+                var opening = link.source().opening();
+                PortalFrameCache.invalidateViews(view -> view.target().opening().dimension().equals(opening.dimension())
+                    && PortalViews.nearExit(view.target().opening(), opening));
+            }
+        }
     }
 
     private static void rebuildTargets() {
@@ -99,22 +115,26 @@ public final class ClientPortalViews {
     }
 
     static void confirmStyle(UUID id, PortalStyleState state) {
-        if (!state.equals(STYLES.put(id, state))) captureGeneration++;
+        var previous = style(id);
+        if (state.equals(PortalStyleFeed.DEFAULT)) STYLES.remove(id);
+        else STYLES.put(id, state);
+        if (!previous.style().equals(state.style())) PortalFrameCache.invalidateSource(id);
     }
 
     static void applyStyles(PortalStyleFeed.Batch batch) {
         if (batch.sequence() <= styleSequence) return;
         styleSequence = batch.sequence();
-        captureGeneration++;
-        if (batch.reset()) STYLES.clear();
+        if (batch.reset()) {
+            for (var id : STYLES.keySet()) PortalFrameCache.invalidateSource(id);
+            STYLES.clear();
+        }
         for (var delta : batch.changes()) {
-            if (delta.flags() == 0) STYLES.remove(delta.id());
-            else STYLES.put(delta.id(), delta.apply(style(delta.id())));
+            confirmStyle(delta.id(), delta.flags() == 0 ? PortalStyleFeed.DEFAULT : delta.apply(style(delta.id())));
         }
     }
 
     static void updateAppearance(UUID source, PortalAppearance appearance) {
-        if (!java.util.Objects.equals(appearance, APPEARANCES.get(source))) captureGeneration++;
+        if (!java.util.Objects.equals(appearance, APPEARANCES.get(source))) PortalFrameCache.invalidateSource(source);
         if (appearance == null) APPEARANCES.remove(source);
         else APPEARANCES.put(source, appearance);
     }
@@ -214,7 +234,8 @@ public final class ClientPortalViews {
     static void drop(PortalSection.Key key) {
         KINETICS.remove(key);
         if (SECTIONS.remove(key) != null) {
-            captureGeneration++;
+            // All resident near sections in this dimension may contribute geometry to a distant view.
+            PortalFrameCache.invalidateViews(view -> view.target().opening().dimension().equals(key.dimension()));
             sectionGeneration++;
             LOGGER.debug("Released portal section {}", key);
         }

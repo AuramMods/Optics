@@ -398,9 +398,16 @@ final class PortalStyleScreen extends Screen {
         String id = opened.target() == null ? "Server defaults" : opened.target().toString();
         g.drawString(font, font.plainSubstrByWidth(id, 185), 8, 16, 0xd0d0d0);
         g.drawString(font, inherit ? "Inherited" : "Custom", 8, 27, 0xa0a0a0);
-        if (opened.target() != null) {
-            g.drawString(font, "%.2f%% screen".formatted(100 * BlissPortalLighting.screenCoverage(opened.target())),
-                100, 27, 0xbec8db);
+        var measured = opened.target() == null ? null : BlissPortalLighting.effective(opened.target());
+        if (measured != null) {
+            g.drawString(font, "%.2f%% screen".formatted(100 * measured.coverage()), 100, 27, 0xbec8db);
+            if (tab == Tab.REFRESH) {
+                g.drawString(font, "%s · depth %d".formatted(measured.mode(), measured.depth()), 8, row + 2, 0xd0d0d0);
+                g.drawString(font, "%d×%d · %.0f%% density".formatted(measured.width(), measured.height(), 100 * measured.density()), 8, row + 13, 0xd0d0d0);
+                String rate = measured.hz() > 0 ? "%.1f Hz".formatted(measured.hz()) : "Per presentation";
+                g.drawString(font, "%s · %.0f ms old".formatted(rate, 1000 * measured.age()), 8, row + 24, 0xd0d0d0);
+                g.drawString(font, "%,.0f KiB cached".formatted(measured.bytes() / 1024.0), 8, row + 35, 0xd0d0d0);
+            }
         }
         labels.forEach((y, text) -> g.drawString(font, text, 8, y, 0xffffff));
         if (tab == Tab.EFFECTS && opened.target() != null) {
