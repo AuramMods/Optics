@@ -1,0 +1,43 @@
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server gamemode spectator @p
+server execute in atum:atum run tp @p 8.5 162 14.5 180 5
+server execute in atum:atum run forceload add 0 0 24 32
+server execute in atum:atum run time set 6000
+server execute as @p at @s run weather clear
+server execute in atum:atum run fill 0 160 0 20 175 30 minecraft:air
+server execute in atum:atum run fill 0 160 0 20 160 30 minecraft:sandstone
+server execute in atum:atum run fill 2 161 21 6 164 21 minecraft:white_concrete
+server execute in atum:atum run fill 7 161 21 10 162 21 minecraft:blue_wool
+server execute in atum:atum run fill 11 161 21 14 164 21 minecraft:terracotta
+server execute in atum:atum run fill 5 161 18 6 161 18 minecraft:sea_lantern
+server execute in atum:atum run setblock 8 161 18 thaumaturge:crystal_terra
+server execute in atum:atum run setblock 10 161 18 thaumaturge:crystal_ignis
+server execute in atum:atum run optics mirror 1 159 8 south 15 12
+server execute in atum:atum positioned 1 159 8 run optics edge nearest plain
+server execute in atum:atum positioned 1 159 8 run optics style nearest preset clear
+hide-hud
+freeze-shader-time 0
+wait 9
+capture noon-reflected
+server execute in atum:atum positioned 1 159 8 run optics remove nearest
+server execute in atum:atum run tp @p 8.5 162 2.5 0 5
+wait 8
+capture noon-direct
+server execute in atum:atum run time set 18000
+wait 9
+capture night-direct
+server execute in atum:atum run optics mirror 1 159 8 south 15 12
+server execute in atum:atum positioned 1 159 8 run optics edge nearest plain
+server execute in atum:atum positioned 1 159 8 run optics style nearest preset clear
+server execute in atum:atum run tp @p 8.5 162 14.5 180 5
+wait 8
+capture night-reflected
+server execute in atum:atum run time set 6000
+server execute in atum:atum run fill 5 166 12 12 166 20 minecraft:stone
+wait 8
+capture roof-reflected
+server execute in atum:atum positioned 1 159 8 run optics remove nearest
+server execute in atum:atum run tp @p 8.5 162 2.5 0 5
+wait 7
+capture roof-direct

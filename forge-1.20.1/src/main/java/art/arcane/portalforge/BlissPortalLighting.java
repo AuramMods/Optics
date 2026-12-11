@@ -24,7 +24,7 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 37 + PortalProjectionSamples.COLUMNS;
+    private static final int COLUMNS = 37 + PortalProjectionSamples.COLUMNS + 1;
     private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
     private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
@@ -236,13 +236,16 @@ public final class BlissPortalLighting implements AutoCloseable {
         var parent = current[candidate.parentId()];
         var samples = PortalProjectionSamples.of(candidate, visibleStyle, bindings[candidate.id()], cache.displayTime(),
             parent == null ? null : parent.samples());
+        var eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        var eyeOffset = new Vector3f((float) (path.eye().x() - eye.x), (float) (path.eye().y() - eye.y),
+            (float) (path.eye().z() - eye.z));
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
             path.sourceRotation(), sharesSky, lights, rf, vapor, weather, visibleStyle.grade(),
-            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], samples);
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], samples, eyeOffset);
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -283,7 +286,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         int kind = candidate.root().mirror() ? 2 : 1;
         current[candidate.id()] = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
             true, candidate.path().key(), 0, null, candidate.parentId(), candidate.entryPlane(), 0, null,
-            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind, null, null);
+            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind, null, null, null);
     }
 
     void publish(BlissPortalMask mask) {
@@ -463,7 +466,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
                            int atmosphere, Matrix3f toSource, boolean sharesSky, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
                            PortalVaporLighting.Sample vapor, Vector4f weather, PortalRenderStyle.Grade grade,
-                           float coverage, float instability, int kind, PortalFrameCache.Binding capture, PortalProjectionSamples samples) {
+                           float coverage, float instability, int kind, PortalFrameCache.Binding capture, PortalProjectionSamples samples, Vector3f eyeOffset) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -562,6 +565,8 @@ public final class BlissPortalLighting implements AutoCloseable {
             if (samples == null) {
                 for (int i = 0; i < PortalProjectionSamples.COLUMNS * 4; i++) row.put(0);
             } else samples.write(row);
+            if (eyeOffset == null) row.put(0).put(0).put(0).put(0);
+            else row.put(eyeOffset.x).put(eyeOffset.y).put(eyeOffset.z).put(0);
         }
 
         private static void writePathBits(FloatBuffer row, long bits) {

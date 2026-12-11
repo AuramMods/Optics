@@ -4,6 +4,7 @@ import art.arcane.optics.stream.ViewStreamLimits;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
@@ -109,6 +110,16 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     record BuiltBogey(ByteBuffer vertices, float radius, boolean animated) {}
 
+    // The opaque geometry uses the spare material byte for Bliss emission classes.
+    // Zero belongs to entities. Unmapped terrain, mapped emitters and underside emitters use 1, 2 and 3.
+    private static int opaqueMaterial(BlockState state) {
+        var ids = WorldRenderingSettings.INSTANCE.getBlockStateIds();
+        int id = ids == null ? -1 : ids.getOrDefault(state, -1);
+        if (id >= 100 && id < 300) return 2;
+        if (id >= 600 && id <= 604) return 3;
+        return 1;
+    }
+
     Built build(BlockRenderDispatcher renderer) {
         var vertices = new Vertices();
         var translucents = new Vertices();
@@ -132,6 +143,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                                 translucents.removeReverseFluidFaces(first);
                                 translucents.material = 0;
                             } else if (fluid.is(FluidTags.LAVA)) {
+                                vertices.material = opaqueMaterial(fluid.createLegacyBlock());
                                 renderer.renderLiquid(position, this, vertices, state, fluid);
                             } else {
                                 renderer.renderLiquid(position, this, translucents, state, fluid);
@@ -145,6 +157,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                         if (state.getRenderShape() != RenderShape.MODEL) {
                             continue;
                         }
+                        vertices.material = opaqueMaterial(state);
                         var model = renderer.getBlockModel(state);
                         ModelData data = model.getModelData(this, position, state, ModelData.EMPTY);
                         random.setSeed(state.getSeed(position));
@@ -170,6 +183,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
     static ByteBuffer buildRotor(BlockState state) {
         var vertices = new Vertices();
         var pose = new PoseStack();
+        vertices.material = opaqueMaterial(state);
         switch (state.getValue(BlockStateProperties.AXIS)) {
             case X -> pose.mulPose(Axis.ZN.rotationDegrees(90));
             case Z -> pose.mulPose(Axis.XP.rotationDegrees(90));
@@ -198,6 +212,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
             radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
             poses.pushPose();
             poses.translate(position.getX(), position.getY(), position.getZ());
+            vertices.material = opaqueMaterial(state);
             appendModel(vertices, dispatcher.getBlockModel(state), state, poses, random, state.getSeed(position));
             poses.popPose();
         }
@@ -223,6 +238,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     private static ByteBuffer captureBogey(PortalContraptions.BogeyStyle style, float angle) {
         var vertices = new Vertices();
+        vertices.material = 1;
         MultiBufferSource collector = layer -> vertices;
         try {
             if (BogeyModels.ANIMATED == null) {

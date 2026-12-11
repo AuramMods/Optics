@@ -64,7 +64,8 @@ abstract class BlissPortalFrameMixin {
         }
         optics$lighting.validatePreviousMask(optics$mask);
         optics$terrain.render(optics$mask, view, projection, scale, jitter, frame, time, renderTargets,
-            ((IrisRenderingPipeline) (Object) this).getFlippedAfterPrepare(), optics$lighting);
+            ((IrisRenderingPipeline) (Object) this).getFlippedAfterPrepare(),
+            ((IrisRenderingPipeline) (Object) this).getSunPathRotation(), optics$lighting);
     }
 
     @Inject(method = "beginTranslucents", at = @At("RETURN"))

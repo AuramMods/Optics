@@ -2,6 +2,10 @@
 
 uniform usampler2D owners;
 uniform sampler2D blockAtlas;
+uniform sampler2D specularAtlas;
+uniform int emissiveType;
+flat in uint surfaceMaterial;
+in float mappedEmission;
 uniform sampler2D entryDepth;
 uniform uint viewId;
 uniform bool depthClip;
@@ -45,7 +49,12 @@ void main() {
     vec3 albedo = texel.rgb * vertexTint.rgb;
     vec2 normal = encodeNormal(normalize(worldNormal));
     packedTerrain = vec4(packChannels(albedo.r, normal.x), packChannels(albedo.g, normal.y),
-        packChannels(albedo.b, lightmap.x), packChannels(lightmap.y, texel.a));
-    specular = vec4(0.0, 0.02, 0.0, 0.0);
+        packChannels(albedo.b, lightmap.x), packChannels(lightmap.y, surfaceMaterial == 2u ? 0.85 : 1.0));
+    float emission = emissiveType == 1 ? mappedEmission : 0.0;
+    if (emissiveType >= 2) {
+        float pbr = texture(specularAtlas, textureUv).a;
+        emission = emissiveType == 2 && pbr <= 0.0 ? mappedEmission : pbr;
+    }
+    specular = vec4(0.0, 0.02, 0.0, emission);
     normalAndAo = roundEven(clamp(vec4(normalize(viewNormal) * 0.5 + 0.5, 1.0 - vertexTint.a), 0.0, 1.0) * 255.0) / 255.0;
 }

@@ -5,6 +5,7 @@ layout(location = 1) in vec4 tint;
 layout(location = 2) in vec2 uv;
 layout(location = 3) in vec2 light;
 layout(location = 4) in vec3 normal;
+layout(location = 5) in uint material;
 layout(location = 6) in vec3 positionSine;
 layout(location = 7) in vec3 positionCosine;
 layout(location = 8) in vec3 normalSine;
@@ -23,6 +24,8 @@ uniform vec4 rotor;
 uniform vec2 rotorLight;
 uniform vec3 wheel;
 
+flat out uint surfaceMaterial;
+out float mappedEmission;
 out vec4 vertexTint;
 out vec2 textureUv;
 out vec2 lightmap;
@@ -52,7 +55,9 @@ void main() {
     gl_Position = destinationProjection * vec4(modelPosition + sectionOffset, 1.0);
     gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0 + jitter) * gl_Position.w;
     vertexTint = tint;
-    lightmap = ((rotating != 0 ? rotorLight : light) + 8.0) / 256.0;
+    lightmap = clamp((rotating != 0 ? rotorLight : light) / 240.0, 0.0, 1.0);
+    surfaceMaterial = material;
+    mappedEmission = material == 2u ? 0.5 : material == 3u && normal.y < -0.5 ? 0.85 : 0.0;
     worldNormal = sourceRotation * modelNormal;
     viewNormal = viewRotation * modelNormal;
     distanceToExit = dot(modelPosition, exitPlane.xyz) + exitPlane.w;

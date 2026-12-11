@@ -8,6 +8,7 @@ import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 
 import java.util.ArrayList;
@@ -61,12 +62,21 @@ final class PortalShadowAtlas implements AutoCloseable {
         }
     }
 
-    Sample request(BlissPortalMask.View view, BlissPortalTerrain.Destination path, float sunAngle) {
-        if (Math.cos(sunAngle) <= 0.0) return null;
+    Sample request(BlissPortalMask.View view, BlissPortalTerrain.Destination path, float sunAngle, Vector4f sharedLight) {
+        double azimuth;
+        double elevation;
+        if (sharedLight != null) {
+            azimuth = Math.atan2(sharedLight.z, sharedLight.x);
+            elevation = Math.atan2(sharedLight.y, Math.hypot(sharedLight.x, sharedLight.z));
+        } else {
+            azimuth = Math.sin(sunAngle) > 0 ? Math.PI : 0;
+            elevation = Math.asin(Math.cos(sunAngle));
+        }
+        if (elevation <= 0) return null;
         var opening = view.root().target().opening();
         var anchor = path.focus();
         var region = new Region(opening.dimension(), cell(anchor.x()), cell(anchor.y()), cell(anchor.z()),
-            (int) Math.round(sunAngle / SUN_STEP) & (SUN_STEPS - 1));
+            (int) Math.round(azimuth / SUN_STEP) & (SUN_STEPS - 1), (int) Math.round(elevation / SUN_STEP));
         var tile = regions.get(region);
         if (tile == null) {
             tile = allocate(region);
@@ -245,7 +255,7 @@ final class PortalShadowAtlas implements AutoCloseable {
         try {
             clearAndBindCasters(tile, stack);
             for (var caster : casters) casterGeometry.draw(caster.instance(), caster.offset());
-            living.draw(tile.region.world(), tile.region.anchor(), null, tile.frustum, casterGeometry, cache);
+            living.draw(tile.region.world(), tile.region.anchor(), null, tile.frustum, casterGeometry, cache, false);
         } finally {
             glEndConditionalRender();
         }
@@ -336,16 +346,17 @@ final class PortalShadowAtlas implements AutoCloseable {
 
     private record Revision(long near, long voxy) {}
 
-    private record Region(ResourceLocation world, int x, int y, int z, int sun) {
+    private record Region(ResourceLocation world, int x, int y, int z, int azimuth, int elevation) {
         Vec3d anchor() {
             return new Vec3d((x + 0.5) * CELL_BLOCKS, (y + 0.5) * CELL_BLOCKS, (z + 0.5) * CELL_BLOCKS);
         }
 
         Matrix4f projection() {
-            double angle = sun * SUN_STEP;
-            var ray = new Vector3f((float) Math.sin(angle), -(float) Math.cos(angle), 0);
+            double h = Math.cos(elevation * SUN_STEP);
+            var ray = new Vector3f((float) (-h * Math.cos(azimuth * SUN_STEP)), (float) -Math.sin(elevation * SUN_STEP),
+                (float) (-h * Math.sin(azimuth * SUN_STEP)));
             return new Matrix4f().ortho(-HALF_WIDTH, HALF_WIDTH, -HALF_WIDTH, HALF_WIDTH, -HALF_DEPTH, HALF_DEPTH)
-                .lookAlong(ray, new Vector3f(0, 0, 1));
+                .lookAlong(ray, Math.abs(ray.z) < 0.9F ? new Vector3f(0, 0, 1) : new Vector3f(1, 0, 0));
         }
     }
 

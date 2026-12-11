@@ -3,6 +3,9 @@ package art.arcane.portalforge;
 import art.arcane.optics.math.Vec3d;
 import com.google.common.collect.ImmutableSet;
 import com.mojang.logging.LogUtils;
+import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.texture.pbr.PBRTextureManager;
+import net.irisshaders.iris.uniforms.CelestialUniforms;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
@@ -28,6 +31,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private static final boolean PROBE = Boolean.getBoolean("optics.portal.terrainProbe");
     private static final int[] TERRAIN_TARGETS = {1, 8, 15};
     private static final int ENTRY_DEPTH_UNIT = 4;
+    static final int SPECULAR_UNIT = 5;
+    private boolean needsSpecularAtlas;
 
     private static final boolean DIRECT_REFERENCE = Boolean.getBoolean("optics.portal.directReference");
     private static final boolean NATIVE_CAPTURE_REFERENCE = Boolean.getBoolean("optics.portal.nativeCaptureReference");
@@ -52,7 +57,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private boolean failed;
 
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
-                       float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, BlissPortalLighting lighting) {
+                       float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, float sunPathRotation, BlissPortalLighting lighting) {
         lighting.cache.begin(renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(), scale, projection);
         captures.beginFrame();
         living.beginFrame();
@@ -102,6 +107,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
             glActiveTexture(GL_TEXTURE0 + ENTRY_DEPTH_UNIT);
             int entryTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
             int entrySampler = glGetInteger(GL_SAMPLER_BINDING);
+            int previousSpecular = glGetIntegeri(GL_TEXTURE_BINDING_2D, SPECULAR_UNIT);
+            int previousSpecularSampler = glGetIntegeri(GL_SAMPLER_BINDING, SPECULAR_UNIT);
             glActiveTexture(GL_TEXTURE1);
             try {
                 prepare(renderTargets, flipped);
@@ -125,7 +132,14 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 glActiveTexture(GL_TEXTURE0);
                 glBindSampler(0, 0);
                 var game = Minecraft.getInstance();
-                glBindTexture(GL_TEXTURE_2D, game.getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS).getId());
+                int atlas = game.getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS).getId();
+                if (needsSpecularAtlas) {
+                    var specular = PBRTextureManager.INSTANCE.getOrLoadHolder(atlas).specularTexture();
+                    glBindTextureUnit(SPECULAR_UNIT, specular.getId());
+                    glBindSampler(SPECULAR_UNIT, 0);
+                }
+                glBindTextureUnit(0, atlas);
+                var skyLight = new CelestialUniforms(sunPathRotation).getShadowLightPositionInWorldSpace();
 
                 var eye = game.gameRenderer.getMainCamera().getPosition();
                 var projectionView = new Matrix4f(projection).mul(view);
@@ -170,7 +184,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     if (environment != null) {
                         var state = environment.state();
                         var shadow = recentlyVisible && state.dimension().hasSkyLight()
-                            ? shadows.request(candidate, path, state.sky().sunAngle()) : null;
+                            ? shadows.request(candidate, path, state.sky().sunAngle(),
+                                candidate.root().target().opening().dimension().equals(game.level.dimension().location()) ? skyLight : null) : null;
                         var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
                         var rf = recentlyVisible ? rfLighting.sample(candidate, path, frame) : null;
                         var vapor = recentlyVisible ? vaporLighting.sample(candidate, path, cache, frame, state) : null;
@@ -202,6 +217,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     inspect(mask, draws, scale);
                 }
             } finally {
+                if (needsSpecularAtlas) {
+                    glActiveTexture(GL_TEXTURE0 + SPECULAR_UNIT);
+                    glBindTexture(GL_TEXTURE_2D, previousSpecular);
+                    glBindSampler(SPECULAR_UNIT, previousSpecularSampler);
+                }
                 glActiveTexture(GL_TEXTURE0 + ENTRY_DEPTH_UNIT);
                 glBindTexture(GL_TEXTURE_2D, entryTexture);
                 glBindSampler(ENTRY_DEPTH_UNIT, entrySampler);
@@ -320,7 +340,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         }
         if (recentlyVisible && !ClientPortalLiving.actors().isEmpty()) {
             bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
-            draws += living.draw(dimension, path.eye(), path, frustum, terrain.geometry(), cache);
+            draws += living.draw(dimension, path.eye(), path, frustum, terrain.geometry(), cache, needsSpecularAtlas);
         }
         return draws;
     }
@@ -398,6 +418,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
             glUseProgram(id);
             glUniform1i(glGetUniformLocation(id, "owners"), 1);
             glUniform1i(glGetUniformLocation(id, "blockAtlas"), 0);
+            var options = Iris.getCurrentPack().orElseThrow().getShaderPackOptions().getOptionValues();
+            int emission = Integer.parseInt(options.getStringValueOrDefault("EMISSIVE_TYPE"));
+            needsSpecularAtlas = emission >= 2;
+            glUniform1i(glGetUniformLocation(id, "emissiveType"), emission);
+            glUniform1i(glGetUniformLocation(id, "specularAtlas"), SPECULAR_UNIT);
             glUniform1i(glGetUniformLocation(id, "entryDepth"), ENTRY_DEPTH_UNIT);
             clearProgram = BlissPortalMask.link("terrain_depth.vert", "terrain_depth.frag");
             clearView = glGetUniformLocation(clearProgram, "viewId");

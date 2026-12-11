@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.irisshaders.batchedentityrendering.impl.WrappableRenderType;
+import net.irisshaders.iris.texture.pbr.PBRTextureManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
@@ -51,13 +52,15 @@ final class PortalLivingGeometry implements AutoCloseable {
     }
 
     int draw(ResourceLocation dimension, Vec3d eye, BlissPortalTerrain.Destination scene, FrustumIntersection frustum,
-             PortalCreateGeometry.Program program, PortalTerrainCache cache) {
+             PortalCreateGeometry.Program program, PortalTerrainCache cache, boolean sampleSpecular) {
         if (ClientPortalLiving.actors().isEmpty()) return 0;
         var game = Minecraft.getInstance();
         float partial = game.getFrameTime();
         double now = game.level.getGameTime() + partial;
         int draws = 0;
         int previousTexture = glGetIntegeri(GL_TEXTURE_BINDING_2D, 0);
+        int specularUnit = BlissPortalTerrain.SPECULAR_UNIT;
+        int previousSpecular = sampleSpecular ? glGetIntegeri(GL_TEXTURE_BINDING_2D, specularUnit) : 0;
         try {
             for (var actor : ClientPortalLiving.actors()) {
                 if (!actor.pose.dimension().equals(dimension)) continue;
@@ -87,13 +90,21 @@ final class PortalLivingGeometry implements AutoCloseable {
                 for (var batch : model.layers.entrySet()) {
                     var layer = batch.getValue();
                     if (layer.indices == 0) continue;
-                    glBindTextureUnit(0, game.getTextureManager().getTexture(batch.getKey()).getId());
+                    int texture = game.getTextureManager().getTexture(batch.getKey()).getId();
+                    if (sampleSpecular) {
+                        var pbr = PBRTextureManager.INSTANCE.getOrLoadHolder(texture);
+                        glBindTextureUnit(specularUnit, pbr.specularTexture().getId());
+                    }
+                    glBindTextureUnit(0, texture);
                     glBindVertexArray(layer.mesh.vao());
                     glDrawElements(GL_TRIANGLES, layer.indices, GL_UNSIGNED_INT, 0L);
                     draws++;
                 }
             }
-        } finally { glBindTextureUnit(0, previousTexture); }
+        } finally {
+            if (sampleSpecular) glBindTextureUnit(specularUnit, previousSpecular);
+            glBindTextureUnit(0, previousTexture);
+        }
         if (PROBE && scene != null && frame % 60 == 0)
             com.mojang.logging.LogUtils.getLogger().info("Optics living models dimension={} draws={} gl={}", dimension, draws, glGetError());
         return draws;
