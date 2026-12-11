@@ -60,7 +60,7 @@ final class PortalSectionFeed {
             active.add(root);
         }
         // Centers are necessary to start a nested view and have priority over another view's outer ring.
-        if (nested) wanted.addAll(destinations.keySet());
+        wanted.addAll(destinations.keySet());
         int limit = nested ? GRAPH_SECTIONS_PER_OBSERVER : SECTIONS_PER_OBSERVER;
         for (var entry : destinations.entrySet()) {
             if (wanted.size() >= limit) break;

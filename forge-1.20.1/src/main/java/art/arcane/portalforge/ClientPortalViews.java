@@ -199,6 +199,35 @@ public final class ClientPortalViews {
         else APPEARANCES.put(source, appearance);
     }
 
+    private static final Map<UUID,Integer> recentCameraRoots = new HashMap<>();
+    private static List<UUID> reportedRoots = List.of();
+    private static int checkedTick = Integer.MIN_VALUE;
+    private static int lastReport;
+    private static ResourceLocation reportedLevel;
+
+    static void cameraDemand(ResourceLocation dimension, Set<UUID> visible) {
+        var game = Minecraft.getInstance();
+        if (game.player == null || game.getConnection() == null ||
+            !PortalCameraDemand.CHANNEL.isRemotePresent(game.getConnection().getConnection())) return;
+        int tick = game.player.tickCount;
+        boolean changedLevel = !dimension.equals(reportedLevel);
+        if (changedLevel) recentCameraRoots.clear();
+        if (!changedLevel && tick == checkedTick) return;
+        checkedTick = tick;
+        visible.forEach(id -> recentCameraRoots.put(id,tick));
+        recentCameraRoots.entrySet().removeIf(e -> tick-e.getValue()>30 || tick<e.getValue());
+        var wanted = new java.util.LinkedHashSet<>(visible);
+        for (var root : roots(dimension)) {
+            if (recentCameraRoots.containsKey(root.source().id())) wanted.add(root.source().id());
+        }
+        var ordered = List.copyOf(wanted);
+        if (!changedLevel && ordered.equals(reportedRoots) && (wanted.isEmpty() || tick-lastReport<20)) return;
+        PortalCameraDemand.CHANNEL.sendToServer(new PortalCameraDemand.Report(dimension,ordered));
+        reportedLevel=dimension;
+        reportedRoots=ordered;
+        lastReport=tick;
+    }
+
     static void demand(Set<UUID> sources) {
         if (sources.isEmpty() && lastDemand.isEmpty()) return;
         if (graph != null && (graph.revision() != lastDemandRevision || !lastDemand.equals(sources))) {
@@ -313,6 +342,7 @@ public final class ClientPortalViews {
     }
 
     private static void reset() {
+        recentCameraRoots.clear(); reportedLevel=null; reportedRoots=List.of(); checkedTick=Integer.MIN_VALUE;
         captureGeneration++;
         snapshot = null;
         ClientPortalActors.reset();

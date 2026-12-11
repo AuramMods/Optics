@@ -67,19 +67,23 @@ final class PortalAuthoring {
                 PortalStore store = PortalStore.get(source.getServer());
                 int volumes = store.volumes().size();
                 long mirrors = store.pairs().stream().filter(PortalPair::mirror).count();
-                source.sendSuccess(() -> Component.literal((store.pairCount() - mirrors) + " linked portal pair(s), "
-                    + mirrors + " mirror(s), " + volumes + " volume portal(s)."), false);
-                return store.pairCount() + volumes;
+                var message = Component.literal((store.pairCount() - mirrors) + " linked portal pair(s), "
+                    + mirrors + " mirror(s), " + volumes + " volume portal(s), " + store.authored().size() + " workshop object(s).");
+                for (var object : store.authored()) message.append("\n").append(describe(object));
+                source.sendSuccess(() -> message, false);
+                return store.pairCount() + volumes + store.authored().size();
             }))
             .then(PortalStyleCommands.command())
             .then(hostFace())
             .then(createCommand())
             .then(literal("inspect").executes(context -> inspect(context.getSource(), targeted(context.getSource())))
-                .then(literal("nearest").executes(context -> inspect(context.getSource(), nearest(context.getSource()))))
+                .then(literal("aim").executes(context -> inspect(context.getSource(), targeted(context.getSource()))))
+                .then(literal("nearest").executes(context -> inspect(context.getSource(), PortalStyleCommands.nearestOrNull(context.getSource()))))
                 .then(argument("id", UuidArgument.uuid())
                     .executes(context -> inspect(context.getSource(), UuidArgument.getUuid(context, "id")))))
             .then(literal("remove").executes(context -> remove(context.getSource(), targeted(context.getSource())))
-                .then(literal("nearest").executes(context -> remove(context.getSource(), nearest(context.getSource()))))
+                .then(literal("aim").executes(context -> remove(context.getSource(), targeted(context.getSource()))))
+                .then(literal("nearest").executes(context -> remove(context.getSource(), PortalStyleCommands.nearestOrNull(context.getSource()))))
                 .then(argument("id", UuidArgument.uuid())
                     .executes(context -> remove(context.getSource(), UuidArgument.getUuid(context, "id")))))
             .then(edgeCommand())
@@ -590,7 +594,21 @@ final class PortalAuthoring {
         return source.getEntity() instanceof ServerPlayer player ? PortalServiceImpl.aimed(player) : null;
     }
 
+    private static MutableComponent describe(art.arcane.portalforge.api.AuthoredPortal portal) {
+        return Component.literal(portal.name() + " (" + portal.kind().name().toLowerCase(java.util.Locale.ROOT) + ") ["
+            + portal.id() + "] " + portal.pose().dimension().location() + " " + BlockPos.containing(portal.pose().center()).toShortString());
+    }
+
     private static int inspect(CommandSourceStack source, UUID id) {
+        if (id != null) {
+            var store = PortalStore.get(source.getServer());
+            var authored = store.authored(id);
+            if (authored != null) {
+                source.sendSuccess(() -> describe(authored), false);
+                return 1;
+            }
+            if (store.volume(id) != null) return inspectVolume(source, id);
+        }
         PortalPair pair = find(source, id);
         if (pair == null) {
             return 0;
@@ -616,13 +634,14 @@ final class PortalAuthoring {
     }
 
     private static int remove(CommandSourceStack source, UUID id) {
-        PortalPair pair = find(source, id);
-        if (pair == null) {
-            return 0;
-        }
-        OpticsPortalsApi.portals(source.getServer()).remove(id);
-        source.sendSuccess(() -> Component.literal((pair.mirror() ? "Removed mirror " : "Removed linked portal ")
-            + pair.first().id() + "."), true);
+        var store = PortalStore.get(source.getServer());
+        var pair = id == null ? null : store.find(id);
+        var object = id == null ? null : store.authored(id);
+        if (id == null || !OpticsPortalsApi.portals(source.getServer()).remove(id))
+            return fail(source, "No portal found. Aim at an opening or supply its ID.");
+        String label = object != null ? object.kind().name().toLowerCase(java.util.Locale.ROOT) + " " + object.name() + " " + id
+            : pair == null ? "volume portal " + id : (pair.mirror() ? "mirror " : "linked portal ") + pair.first().id();
+        source.sendSuccess(() -> Component.literal("Removed " + label + "."), true);
         return 1;
     }
 

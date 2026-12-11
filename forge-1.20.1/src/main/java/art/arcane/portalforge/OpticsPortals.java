@@ -46,7 +46,13 @@ public final class OpticsPortals {
     private static PortalWorkshop workshop;
     static PortalWorkshop workshop() { return workshop; }
 
+    private static final net.minecraftforge.common.ForgeConfigSpec.Builder CLIENT = new net.minecraftforge.common.ForgeConfigSpec.Builder();
+    static final net.minecraftforge.common.ForgeConfigSpec.IntValue MIRROR_DEPTH = CLIENT
+        .comment("Maximum path depth for repeated mirror reflections. The first mirror is depth one.")
+        .defineInRange("mirrorReflectionDepth", 4, 1, 32);
+
     public OpticsPortals() {
+        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.CLIENT, CLIENT.build());
         workshop = new PortalWorkshop();
         PortalViews views = new PortalViews();
         var modBus = FMLJavaModLoadingContext.get().getModEventBus();

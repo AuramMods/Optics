@@ -102,6 +102,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
         var roots = ClientPortalViews.roots(game.level.dimension().location());
         if (roots.isEmpty()) {
+            ClientPortalViews.cameraDemand(game.level.dimension().location(),Set.of());
             return;
         }
         var viewProjection = new Matrix4f(projection).mul(view);
@@ -110,6 +111,7 @@ public final class BlissPortalMask implements AutoCloseable {
         List<View> apertures = new ArrayList<>(roots.size());
         float jitterX = jitterX(jitterFrame, width);
         float jitterY = jitterY(jitterFrame, height);
+        var cameraRoots = new java.util.LinkedHashSet<UUID>();
         for (int i = 0; i < roots.size(); i++) {
             var root = WorkshopCarryClient.present(PortalStyleScreen.previewOpening(roots.get(i)));
             if (!root.source().opening().dimension().equals(game.level.dimension().location())) continue;
@@ -118,6 +120,11 @@ public final class BlissPortalMask implements AutoCloseable {
                 var projected = aperture.project(viewProjection, width, height, scale, jitterX, jitterY, ProjectedAperture.VIEWPORT);
                 var bounds = projected.bounds();
                 if (bounds.width() > 0 && bounds.height() > 0) {
+                    if (!root.inactive()) {
+                        cameraRoots.add(root.source().id());
+                        var key = new PortalSection.Key(root.target().opening().dimension(), net.minecraft.core.SectionPos.asLong(root.destinationBlock(ClientPortalViews.animationTime())));
+                        if (ClientPortalViews.section(key) == null || ClientPortalViews.environment(root.target().id()) == null) continue;
+                    }
                     var path = Path.enter(null, root, eye);
                     var quality = quality(root, path, aperture, projected, PortalSampling.NATIVE);
                     if (root.volume() != null && root.workshop() != null && root.workshop().portal().kind() == art.arcane.portalforge.api.AuthoredPortal.Kind.MIRROR) {
@@ -137,6 +144,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 }
             }
         }
+        ClientPortalViews.cameraDemand(game.level.dimension().location(),cameraRoots);
         nestedLimit = nextView + MAX_VIEWS - PortalViews.MAX_ROOTS - 1;
         if (apertures.isEmpty()) {
             return;
@@ -820,14 +828,16 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    record Path(UUID key, UUID endpoint, boolean front, Path parent, boolean repeated, int depth) {
+    record Path(UUID key, UUID endpoint, boolean front, Path parent, boolean repeated, int depth, int mirrors) {
         static Path enter(Path parent, PortalViews.Root link, Vec3 eye) {
             var source = link.source();
             boolean front = link.volume() != null
                 || PortalPose.of(source, ClientPortalViews.animationTime()).side(eye.x, eye.y, eye.z) >= 0;
-            boolean repeated = false;
+            int depth = parent == null ? 1 : parent.depth + 1;
+            int mirrors = (parent == null ? 0 : parent.mirrors) + (link.mirror() ? 1 : 0);
+            boolean repeated = link.mirror() && mirrors > OpticsPortals.MIRROR_DEPTH.get();
             for (Path step = parent; step != null; step = step.parent) {
-                if (step.endpoint.equals(source.id()) && step.front == front) {
+                if (!link.mirror() && step.endpoint.equals(source.id()) && step.front == front) {
                     repeated = true;
                     break;
                 }
@@ -841,7 +851,7 @@ public final class BlissPortalMask implements AutoCloseable {
             key.put((byte) (front ? 1 : 0));
             if (facet != null) key.putInt(facet.index);
             return new Path(UUID.nameUUIDFromBytes(key.array()), source.id(), front, parent, repeated,
-                parent == null ? 1 : parent.depth + 1);
+                depth, mirrors);
         }
     }
 

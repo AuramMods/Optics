@@ -28,7 +28,7 @@ final class PortalWorkshop {
     final WorkshopCarry carry = new WorkshopCarry();
     private final Map<UUID, Session> sessions = new HashMap<>();
     private record Session(UUID token, BlockPos seed, PortalBlueprint plan, AuthoredPortal editing, long styleRevision, long defaultRevision) {}
-    enum Action { PREVIEW, SAVE, LINK, CAMERA, PICK_UP, CANCEL }
+    enum Action { PREVIEW, SAVE, LINK, CAMERA, PICK_UP, CANCEL, DELETE }
     record Request(UUID token, Action action, CompoundTag data) {}
     record Reply(UUID token, boolean open, CompoundTag data) {}
 
@@ -91,21 +91,20 @@ final class PortalWorkshop {
     }
 
     private static AuthoredPortal aimed(ServerPlayer p,PortalStore store) {
-        var level = p.serverLevel();
+        var id = PortalServiceImpl.aimed(p);
+        return id == null ? null : store.authored(id);
+    }
+
+    static AuthoredPortal firstHit(ServerPlayer p, PortalStore store, net.minecraft.world.phys.Vec3 eye,
+                                   net.minecraft.world.phys.Vec3 end, double best) {
         AuthoredPortal aimed = null;
-        if (!store.authored().isEmpty()) {
-            var eye = p.getEyePosition();
-            var end = eye.add(p.getLookAngle().scale(p.getBlockReach()));
-            end = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p)).getLocation();
-            double best = Double.POSITIVE_INFINITY;
-            for (var portal : store.authored()) {
-                var bp = portal.blueprint();
-                if (!portal.pose().dimension().equals(level.dimension())) continue;
-                var hit = BlueprintIntersection.first(bp, portal.pose().localPoint(bp,eye), portal.pose().localPoint(bp,end));
-                if (hit != null && hit.fraction() < best) {
-                    aimed = portal;
-                    best = hit.fraction();
-                }
+        for (var portal : store.authored()) {
+            var bp = portal.blueprint();
+            if (!portal.pose().dimension().equals(p.level().dimension())) continue;
+            var hit = BlueprintIntersection.first(bp, portal.pose().localPoint(bp,eye), portal.pose().localPoint(bp,end));
+            if (hit != null && hit.fraction() < best) {
+                aimed = portal;
+                best = hit.fraction();
             }
         }
         return aimed;
@@ -170,10 +169,13 @@ final class PortalWorkshop {
                 return;
             }
             var edited = s.editing;
-            if (m.action == Action.PICK_UP && edited != null) {
+            if ((m.action == Action.PICK_UP || m.action == Action.DELETE) && edited != null) {
                 var current = api.findAuthored(edited.id()).orElseThrow(() -> new IllegalArgumentException("Portal removed."));
                 if (current.revision() != edited.revision()) throw new IllegalArgumentException("Portal changed. Reopen the workshop.");
-                api.pickUpAuthored(p,current.id());
+                if (m.action == Action.DELETE) {
+                    api.remove(current.id());
+                    p.displayClientMessage(Component.literal("Destroyed " + current.name()), true);
+                } else api.pickUpAuthored(p,current.id());
                 forget(p);
                 var done = new CompoundTag(); done.putBoolean("done",true); send(p,s,false,done);
                 return;

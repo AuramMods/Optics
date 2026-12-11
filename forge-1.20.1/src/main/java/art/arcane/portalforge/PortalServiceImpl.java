@@ -275,11 +275,13 @@ public final class PortalServiceImpl implements PortalService {
         Vec3 eye = player.getEyePosition();
         Vec3 end = eye.add(player.getLookAngle().scale(player.getBlockReach()));
         var level = player.serverLevel();
-        Vec3 hit = level.clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getLocation();
+        Vec3 hit = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).getLocation();
         var server = level.getServer();
         var crossing = PortalStore.get(server).firstCrossing(player, PortalStore.time(server),
             new Vec3d(eye.x, eye.y, eye.z), new Vec3d(hit.x, hit.y, hit.z), null, null, true);
-        return crossing == null ? null : crossing.endpoint().id();
+        var object = PortalWorkshop.firstHit(player, PortalStore.get(server), eye, hit,
+            crossing == null ? Double.POSITIVE_INFINITY : crossing.crossing().fraction());
+        return object != null ? object.id() : crossing == null ? null : crossing.endpoint().id();
     }
 
     @Override

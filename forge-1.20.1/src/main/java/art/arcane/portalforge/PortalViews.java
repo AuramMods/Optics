@@ -68,6 +68,7 @@ final class PortalViews {
     private final PortalGraph graph = new PortalGraph(POSED_VIEWS);
     private final PortalStyleFeed styles = new PortalStyleFeed();
     private final PortalAppearanceFeed appearances = new PortalAppearanceFeed();
+    private final PortalCameraDemand cameraDemand = new PortalCameraDemand();
     private final PortalSceneDemand sceneDemand = new PortalSceneDemand();
     private final PortalLivingFeed living = new PortalLivingFeed();
     private final PortalContraptions contraptions = new PortalContraptions();
@@ -134,7 +135,8 @@ final class PortalViews {
             sent.put(player, snapshot);
         }
         var looking = player.getLookAngle();
-        var inFront = roots.stream().filter(root -> {
+        var inFront = PortalCameraDemand.CHANNEL.isRemotePresent(player.connection.connection)
+            ? cameraDemand.visible(player, roots) : roots.stream().filter(root -> {
             if (root.workshop() != null) {
                 var p = root.workshop().portal();
                 var shape = p.blueprint();
@@ -165,6 +167,7 @@ final class PortalViews {
     }
 
     void forget(ServerPlayer player) {
+        cameraDemand.forget(player);
         sent.remove(player);
         graph.forget(player);
         appearances.forget(player);
@@ -177,6 +180,7 @@ final class PortalViews {
     }
 
     void clear() {
+        cameraDemand.clear();
         sent.clear();
         graph.clear();
         appearances.clear();

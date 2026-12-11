@@ -121,7 +121,14 @@ final class WorkshopScreen extends Screen {
         } else if (id != null && kind == AuthoredPortal.Kind.VIEWER)
             button(x,row,formWidth,"Recover camera",() -> request(PortalWorkshop.Action.CAMERA,new CompoundTag()));
         int bottom = top + panelHeight - 25;
-        if (id != null) button(x,bottom,72,"Pick Up",() -> request(PortalWorkshop.Action.PICK_UP,new CompoundTag()));
+        if (id != null) {
+            int w = Math.min(72, (panelWidth - 170) / 2);
+            button(x,bottom,w,"Pick Up",() -> request(PortalWorkshop.Action.PICK_UP,new CompoundTag()));
+            button(x+w+4,bottom,w,"Destroy…",() -> minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirm -> {
+                minecraft.setScreen(this);
+                if (confirm) request(PortalWorkshop.Action.DELETE,new CompoundTag());
+            }, Component.literal("Destroy " + objectName() + "?"), Component.literal("This removes the opening and its link."))));
+        }
         save = button(left+panelWidth-155,bottom,72,id == null ? "Create" : "Apply",this::save);
         button(left+panelWidth-79,bottom,72,"Cancel",this::onClose);
         validity();

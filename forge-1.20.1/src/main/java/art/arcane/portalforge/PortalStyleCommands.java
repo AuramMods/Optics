@@ -201,6 +201,12 @@ final class PortalStyleCommands {
     }
 
     static UUID nearest(CommandSourceStack source) {
+        var id = nearestOrNull(source);
+        if (id == null) throw new IllegalArgumentException("No portal within 32 blocks.");
+        return id;
+    }
+
+    static UUID nearestOrNull(CommandSourceStack source) {
         var store = PortalStore.get(source.getServer());
         var dimension = source.getLevel().dimension().location();
         var eye = source.getPosition();
@@ -232,7 +238,6 @@ final class PortalStyleCommands {
                 : local.distanceToSqr(shape.localCenter()) * hit.fraction() * hit.fraction();
             if (d <= best) { best = d; nearest = portal.id(); }
         }
-        if (nearest == null) throw new IllegalArgumentException("No portal within 32 blocks.");
         return nearest;
     }
 }
