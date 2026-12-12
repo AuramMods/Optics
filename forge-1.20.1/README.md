@@ -39,7 +39,7 @@ With matching Neo-Voxy builds, singleplayer and dedicated-server portals draw de
 
 Nested openings use the same ownership mask and G-buffer. A child tests against its parent's near and Voxy depth, then updates ownership only inside that parent's winning samples. A repeated endpoint on the same side closes that branch in black. The optional graph channel discovers links as the client demands scenes within 96 blocks of an exit. Each observer can request up to 128 nested endpoints, and the frame budget covers 256 logical view records with extra rows for visible spatial mirror facets. The original version 2 root-view channel stays available.
 
-Create shafts and cogs use Flywheel's baked models with speed and angle offset from the destination server. Contraptions and train carriages stream geometry separately from their interpolated poses. The matching Neo-Voxy and Optics builds share Create motion data across the near and distant renderers, including articulation for moving carriages and bogeys. Their geometry stays on the GPU while they move.
+Create shafts and cogs use Flywheel's baked models with speed and angle offset from the destination server. Contraptions and train carriages stream geometry separately from their interpolated poses. The matching Neo-Voxy and Optics builds share Create motion data across the near and distant renderers, including articulation for moving carriages and bogeys. Their geometry stays on the GPU while they move. With the matching Cubism fork, carriage and bogey poses follow folded track in the portal destination frame.
 
 ## Dedicated-server smoke test
 
