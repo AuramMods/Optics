@@ -1,20 +1,25 @@
 package art.arcane.portalforge;
 
 import art.arcane.optics.math.Vec3d;
+import com.mojang.datafixers.util.Pair;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
 import org.joml.AxisAngle4f;
 import org.joml.FrustumIntersection;
+import org.joml.Matrix4d;
+import org.joml.Matrix4dc;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 import static org.lwjgl.opengl.GL33C.*;
 
@@ -24,7 +29,8 @@ final class PortalCreateGeometry {
     // Bounds the built-in shaft and cog partials about their block center.
     private static final float ROTOR_RADIUS = 2.0F;
     private final PortalTerrainCache cache;
-    private final Map<ResourceLocation, List<Instance>> worlds = new HashMap<>();
+    private final Map<View, List<Instance>> views = new HashMap<>();
+    private final Map<ResourceLocation, List<Pair<AABB, Matrix4dc>>> frames = new HashMap<>();
     private long tick;
     private float partial;
     private long sampleTime;
@@ -36,17 +42,21 @@ final class PortalCreateGeometry {
     }
 
     void beginFrame(long tick, float partial, long sampleTime) {
-        worlds.clear();
+        views.clear();
+        frames.clear();
         this.tick = tick;
         this.partial = partial;
         this.sampleTime = sampleTime;
     }
 
-    List<Instance> in(ResourceLocation world) {
-        return worlds.computeIfAbsent(world, this::pose);
+    List<Instance> in(ResourceLocation world, Vec3d reference) {
+        var storageFrames = frames.computeIfAbsent(world, PortalActorFrames::in);
+        var destination = PortalActorFrames.at(storageFrames, reference.x(), reference.z());
+        return views.computeIfAbsent(new View(world, destination), view -> pose(world, storageFrames, destination));
     }
 
-    private List<Instance> pose(ResourceLocation world) {
+    private List<Instance> pose(ResourceLocation world, List<Pair<AABB, Matrix4dc>> storageFrames,
+                                Matrix4dc destination) {
         List<Instance> instances = new ArrayList<>();
         for (var entry : cache.sections().entrySet()) {
             var rotors = entry.getValue().rotors();
@@ -68,10 +78,16 @@ final class PortalCreateGeometry {
                     rotor.state(), sampled ? motion.speed() : 0.0F, false, 0));
             }
         }
+        UnaryOperator<PortalContraptions.Pose> inDestination = UnaryOperator.identity();
+        if (destination != null) {
+            var inverse = new Matrix4d(destination).invert();
+            // Interpolation over storage positions can put a moving train between the strips.
+            inDestination = pose -> PortalActorFrames.project(pose, storageFrames, destination, inverse);
+        }
         for (var track : ClientPortalActors.in(world)) {
             var actor = cache.actor(track.shape());
             if (actor == null || actor.mesh == null) continue;
-            var pose = track.interpolate(sampleTime);
+            var pose = track.interpolate(sampleTime, inDestination);
             var origin = pose.origin();
             instances.add(new Instance(actor.mesh, new Vec3d(origin.x, origin.y, origin.z), actor.radius,
                 new AxisAngle4f(pose.rotation()).normalize(), pose.light(), pose.entity(), null, 0,
@@ -110,6 +126,8 @@ final class PortalCreateGeometry {
                 instance.entity(), world, position, rotation, instance.animated(), instance.wheelAngle(), cache.uploads());
         }
     }
+
+    private record View(ResourceLocation world, Matrix4dc frame) {}
 
     record Instance(PortalTerrainCache.GpuMesh mesh, Vec3d origin, float radius, AxisAngle4f rotation, int light,
                     UUID entity, BlockState rotor, float speed, boolean animated, double wheelAngle) {

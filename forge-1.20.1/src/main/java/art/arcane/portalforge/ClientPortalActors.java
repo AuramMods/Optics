@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /** Client-side Create snapshots. Several views can draw the same actor without simulating it again. */
 final class ClientPortalActors {
@@ -76,7 +77,9 @@ final class ClientPortalActors {
 
     record Track(PortalContraptions.Shape shape, PortalContraptions.Pose previous, PortalContraptions.Pose current,
                  long received, long interval) {
-        PortalContraptions.Pose interpolate(long now) {
+        PortalContraptions.Pose interpolate(long now, UnaryOperator<PortalContraptions.Pose> inDestination) {
+            var previous = inDestination.apply(this.previous);
+            var current = inDestination.apply(this.current);
             float fraction = Math.clamp((now - received) / (float) interval, 0.0F, 1.0F);
             var origin = previous.origin().lerp(current.origin(), fraction);
             var rotation = new Quaternionf(previous.rotation()).slerp(current.rotation(), fraction);

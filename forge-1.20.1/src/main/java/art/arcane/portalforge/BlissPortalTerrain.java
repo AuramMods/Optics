@@ -333,7 +333,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             draw(mesh);
             draws++;
         }
-        var machinery = create.in(dimension);
+        var machinery = create.in(dimension, path.focus());
         if (!machinery.isEmpty()) {
             if (!bound) bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             draws += create.drawView(machinery, terrain.geometry(), path, frustum, dimension);

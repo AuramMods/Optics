@@ -112,7 +112,7 @@ final class PortalShadowAtlas implements AutoCloseable {
             } else {
                 draw(tile, cache, voxy, gameFrame, stack, visible, revision);
             }
-            if (visible != null && drawMotion(tile, create.in(tile.region.world()), living, cache, stack, visible)) {
+            if (visible != null && drawMotion(tile, create.in(tile.region.world(), tile.region.anchor()), living, cache, stack, visible)) {
                 motionTiles |= 1 << tile.index;
             }
         }

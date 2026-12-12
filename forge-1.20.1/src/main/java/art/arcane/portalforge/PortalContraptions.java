@@ -124,7 +124,8 @@ final class PortalContraptions {
         boolean bogeys = BOGEYS.isRemotePresent(observer.connection.connection);
         boolean animation = ANIMATION.isRemotePresent(observer.connection.connection);
         for (var area : areas.entrySet()) {
-            for (var actor : trains.sample(area.getKey(), area.getValue(), MAX_ACTORS - actors.size(), bogeys, animation)) {
+            var regionsInStorage = PortalActorFrames.queryRegions(area.getKey().dimension().location(), area.getValue());
+            for (var actor : trains.sample(area.getKey(), regionsInStorage, MAX_ACTORS - actors.size(), bogeys, animation)) {
                 actors.put(actor.shape().entity(), actor);
                 if (actor.liveActor() != null) loaded.remove(actor.liveActor());
             }
