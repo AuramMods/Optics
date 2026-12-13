@@ -165,8 +165,24 @@ final class PortalViews {
         living.refresh(player, active);
     }
 
-    void tick() {
-        sections.tick();
+    void registerSectionEvents(net.minecraftforge.eventbus.api.IEventBus bus) {
+        bus.addListener((net.minecraftforge.registries.IdMappingEvent event) -> sections.invalidateRegistry());
+        bus.addListener((net.minecraftforge.event.OnDatapackSyncEvent event) -> {
+            if (event.getPlayer() == null) sections.invalidateRegistry();
+        });
+        bus.addListener((net.minecraftforge.event.level.ChunkEvent.Unload event) -> {
+            if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel level
+                    && event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk) {
+                sections.unload(level, chunk);
+            }
+        });
+        bus.addListener((net.minecraftforge.event.level.LevelEvent.Unload event) -> {
+            if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel level) sections.unload(level);
+        });
+    }
+
+    void tick(boolean underPressure) {
+        sections.tick(underPressure);
         environments.tick();
     }
 
