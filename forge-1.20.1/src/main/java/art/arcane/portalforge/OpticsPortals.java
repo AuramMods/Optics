@@ -52,7 +52,13 @@ public final class OpticsPortals {
             "Set a whole number from 0 through 2147483647.")
         .define("maxNestedProjections", 7, value -> value instanceof Integer depth && depth >= 0);
 
+    private static final net.minecraftforge.common.ForgeConfigSpec.Builder SERVER = new net.minecraftforge.common.ForgeConfigSpec.Builder();
+    static final net.minecraftforge.common.ForgeConfigSpec.BooleanValue PACKING_WORKER = SERVER
+        .comment("Offer changed portal sections to AuramCore's bounded worker. Disabled pending four-core benchmark results.")
+        .define("portalSectionPackingWorker", false);
+
     public OpticsPortals() {
+        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, SERVER.build());
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.CLIENT, CLIENT.build());
         workshop = new PortalWorkshop();
         PortalViews views = new PortalViews();
@@ -69,6 +75,7 @@ public final class OpticsPortals {
             }
         });
         var forgeBus = MinecraftForge.EVENT_BUS;
+        views.registerSectionEvents(forgeBus);
         forgeBus.addListener((RegisterCommandsEvent event) -> AUTHORING.register(event.getDispatcher()));
         forgeBus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
@@ -112,7 +119,7 @@ public final class OpticsPortals {
         });
         forgeBus.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {
-                views.tick();
+                views.tick(!event.haveTime());
                 if (event.getServer().getTickCount() % 20 == 0) PortalServiceImpl.refreshLiveVolumes(event.getServer());
             }
         });

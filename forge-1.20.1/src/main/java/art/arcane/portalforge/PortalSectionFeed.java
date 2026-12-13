@@ -1,5 +1,7 @@
 package art.arcane.portalforge;
 
+import art.arcane.optics.stream.Brick;
+import com.mojang.logging.LogUtils;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -7,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
@@ -20,6 +23,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Shares destination data and chunk tickets between observers on the server thread. */
 final class PortalSectionFeed {
@@ -37,6 +45,41 @@ final class PortalSectionFeed {
     private final SimpleChannel channel;
     private final PortalKinetics kinetics = new PortalKinetics();
     private long revision;
+    private volatile Object registryEpoch = new Object();
+    private Object sampledEpoch;
+    private PortalSectionInput.Sampler sampler;
+    private long nextDiagnostic;
+    private boolean underPressure;
+
+    void invalidateRegistry() {
+        // ID mapping notifications may originate outside the server tick.
+        registryEpoch = new Object();
+    }
+
+    void unload(ServerLevel level, LevelChunk chunk) {
+        if (watches.isEmpty() || !leases.containsKey(new Lease(level, chunk.getPos()))) return;
+        var pos = chunk.getPos();
+        for (int y = level.getMinSection(); y < level.getMaxSection(); y++) {
+            var key = new PortalSection.Key(level.dimension().location(), SectionPos.asLong(pos.x, y, pos.z));
+            var watch = watches.get(key);
+            if (watch != null && watch.chunk == chunk) watch.invalidate();
+        }
+    }
+
+    void unload(ServerLevel level) {
+        if (watches.isEmpty()) return;
+        for (var it = demand.entrySet().iterator(); it.hasNext();) {
+            var entry = it.next();
+            entry.getValue().removeIf(key -> {
+                var watch = watches.get(key);
+                if (watch.lease.level() != level) return false;
+                detach(entry.getKey(), key);
+                send(entry.getKey(), new Drop(key));
+                return true;
+            });
+            if (entry.getValue().isEmpty()) it.remove();
+        }
+    }
 
     PortalSectionFeed(SimpleChannel channel) {
         this.channel = channel;
@@ -115,7 +158,14 @@ final class PortalSectionFeed {
         }
     }
 
-    void tick() {
+    void tick(boolean underPressure) {
+        this.underPressure = underPressure;
+        Object epoch = registryEpoch;
+        if (epoch != sampledEpoch) {
+            watches.values().forEach(Watch::invalidate);
+            closeSampler();
+            sampledEpoch = epoch;
+        }
         int remaining = Math.min(SECTION_BUDGET, watches.size());
         int first = Math.min(Math.min(remaining, SECTION_BUDGET / 2), firstCenters.size());
         for (int i = 0; i < first; i++) {
@@ -124,7 +174,7 @@ final class PortalSectionFeed {
             iterator.remove();
             var watch = watches.remove(key);
             watches.put(key, watch);
-            if (!capture(key, watch)) firstCenters.add(key);
+            if (!capture(key, watch, true)) firstCenters.add(key);
         }
         for (int i = first; i < remaining; i++) {
             var iterator = watches.entrySet().iterator();
@@ -133,20 +183,34 @@ final class PortalSectionFeed {
             var watch = entry.getValue();
             iterator.remove();
             watches.put(key, watch);
-            if (capture(key, watch)) firstCenters.remove(key);
+            if (capture(key, watch, firstCenters.contains(key))) firstCenters.remove(key);
         }
     }
 
-    private boolean capture(PortalSection.Key key, Watch watch) {
+    private boolean capture(PortalSection.Key key, Watch watch, boolean firstCenter) {
         var position = SectionPos.of(key.section());
         ServerLevel level = watch.lease.level();
         var chunk = level.getChunkSource().getChunkNow(position.x(), position.z());
+        if (watch.chunk != chunk) {
+            watch.invalidate();
+            watch.chunk = chunk;
+        }
         if (chunk == null) return false;
-        var brick = PortalSection.capture(level, chunk, position);
-        if (watch.section == null || !watch.section.brick().equals(brick)) {
-            watch.section = new PortalSection(key, ++revision, brick);
-            for (ServerPlayer player : watch.observers) {
-                send(player, watch.section);
+        if (sampler == null) sampler = new PortalSectionInput.Sampler();
+        var current = sampler.sample(level, chunk, position, watch.input);
+        if (watch.input != current) {
+            watch.cancelJob();
+            watch.input = current;
+        }
+        if (current != watch.applied) {
+            Brick brick = packForVisit(level, watch, current, firstCenter);
+            if (brick == null) return false;
+            watch.job = null;
+            watch.deferred = false;
+            watch.applied = current;
+            if (watch.section == null || !watch.section.brick().equals(brick)) {
+                watch.section = new PortalSection(key, ++revision, brick);
+                for (ServerPlayer player : watch.observers) send(player, watch.section);
             }
         }
         var motion = kinetics.capture(chunk, position);
@@ -156,6 +220,48 @@ final class PortalSectionFeed {
             watch.observers.forEach(player -> kinetics.send(player, frame));
         }
         return true;
+    }
+
+    private Brick packForVisit(ServerLevel level, Watch watch, PortalSectionInput current, boolean firstCenter) {
+        if (watch.applied != null && current.blocks() == watch.applied.blocks()) {
+            return current.lit(watch.section.brick());
+        }
+        if (watch.job != null && watch.job.isDone()) {
+            try {
+                return watch.job.get(0, TimeUnit.NANOSECONDS);
+            } catch (ExecutionException | CancellationException | TimeoutException failure) {
+                warn(failure);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        boolean firstVisible = watch.section == null;
+        if (!(firstVisible && firstCenter) && !watch.deferred && OpticsPortals.PACKING_WORKER.get()
+                && PortalPackingWorker.available()) {
+            try {
+                watch.job = PortalPackingWorker.offer(level, firstVisible, underPressure, current);
+                watch.deferred = true;
+                return null;
+            } catch (RuntimeException failure) {
+                warn(failure);
+            }
+        }
+        // A center is due now. Any other dirty watch can defer for just one ordinary visit.
+        watch.cancelJob();
+        return current.pack();
+    }
+
+    private void warn(Throwable failure) {
+        long now = System.nanoTime();
+        if (nextDiagnostic == 0 || now - nextDiagnostic >= 0) {
+            LogUtils.getLogger().warn("Falling back to server-thread portal packing", failure);
+            nextDiagnostic = now + TimeUnit.MINUTES.toNanos(1);
+        }
+    }
+
+    private void closeSampler() {
+        if (sampler != null) sampler.close();
+        sampler = null;
     }
 
     void forget(ServerPlayer player) {
@@ -171,6 +277,8 @@ final class PortalSectionFeed {
         for (Lease lease : leases.keySet()) {
             lease.level().getChunkSource().removeRegionTicket(TICKET, lease.pos(), 0, lease.pos());
         }
+        watches.values().forEach(Watch::invalidate);
+        closeSampler();
         demand.clear();
         watches.clear();
         firstCenters.clear();
@@ -196,6 +304,7 @@ final class PortalSectionFeed {
         Watch watch = watches.get(key);
         watch.observers.remove(player);
         if (watch.observers.isEmpty()) {
+            watch.invalidate();
             watches.remove(key);
             firstCenters.remove(key);
             Lease lease = watch.lease;
@@ -217,7 +326,25 @@ final class PortalSectionFeed {
         private final Lease lease;
         private final Set<ServerPlayer> observers = new HashSet<>();
         private PortalSection section;
+        private LevelChunk chunk;
+        private PortalSectionInput input;
+        private PortalSectionInput applied;
+        private Future<Brick> job;
+        private boolean deferred;
         private Map<Integer, PortalKinetics.Motion> motion = Map.of();
+
+        void cancelJob() {
+            if (job != null) job.cancel(false);
+            job = null;
+        }
+
+        void invalidate() {
+            cancelJob();
+            chunk = null;
+            input = null;
+            applied = null;
+            deferred = false;
+        }
 
         private Watch(Lease lease) {
             this.lease = lease;
