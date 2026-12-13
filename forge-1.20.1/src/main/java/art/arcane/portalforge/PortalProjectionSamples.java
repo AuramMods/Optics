@@ -44,7 +44,7 @@ record PortalProjectionSamples(Matrix3f fromUv, Matrix3f toUv, int gridX, int gr
             style.history().resolved(style, view.quality().ratio() < 1 || Double.isFinite(view.quality().maximumHz())), capture == null ? null : capture.previous(),
             style.packEffect(), displayTime, capture == null ? displayTime : displayTime - capture.age(), view.volumeToPixel(),
             capture == null ? null : capture.recordedVolume(), view.root().volume() == null ? null : view.root().volume().volume(),
-            capture != null && style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED);
+            capture != null && view.root().cameraBlock() == null && style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED);
     }
 
     void write(FloatBuffer out) {

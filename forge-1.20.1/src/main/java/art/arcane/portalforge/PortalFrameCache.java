@@ -152,14 +152,18 @@ final class PortalFrameCache implements AutoCloseable {
 
     Binding select(BlissPortalMask.View view, BlissPortalTerrain.Destination scene, float jitterX, float jitterY) {
         var sampling = view.quality();
-        var geometry = view.uvToPixel();
         var source = view.root().source().id();
         var style = PortalStyleScreen.preview(source, ClientPortalViews.style(source));
         boolean limited = sampling.ratio() < 1 || Double.isFinite(sampling.maximumHz());
         var history = style.history().resolved(style, limited);
         boolean temporal = history.enabled();
         if (!temporal && sampling.ratio() >= 1 && Double.isInfinite(sampling.maximumHz())) return null;
-        boolean surfaceLock = style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED && (geometry != null || view.volumeToPixel() != null);
+        // A fixed lens has no parallax. Both hold modes replay the recorded pixel
+        // for the same optical ray, including sky and each face of a spatial display.
+        boolean camera = view.root().cameraBlock() != null;
+        var cameraPixels = camera ? destinationToPixel(scene, jitterX, jitterY) : null;
+        var geometry = camera ? projectedDirections(cameraPixels) : view.uvToPixel();
+        boolean surfaceLock = camera || style.hold() == PortalRenderStyle.Hold.SURFACE_LOCKED && (geometry != null || view.volumeToPixel() != null);
         if (surfaceLock && geometry != null && Math.abs(geometry.determinant()) < 1e-6F) return null;
 
         var bounds = view.bounds();
@@ -183,7 +187,7 @@ final class PortalFrameCache implements AutoCloseable {
         boolean due = image.schedule.clock.due(frame, nanos, sampling.ratio(), sampling.maximumHz());
         boolean visibleLastFrame = image.lastSeen == frame - 1;
         image.lastSeen = frame;
-        if (surfaceLock && view.volumeToPixel() != null && volumeFaces == 0) volumeFaces = allocate(GL_R32UI);
+        if (surfaceLock && !camera && view.volumeToPixel() != null && volumeFaces == 0) volumeFaces = allocate(GL_R32UI);
         if (image.valid && visibleLastFrame && !due && image.depthClip == scene.depthClip()) {
             held++;
             image.holds++;
@@ -224,8 +228,7 @@ final class PortalFrameCache implements AutoCloseable {
         image.volumeToPixel = view.volumeToPixel();
         image.eye = scene.eye();
         image.depthClip = scene.depthClip();
-        image.destinationToPixel = new Matrix4f().translation(width * (scale + jitterX) * 0.5F, height * (scale + jitterY) * 0.5F, 0)
-            .scale(width * scale * 0.5F, height * scale * 0.5F, 1).mul(scene.projection());
+        image.destinationToPixel = camera ? cameraPixels : destinationToPixel(scene, jitterX, jitterY);
         image.writtenFrame = frame;
         image.pending = true;
         writing = true;
@@ -250,12 +253,20 @@ final class PortalFrameCache implements AutoCloseable {
         return new Previous(image.previousBounds, map, image.previousInterval, rayMap(image.previousDestinationToPixel, image.previousEye, scene));
     }
 
+    private Matrix4f destinationToPixel(BlissPortalTerrain.Destination scene, float jitterX, float jitterY) {
+        return new Matrix4f().translation(width * (scale + jitterX) * 0.5F, height * (scale + jitterY) * 0.5F, 0)
+            .scale(width * scale * 0.5F, height * scale * 0.5F, 1).mul(scene.projection());
+    }
+
+    private static Matrix3f projectedDirections(Matrix4f m) {
+        return new Matrix3f(m.m00(), m.m01(), m.m03(), m.m10(), m.m11(), m.m13(), m.m20(), m.m21(), m.m23());
+    }
+
     private static RayMap rayMap(Matrix4f recorded, Vec3d eye, BlissPortalTerrain.Destination scene) {
         var delta = scene.eye().subtract(eye);
         var offset = recorded.transform(new Vector4f((float) delta.x(), (float) delta.y(), (float) delta.z(), 1));
         var deltaSource = scene.rasterBasis().transform(new Vector3f((float) delta.x(), (float) delta.y(), (float) delta.z()));
-        var direction = new Matrix3f(recorded.m00(), recorded.m01(), recorded.m03(), recorded.m10(), recorded.m11(),
-            recorded.m13(), recorded.m20(), recorded.m21(), recorded.m23()).mul(scene.rasterBasis().invert(new Matrix3f()));
+        var direction = projectedDirections(recorded).mul(scene.rasterBasis().invert(new Matrix3f()));
         return new RayMap(direction, new Vector3f(offset.x, offset.y, offset.w), deltaSource);
     }
 

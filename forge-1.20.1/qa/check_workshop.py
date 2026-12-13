@@ -108,6 +108,10 @@ elif args.scene == "viewer":
         im=Image.open(args.work/"minecraft/bliss-frames"/(frame+".png")).convert("RGB")
         r,g,b=im.getpixel((int(x*im.width),int(.35*im.height)))
         assert (b>r and g>r*2) if frame=="viewer-aimed" else (b>g*2 and r>g), (frame,r,g,b)
+    # Turn toward the display while the same camera image is held for 100 seconds.
+    with Image.open(args.work / "minecraft/bliss-frames/viewer-held-angle.png") as image:
+        r, g, b = image.convert("RGB").getpixel((image.width // 2, image.height // 2))
+        assert b > 2 * g and r > g, ("held camera stripe", r, g, b)
     with Image.open(args.work / "minecraft/bliss-frames/viewer-floor.png") as image:
         floor = image.convert("RGB")
         for u in (.42, .50, .58):
