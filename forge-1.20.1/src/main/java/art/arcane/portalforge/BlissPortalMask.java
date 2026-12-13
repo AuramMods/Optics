@@ -138,7 +138,7 @@ public final class BlissPortalMask implements AutoCloseable {
                     }
                     var path = Path.enter(null, root, eye);
                     var quality = quality(root, path, aperture, projected, PortalSampling.NATIVE);
-                    if (root.volume() != null && root.workshop() != null && root.workshop().portal().kind() == art.arcane.portalforge.api.AuthoredPortal.Kind.MIRROR) {
+                    if (root.faceted()) {
                         var portal = root.workshop().portal();
                         for (var facet : MirrorSurface.of(portal.blueprint())) {
                             if (nextView >= maxContextRows) break;
@@ -450,7 +450,7 @@ public final class BlissPortalMask implements AutoCloseable {
             if (!link.inactive() && !ready.test(link)) continue;
             var step = Path.enter(parent.path(), link, eye);
             var sampling = quality(link, step, aperture, projected, childCeiling);
-            if (link.volume() != null && link.mirror() && !link.inactive() && link.workshop() != null) {
+            if (link.faceted()) {
                 var portal = link.workshop().portal();
                 for (var facet : MirrorSurface.of(portal.blueprint())) {
                     if (nextView >= layerEnd) break;
@@ -940,7 +940,7 @@ public final class BlissPortalMask implements AutoCloseable {
             float offset = normal.dot(point);
             if (parentScene == null) return new Vector4f(normal, offset);
             // An unfolded ray crosses this plane at dot(plane.xyz, ray) * distance = plane.w.
-            if (parentScene.rasterBasis() == parentScene.sourceRotation()) parentScene.sourceRotation().transform(normal);
+            if (!parentScene.throughCamera()) parentScene.sourceRotation().transform(normal);
             else parentScene.rasterBasis().normal(new Matrix3f()).transform(normal);
             return new Vector4f(normal, offset / parentScene.sourceToDestinationScale());
         }
@@ -956,7 +956,7 @@ public final class BlissPortalMask implements AutoCloseable {
      * An endpoint's opening relative to the eye. U runs along {@code t}, V along {@code u}, and {@code n} faces out.
      * A volume's aperture is its box: centred at {@code (x, y, z)} with world axes and half extents.
      */
-    private record Aperture(float x, float y, float z, float tx, float ty, float tz, float ux, float uy, float uz,
+    record Aperture(float x, float y, float z, float tx, float ty, float tz, float ux, float uy, float uz,
                             float nx, float ny, float nz, float halfWidth, float halfHeight, float halfDepth,
                             float amplitude, float speed, ShapeDescriptor shape, float seed, int id, VolumePortal volume, art.arcane.portalforge.api.PortalBlueprint blueprint) {
         static Aperture of(PortalViews.Root root, Vec3 eye, int id) {

@@ -2,6 +2,7 @@ package art.arcane.portalforge;
 
 import art.arcane.optics.math.Vec3d;
 import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.FrustumIntersection;
@@ -76,7 +77,7 @@ final class PortalShadowAtlas implements AutoCloseable {
         var opening = view.root().target().opening();
         var anchor = path.focus();
         var region = new Region(opening.dimension(), cell(anchor.x()), cell(anchor.y()), cell(anchor.z()),
-            (int) Math.round(azimuth / SUN_STEP) & (SUN_STEPS - 1), (int) Math.round(elevation / SUN_STEP));
+            (int) Math.round(azimuth / SUN_STEP) & (SUN_STEPS - 1), (int) Math.round(elevation / SUN_STEP), view.root().cameraBlock());
         var tile = regions.get(region);
         if (tile == null) {
             tile = allocate(region);
@@ -213,8 +214,7 @@ final class PortalShadowAtlas implements AutoCloseable {
                 float z = (float) (section.minBlockZ() - anchor.z());
                 if (!tile.frustum.testAab(x, y, z, x + 16, y + 16, z + 16)) continue;
                 glUniform3f(casterGeometry.sectionOffset(), x, y, z);
-                glBindVertexArray(mesh.vao());
-                glDrawElements(GL_TRIANGLES, mesh.indices(), GL_UNSIGNED_INT, 0L);
+                mesh.drawWithoutCamera(tile.region.camera());
             }
         } finally {
             if (conditionalQuery != 0) glEndConditionalRender();
@@ -355,7 +355,7 @@ final class PortalShadowAtlas implements AutoCloseable {
 
     private record Revision(long near, long voxy) {}
 
-    private record Region(ResourceLocation world, int x, int y, int z, int azimuth, int elevation) {
+    private record Region(ResourceLocation world, int x, int y, int z, int azimuth, int elevation, BlockPos camera) {
         Vec3d anchor() {
             return new Vec3d((x + 0.5) * CELL_BLOCKS, (y + 0.5) * CELL_BLOCKS, (z + 0.5) * CELL_BLOCKS);
         }

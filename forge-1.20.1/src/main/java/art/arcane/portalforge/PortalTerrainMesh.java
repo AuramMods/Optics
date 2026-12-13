@@ -26,6 +26,7 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -40,7 +41,9 @@ import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Immutable inputs for the asynchronous build of a single section and its one-block halo. */
@@ -104,7 +107,14 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     record Rotor(BlockState state, BlockPos position, int light) {}
 
-    record Built(ByteBuffer vertices, ByteBuffer translucents, List<Rotor> rotors) {}
+    record IndexRange(int first, int end) {}
+
+    record Built(ByteBuffer vertices, ByteBuffer translucents, List<Rotor> rotors,
+                 Map<BlockPos, IndexRange> opaqueCameras, Map<BlockPos, IndexRange> translucentCameras) {}
+
+    private static int indexCount(Vertices vertices) {
+        return vertices.buffer.position() / (STRIDE * 4) * 6;
+    }
 
     record BuiltActor(ByteBuffer vertices, float radius) {}
 
@@ -125,6 +135,8 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
         var vertices = new Vertices();
         var translucents = new Vertices();
         var rotors = new ArrayList<Rotor>();
+        var opaqueCameras = new HashMap<BlockPos, IndexRange>();
+        var translucentCameras = new HashMap<BlockPos, IndexRange>();
         var pose = new PoseStack();
         var position = new BlockPos.MutableBlockPos();
         var random = RandomSource.create(0);
@@ -134,7 +146,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
                         position.set(center.minBlockX() + x, center.minBlockY() + y, center.minBlockZ() + z);
-                        BlockState state = getBlockState(position);
+                        BlockState state = streamedState(position);
                         var fluid = state.getFluidState();
                         if (!fluid.isEmpty()) {
                             if (fluid.is(FluidTags.WATER)) {
@@ -158,6 +170,9 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                         if (state.getRenderShape() != RenderShape.MODEL) {
                             continue;
                         }
+                        boolean camera = state.getBlock() instanceof PortalCameraBlock;
+                        int opaqueStart = camera ? indexCount(vertices) : 0;
+                        int translucentStart = camera ? indexCount(translucents) : 0;
                         vertices.material = opaqueMaterial(state);
                         var model = renderer.getBlockModel(state);
                         ModelData data = model.getModelData(this, position, state, ModelData.EMPTY);
@@ -172,10 +187,18 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
                             }
                         }
                         pose.popPose();
+                        if (camera) {
+                            var block = position.immutable();
+                            if (indexCount(vertices) > opaqueStart)
+                                opaqueCameras.put(block, new IndexRange(opaqueStart, indexCount(vertices)));
+                            if (indexCount(translucents) > translucentStart)
+                                translucentCameras.put(block, new IndexRange(translucentStart, indexCount(translucents)));
+                        }
                     }
                 }
             }
-            return new Built(vertices.buffer.flip(), translucents.buffer.flip(), List.copyOf(rotors));
+            return new Built(vertices.buffer.flip(), translucents.buffer.flip(), List.copyOf(rotors),
+                Map.copyOf(opaqueCameras), Map.copyOf(translucentCameras));
         } finally {
             ModelBlockRenderer.clearCache();
         }
@@ -336,10 +359,17 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
         return ViewStreamLimits.brickCellIndex(position.getX() & 15, position.getY() & 15, position.getZ() & 15);
     }
 
-    @Override
-    public BlockState getBlockState(BlockPos position) {
+    private BlockState streamedState(BlockPos position) {
         var section = section(position);
         return Block.stateById(section == null ? 0 : section.brick().paletteIdAt(cell(position)));
+    }
+
+    @Override
+    public BlockState getBlockState(BlockPos position) {
+        // Keep faces beside a housing in the shared capture mesh. Other feeds draw the
+        // housing over them, while its own lens can see the floor and walls right up to it.
+        var state = streamedState(position);
+        return state.getBlock() instanceof PortalCameraBlock ? Blocks.AIR.defaultBlockState() : state;
     }
 
     @Override

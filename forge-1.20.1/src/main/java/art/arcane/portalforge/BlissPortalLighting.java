@@ -24,7 +24,7 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
-    private static final int COLUMNS = 37 + PortalProjectionSamples.COLUMNS + 1;
+    private static final int COLUMNS = 37 + PortalProjectionSamples.COLUMNS + 4;
     private static final int INITIAL_ROWS = PortalViews.MAX_ROOTS + 1;
     private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
@@ -239,13 +239,18 @@ public final class BlissPortalLighting implements AutoCloseable {
         var eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         var eyeOffset = new Vector3f((float) (path.eye().x() - eye.x), (float) (path.eye().y() - eye.y),
             (float) (path.eye().z() - eye.z));
+        boolean camera = candidate.root().cameraBlock() != null;
+        int cameraScreen = parent != null && parent.cameraScreen() != 0 ? parent.cameraScreen() : camera ? candidate.id() : 0;
+        // Geometry has a screen homography, whereas lighting normals use a rigid rotation.
+        var rayCorrection = cameraScreen == 0 ? null
+            : path.sourceRotation().mul(path.rasterBasis().invert(new Matrix3f()), new Matrix3f());
         current[candidate.id()] = new Context(state.fog().color(), state.fog().end(), state.sky().color(),
             state.lighting().skyFactor(), sun, state.dimension().hasSkyLight(), state.world().ambientLight(),
             path.sourceToDestinationScale(), state.sky().rain(), state.lighting().blockTint(), state.fog().start(), false,
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
             path.sourceRotation(), sharesSky, lights, rf, vapor, weather, visibleStyle.grade(),
-            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], samples, eyeOffset);
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], samples, eyeOffset, rayCorrection, cameraScreen, camera);
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -286,7 +291,7 @@ public final class BlissPortalLighting implements AutoCloseable {
         int kind = candidate.root().mirror() ? 2 : 1;
         current[candidate.id()] = new Context(BLACK, 0, BLACK, 0, new Vector3f(), false, 0, 1, 0, BLACK, 0,
             true, candidate.path().key(), 0, null, candidate.parentId(), candidate.entryPlane(), 0, null,
-            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind, null, null, null);
+            false, null, null, null, null, PortalRenderStyle.Grade.IDENTITY, (float) candidate.footprint().coverage(), 0, kind, null, null, null, null, 0, false);
     }
 
     void publish(BlissPortalMask mask) {
@@ -466,7 +471,8 @@ public final class BlissPortalLighting implements AutoCloseable {
                            float sunElevation, PortalShadowAtlas.Sample shadow, int parent, Vector4f entryPlane,
                            int atmosphere, Matrix3f toSource, boolean sharesSky, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
                            PortalVaporLighting.Sample vapor, Vector4f weather, PortalRenderStyle.Grade grade,
-                           float coverage, float instability, int kind, PortalFrameCache.Binding capture, PortalProjectionSamples samples, Vector3f eyeOffset) {
+                           float coverage, float instability, int kind, PortalFrameCache.Binding capture, PortalProjectionSamples samples, Vector3f eyeOffset,
+                           Matrix3f rayCorrection, int cameraScreen, boolean camera) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -567,6 +573,13 @@ public final class BlissPortalLighting implements AutoCloseable {
             } else samples.write(row);
             if (eyeOffset == null) row.put(0).put(0).put(0).put(0);
             else row.put(eyeOffset.x).put(eyeOffset.y).put(eyeOffset.z).put(0);
+            if (rayCorrection == null) {
+                for (int i = 0; i < 12; i++) row.put(0);
+            } else {
+                row.put(rayCorrection.m00()).put(rayCorrection.m01()).put(rayCorrection.m02()).put(cameraScreen);
+                row.put(rayCorrection.m10()).put(rayCorrection.m11()).put(rayCorrection.m12()).put(camera ? 1 : 0);
+                row.put(rayCorrection.m20()).put(rayCorrection.m21()).put(rayCorrection.m22()).put(0);
+            }
         }
 
         private static void writePathBits(FloatBuffer row, long bits) {

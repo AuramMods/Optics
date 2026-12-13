@@ -108,6 +108,12 @@ elif args.scene == "viewer":
         im=Image.open(args.work/"minecraft/bliss-frames"/(frame+".png")).convert("RGB")
         r,g,b=im.getpixel((int(x*im.width),int(.35*im.height)))
         assert (b>r and g>r*2) if frame=="viewer-aimed" else (b>g*2 and r>g), (frame,r,g,b)
+    with Image.open(args.work / "minecraft/bliss-frames/viewer-floor.png") as image:
+        floor = image.convert("RGB")
+        for u in (.42, .50, .58):
+            for v in (.40, .52, .64):
+                r, g, b = floor.getpixel((int(u * floor.width), int(v * floor.height)))
+                assert min(r, b) > 1.35 * g, ("floor beneath lens", u, v, r, g, b)
 else:
     from PIL import Image
     for shape in ("cubic","parabolic","volumetric"):

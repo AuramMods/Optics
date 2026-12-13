@@ -3,6 +3,7 @@ package art.arcane.portalforge;
 import com.mojang.logging.LogUtils;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -124,8 +125,8 @@ final class PortalTerrainCache implements AutoCloseable {
             if (job.inputs().current(job.key())) {
                 try {
                     var built = job.build().join();
-                    GpuMesh mesh = built.vertices().hasRemaining() ? upload(built.vertices()) : null;
-                    GpuMesh translucent = built.translucents().hasRemaining() ? upload(built.translucents()) : null;
+                    GpuMesh mesh = built.vertices().hasRemaining() ? upload(built.vertices(), false, built.opaqueCameras()) : null;
+                    GpuMesh translucent = built.translucents().hasRemaining() ? upload(built.translucents(), false, built.translucentCameras()) : null;
                     removeTranslucent(job.key());
                     if (translucent != null) translucents.put(job.key(), translucent);
                     replace(job.key(), new Resident(job.inputs(), mesh, built.rotors(), true));
@@ -245,6 +246,10 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     private GpuMesh upload(ByteBuffer source, boolean animated) {
+        return upload(source, animated, Map.of());
+    }
+
+    private GpuMesh upload(ByteBuffer source, boolean animated, Map<BlockPos, PortalTerrainMesh.IndexRange> cameras) {
         int stride = animated ? PortalBogeyMotion.STRIDE : PortalTerrainMesh.STRIDE;
         if (source.remaining() % (stride * 4) != 0) {
             throw new IllegalStateException("Portal block geometry must contain complete quads");
@@ -275,7 +280,7 @@ final class PortalTerrainCache implements AutoCloseable {
             for (int i = 0; i < 4; i++) attribute(6 + i, 3, GL_FLOAT, false, stride, 32 + i * 12);
             attribute(10, 2, GL_FLOAT, false, stride, 80);
         }
-        return new GpuMesh(vao, vbo, quads * 6);
+        return new GpuMesh(vao, vbo, quads * 6, cameras);
     }
 
     private void bindIndices(int quads) {
@@ -333,7 +338,19 @@ final class PortalTerrainCache implements AutoCloseable {
         indexQuads = 0;
     }
 
-    record GpuMesh(int vao, int vbo, int indices) {
+    record GpuMesh(int vao, int vbo, int indices, Map<BlockPos, PortalTerrainMesh.IndexRange> cameras) {
+        void drawWithoutCamera(BlockPos lens) {
+            glBindVertexArray(vao);
+            var skip = lens == null || cameras.isEmpty() ? null : cameras.get(lens);
+            if (skip == null) {
+                glDrawElements(GL_TRIANGLES, indices, GL_UNSIGNED_INT, 0L);
+                return;
+            }
+            if (skip.first() > 0) glDrawElements(GL_TRIANGLES, skip.first(), GL_UNSIGNED_INT, 0L);
+            if (skip.end() < indices) glDrawElements(GL_TRIANGLES, indices - skip.end(), GL_UNSIGNED_INT,
+                (long) skip.end() * Integer.BYTES);
+        }
+
         void release() {
             glDeleteVertexArrays(vao);
             glDeleteBuffers(vbo);

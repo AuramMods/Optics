@@ -37,7 +37,7 @@ An ellipsoid uses the fitted surface mesh for coverage and up to 26 tangent plan
 
 ![Cube faces and curved mirror approximation](qa/evidence/workshop/mirrors.jpg)
 
-**Viewer** gives you a camera bearing that viewer's ID. Place it while facing the desired scene. The optical origin is the block center, with a 70° vertical camera field of view. The lens model indicates the nearest block direction, while the view retains your exact yaw and pitch. Wand-click the camera to aim again. Walking sideways past a planar viewer leaves the same subject at the center of its display. A spatial viewer orients the display toward the observer within its shaped silhouette.
+**Viewer** gives you a camera bearing that viewer's ID. Place it while facing the desired scene. The optical origin is the block center, with a 70° vertical camera field of view. The lens model indicates the nearest block direction, while the view retains your exact yaw and pitch. Wand-click the camera to aim again. The picture stays anchored to the display as you walk around it. Spatial viewers use fixed display planes on their faces. A camera omits its own housing from its feed, so a lens aimed down can see the block directly beneath it.
 
 Mine the camera in creative to recover the binding. The viewer goes dark until placement. **Recover camera** in the viewer controls replaces a lost item. Placing another copy redirects that viewer to the new camera. An old housing or a camera for a deleted viewer can serve as a generic block.
 

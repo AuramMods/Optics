@@ -2,6 +2,8 @@ package art.arcane.portalforge;
 
 import art.arcane.optics.math.Box;
 import art.arcane.optics.portal.PortalDefinition;
+import art.arcane.portalforge.api.AuthoredPortal;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -207,6 +209,14 @@ final class PortalViews {
             if (workshop == null) return target.sceneBlock(tick);
             var center = PortalPose.of(target,tick).center;
             return net.minecraft.core.BlockPos.containing(center.x,center.y,center.z);
+        }
+
+        BlockPos cameraBlock() {
+            return workshop != null && workshop.portal().camera() != null ? workshop.portal().camera().pos() : null;
+        }
+
+        boolean faceted() {
+            return volume != null && workshop != null && (workshop.portal().kind() == AuthoredPortal.Kind.MIRROR || cameraBlock() != null);
         }
 
         boolean inactive() { return workshop != null && workshop.inactive(); }

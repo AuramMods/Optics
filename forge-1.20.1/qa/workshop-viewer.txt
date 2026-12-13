@@ -49,6 +49,13 @@ server optics_editor_qa objects
 server tp @p 16.5 101 22.5 180 0
 wait 4
 capture viewer-aimed
+server setblock 48 102 17 minecraft:magenta_concrete
+server tp @p 48.5 105 17.5 0 90
+wait 1
+server optics_editor_qa useBlock 48 103 17
+server tp @p 16.5 101 22.5 180 0
+wait 5
+capture viewer-floor
 server tp @p 48.5 101 15.5 0 0
 wait 1
 server optics_editor_qa mineBlock 48 103 17

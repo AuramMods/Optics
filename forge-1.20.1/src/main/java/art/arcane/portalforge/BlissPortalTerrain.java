@@ -11,10 +11,12 @@ import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 
@@ -339,7 +341,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             glUniform1i(terrain.geometry().rotating(), 0);
             glUniform3f(terrain.geometry().sectionOffset(), x, y, z);
             glUniform4f(terrain.geometry().exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(), distance);
-            draw(mesh);
+            mesh.drawWithoutCamera(candidate.root().cameraBlock());
             draws++;
         }
         if (bound) {
@@ -368,11 +370,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
         glUniformMatrix3fv(terrain.sourceRotation(), false, path.sourceRotation().get(stack.mallocFloat(9)));
         glUniformMatrix3fv(terrain.viewRotation(), false, path.viewRotation().get(stack.mallocFloat(9)));
         glUniform1i(terrain.depthClip(), path.depthClip() ? 1 : 0);
-    }
-
-    private static void draw(PortalTerrainCache.GpuMesh mesh) {
-        glBindVertexArray(mesh.vao());
-        glDrawElements(GL_TRIANGLES, mesh.indices(), GL_UNSIGNED_INT, 0L);
     }
 
     public void prepareViews() {
@@ -515,6 +512,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
      */
     record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
                                Matrix3f sourceRotation, Matrix3f rasterBasis, Matrix3f viewRotation, Vec3d focus, boolean depthClip) {
+        boolean throughCamera() {
+            // Rigid portal and mirror paths share one matrix for rays and normals.
+            return rasterBasis != sourceRotation;
+        }
+
         boolean reversesWinding() {
             return rasterBasis.determinant() < 0;
         }
@@ -525,12 +527,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var parent = candidate.parentScene();
             var eye = parent == null ? rootEye : parent.eye();
             double time = ClientPortalViews.animationTime();
+            if (root.cameraBlock() != null) return viewer(candidate, projectionView, view, parent);
             if (root.workshop() != null && root.workshop().facet() != null)
                 return reflectSurface(root.workshop(),eye,projectionView,view,parent);
             var source = PortalPose.of(root.source(), time);
             var target = root.mirror() ? source : PortalPose.of(root.target(), time);
-            if (root.workshop() != null && root.workshop().portal().camera() != null)
-                return viewer(root,source,eye,projectionView,view,parent,candidate.path().front());
             var link = PortalPose.link(root.source(), source, root.target(), target, candidate.path().front());
             // The view matrices map destination directions back to the source, the inverse of the link rotation.
             var inverse = link.rotation().transpose(new org.joml.Matrix3d());
@@ -541,7 +542,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var raster = new Matrix4f(parent == null ? projectionView : parent.projection())
                 .mul(new Matrix4f(rotation)).scale(1.0F / scale);
             // A fixed display skews rays toward its optical center but lighting still needs an orthogonal frame.
-            var rasterBasis = parent != null && parent.rasterBasis() != parent.sourceRotation()
+            var rasterBasis = parent != null && parent.throughCamera()
                 ? parent.rasterBasis().mul(rotation,new Matrix3f()) : rotation;
             if (parent != null) {
                 parent.sourceRotation().mul(rotation, rotation);
@@ -589,72 +590,73 @@ public final class BlissPortalTerrain implements AutoCloseable {
             var matrix = new Matrix4f().reflection((float)n.x,(float)n.y,(float)n.z,0);
             var rotation = new Matrix3f(matrix);
             var raster = new Matrix4f(parent == null ? projection : parent.projection()).mul(matrix);
-            var basis = parent != null && parent.rasterBasis() != parent.sourceRotation()
+            var basis = parent != null && parent.throughCamera()
                 ? parent.rasterBasis().mul(rotation, new Matrix3f()) : rotation;
             if (parent != null) parent.sourceRotation().mul(rotation, rotation);
             return new Destination(reflected,plane,normal.multiply(side >= 0 ? -1 : 1),
                 parent == null ? 1 : parent.sourceToDestinationScale(), raster,rotation,basis,new Matrix3f(view).mul(rotation),plane,false);
         }
 
-        /** Map the fixed camera frustum onto the entrance plane. Translating the observer changes the
-         * screen-space quadrilateral, but the middle of the display still sees along the camera lens. */
-        private static Destination viewer(PortalViews.Root root, PortalPose surface, Vec3d eye,
-                                          Matrix4fc projection, Matrix4fc view, Destination parent, boolean front) {
-            var camera = root.workshop().portal().camera();
-            var forward = net.minecraft.world.phys.Vec3.directionFromRotation(camera.pitch(),camera.yaw());
-            var right = net.minecraft.world.phys.Vec3.directionFromRotation(0,camera.yaw()+90);
+        /** Project one fixed 70-degree camera image onto the same plane used by the display mask. */
+        private static Destination viewer(BlissPortalMask.View candidate, Matrix4fc projection, Matrix4fc view, Destination parent) {
+            var workshop = candidate.root().workshop();
+            var camera = workshop.portal().camera();
+            var forward = Vec3.directionFromRotation(camera.pitch(), camera.yaw());
+            var right = Vec3.directionFromRotation(0, camera.yaw() + 90);
             var up = right.cross(forward);
-            var centerRay = new org.joml.Vector3d(surface.center).sub(eye.x(),eye.y(),eye.z());
-            double distance = Math.max(0.05,centerRay.length());
-            // 70-degree vertical camera, square pixels. Scale all three columns equally for metric center depth.
-            double halfFov = Math.tan(Math.toRadians(35));
-            float lateral = (float)(surface.halfHeight/(distance*halfFov));
-            var cameraBasis = new Matrix3f((float)right.x,(float)right.y,(float)right.z,
-                (float)up.x,(float)up.y,(float)up.z,(float)forward.x,(float)forward.y,(float)forward.z).transpose();
-            var t = surface.tangent;
-            var u = surface.up;
-            var displayNormal = surface.normal;
-            if (root.volume() != null) {
-                // A spatial display has no single front. Face the observer, keeping the authored up axis
-                // unless it is parallel to the viewing ray. At the optical center use the actual sightline.
-                var screenForward = new org.joml.Vector3d(centerRay);
-                if (screenForward.lengthSquared() < 1e-8) {
-                    var sight = view.positiveZ(new org.joml.Vector3f()).negate();
-                    screenForward.set(sight.x,sight.y,sight.z);
-                }
-                screenForward.normalize();
-                var vertical = Math.abs(screenForward.dot(surface.up)) < 0.999 ? surface.up : surface.normal;
-                t = screenForward.cross(vertical,new org.joml.Vector3d()).normalize();
-                u = t.cross(screenForward,new org.joml.Vector3d());
-                displayNormal = screenForward.negate(new org.joml.Vector3d());
-                var portal = root.workshop().portal();
-                var blueprint = portal.blueprint();
-                var upLocal = portal.pose().localVector(new net.minecraft.world.phys.Vec3(u.x,u.y,u.z));
-                var marker = blueprint.markers();
-                double halfHeight = blueprint.ellipsoid() == null
-                    ? (Math.abs(upLocal.x)*marker.sizeX()+Math.abs(upLocal.y)*marker.sizeY()+Math.abs(upLocal.z)*marker.sizeZ())*0.5
-                    : blueprint.ellipsoid().support(upLocal).subtract(blueprint.localCenter()).dot(upLocal);
-                lateral = (float)(halfHeight / (Math.max(distance,halfHeight)*halfFov));
-                centerRay.set(screenForward).mul(distance);
-                front = true;
+            var lens = new Matrix3f().setColumn(0, right.toVector3f()).setColumn(1, up.toVector3f())
+                .setColumn(2, forward.toVector3f()).transpose();
+
+            var aperture = candidate.aperture();
+            var centerRay = new Vector3f(aperture.x(), aperture.y(), aperture.z());
+            var horizontal = new Vector3f(aperture.tx(), aperture.ty(), aperture.tz());
+            var vertical = new Vector3f(aperture.ux(), aperture.uy(), aperture.uz());
+            var normal = new Vector3f(aperture.nx(), aperture.ny(), aperture.nz());
+            float halfHeight = aperture.halfHeight();
+            var facet = workshop.facet();
+            if (facet != null) {
+                var pose = workshop.portal().pose();
+                var boundsCenter = facet.min.add(facet.max).scale(0.5);
+                var offset = boundsCenter.subtract(workshop.portal().blueprint().localCenter());
+                centerRay.add(pose.worldVector(offset).toVector3f());
+                // Use authored local axes on each face, including after a workshop object is rotated.
+                var localUp = Math.abs(facet.normal.y) > 0.99 ? new Vec3(0, 0, -1) : new Vec3(0, 1, 0);
+                var localRight = localUp.cross(facet.normal).normalize();
+                localUp = facet.normal.cross(localRight);
+                normal = pose.worldVector(facet.normal).toVector3f();
+                horizontal = pose.worldVector(localRight).toVector3f();
+                vertical = pose.worldVector(localUp).toVector3f();
+                var half = facet.max.subtract(facet.min).scale(0.5);
+                halfHeight = (float) (Math.abs(localUp.x) * half.x + Math.abs(localUp.y) * half.y + Math.abs(localUp.z) * half.z);
             }
-            var center = new org.joml.Vector3f((float)(centerRay.x/distance),(float)(centerRay.y/distance),(float)(centerRay.z/distance));
-            var display = new Matrix3f().setColumn(0,new org.joml.Vector3f((float)t.x,(float)t.y,(float)t.z).mul(front ? lateral : -lateral))
-                .setColumn(1,new org.joml.Vector3f((float)u.x,(float)u.y,(float)u.z).mul(lateral)).setColumn(2,center);
-            var project = display.mul(cameraBasis,new Matrix3f());
-            var raster = new Matrix4f(parent == null ? projection : parent.projection()).mul(new Matrix4f(project));
+            // Bobbing can translate the observer's model-view matrix. Project the physical
+            // screen from that eye, then remove the translation from the fixed lens itself.
+            var observerOffset = new Vector3f();
+            if (parent == null || !parent.throughCamera()) {
+                view.origin(observerOffset);
+                if (parent != null) parent.sourceRotation().transformTranspose(observerOffset).mul(parent.sourceToDestinationScale());
+            }
+            centerRay.sub(observerOffset);
+            boolean front = centerRay.dot(normal) <= 0;
+            if (!front) horizontal.negate();
+            // A camera ray (u, v, 1) must land at a fixed physical point on the display.
+            float distance = Math.max(0.001F, centerRay.length());
+            float lateral = halfHeight / (distance * (float)Math.tan(Math.toRadians(35)));
+            var display = new Matrix3f().setColumn(0, new Vector3f(horizontal).mul(lateral))
+                .setColumn(1, new Vector3f(vertical).mul(lateral)).setColumn(2, centerRay.div(distance));
+            var project = display.mul(lens);
+            var raster = new Matrix4f(parent == null ? projection : parent.projection()).translate(observerOffset).mul(new Matrix4f(project));
+            // A fitted ellipse may have skew texture axes. Normals still require an orthonormal frame.
+            if (front) normal.negate();
+            vertical = new Vector3f(horizontal).cross(normal).normalize();
+            var rotation = new Matrix3f().setColumn(0, horizontal).setColumn(1, vertical).setColumn(2, normal).mul(lens);
+            if (parent != null) parent.sourceRotation().mul(rotation, rotation);
             var origin = camera.center();
-            var pos = new Vec3d(origin.x,origin.y,origin.z);
-            // Skip the full unit camera housing along all forward camera rays.
-            var normal = new Vec3d(-forward.x,-forward.y,-forward.z);
-            var clip = pos.subtract(normal.multiply(0.87));
-            var rotation = new Matrix3f().setColumn(0,new org.joml.Vector3f((float)t.x,(float)t.y,(float)t.z).mul(front ? 1 : -1))
-                .setColumn(1,new org.joml.Vector3f((float)u.x,(float)u.y,(float)u.z))
-                .setColumn(2,new org.joml.Vector3f((float)displayNormal.x,(float)displayNormal.y,(float)displayNormal.z).mul(front ? -1 : 1))
-                .mul(cameraBasis);
-            if (parent != null) parent.sourceRotation().mul(rotation,rotation);
-            return new Destination(pos,clip,normal,parent == null ? 1 : parent.sourceToDestinationScale(),raster,
-                rotation,parent == null ? project : parent.rasterBasis().mul(project,new Matrix3f()),new Matrix3f(view).mul(rotation),pos,false);
+            var pos = new Vec3d(origin.x, origin.y, origin.z);
+            return new Destination(pos, pos, new Vec3d(-forward.x, -forward.y, -forward.z),
+                parent == null ? 1 : parent.sourceToDestinationScale(), raster, rotation,
+                parent == null ? project : parent.rasterBasis().mul(project, new Matrix3f()),
+                new Matrix3f(view).mul(rotation), pos, false);
         }
 
         /**

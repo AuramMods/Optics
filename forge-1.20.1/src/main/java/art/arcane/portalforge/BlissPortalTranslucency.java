@@ -117,7 +117,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
                 else glUniform4f(program.sourceCoordinates(), 0, 0, 1, 1);
                 glUniform1ui(program.owner(), aperture.id());
                 glUniformMatrix4fv(program.projection(), false, path.projection().get(matrix));
-                glUniform1i(program.mirrored(), path.sourceRotation().determinant() < 0 ? 1 : 0);
+                glUniform1i(program.mirrored(), path.reversesWinding() ? 1 : 0);
                 glUniform1i(program.depthClip(), path.depthClip() ? 1 : 0);
                 var normal = path.clipNormal();
                 glBeginConditionalRender(aperture.query(), GL_QUERY_WAIT);
@@ -125,8 +125,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
                     for (var draw : batch.draws()) {
                         glUniform3f(program.offset(), draw.x(), draw.y(), draw.z());
                         glUniform4f(program.exit(), (float) normal.x(), (float) normal.y(), (float) normal.z(), draw.exit());
-                        glBindVertexArray(draw.mesh().vao());
-                        glDrawElements(GL_TRIANGLES, draw.mesh().indices(), GL_UNSIGNED_INT, 0L);
+                        draw.mesh().drawWithoutCamera(aperture.root().cameraBlock());
                     }
                 } finally {
                     glEndConditionalRender();

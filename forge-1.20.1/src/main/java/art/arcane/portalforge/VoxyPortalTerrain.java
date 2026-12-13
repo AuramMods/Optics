@@ -60,7 +60,10 @@ final class VoxyPortalTerrain implements AutoCloseable {
         var cullingProjection = new Matrix4f().translation(scale - 1.0F, scale - 1.0F, 0)
             .scale(scale, scale, 1).mul(p);
         // Preserve the near terrain's off-axis display mapping when extending the LOD depth range.
-        var destinationView = new Matrix4f(view).mul(new Matrix4f(path.rasterBasis()))
+        var destinationView = new Matrix4f(view);
+        // Camera displays already incorporate the observer's translated eye in the screen homography.
+        if (path.throughCamera()) destinationView.setTranslation(0, 0, 0);
+        destinationView.mul(new Matrix4f(path.rasterBasis()))
             .scale(1.0F / path.sourceToDestinationScale());
         var normal = path.clipNormal();
         float distance = (float) path.eye().subtract(path.exit()).dot(normal);
