@@ -18,7 +18,7 @@ uniform sampler2D apertureMask;
 
 in vec2 aperturePosition;
 in vec3 apertureLocation;
-layout(location = 0) out uint owner;
+layout(location = 0) out uvec2 owner;
 
 #include "rim_perlin.glsl"
 #include "parent_mask.glsl"
@@ -28,7 +28,7 @@ void main() {
     if (tileLayout.z > 0) {
         uint tag = texelFetch(coverageTiles, (pixel - tileLayout.xy) / tileLayout.z, 0).r;
         if (tag == 1u) discard;
-        if (tag == 2u) { owner = viewId; return; }
+        if (tag == 2u) { owner = uvec2(viewId, 0u); return; }
     }
     clipParent(pixel, apertureLocation);
     float sceneDepth = texelFetch(localDepth, pixel, 0).r;
@@ -62,5 +62,5 @@ void main() {
     if (amplitude > 0.0 && distanceToEdge >= -amplitude) {
         if (distanceToEdge > rimOffset(outlinePosition, seed, time * edgeShape.x) * amplitude) discard;
     }
-    owner = viewId;
+    owner = apertureSample(viewId, vec3(aperturePosition, 0.0), time);
 }

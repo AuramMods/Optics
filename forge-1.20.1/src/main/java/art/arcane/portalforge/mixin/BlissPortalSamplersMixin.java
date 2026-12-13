@@ -18,6 +18,7 @@ abstract class BlissPortalSamplersMixin {
     @Inject(method = "addCustomTextures", at = @At("HEAD"))
     private static void optics$addPortalSamplers(SamplerHolder samplers,
             Object2ObjectMap<String, TextureAccess> textures, CallbackInfo callback) {
+        samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::shimmerTexture, null, "opticsDisconnectedSurface");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::ownerTexture, null, "opticsPortalOwners");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::entryDepthTexture, null, "opticsPortalEntryDepth");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, BlissPortalLighting::contextTexture, null, "opticsPortalContexts");

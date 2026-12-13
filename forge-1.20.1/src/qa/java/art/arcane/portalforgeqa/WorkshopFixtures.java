@@ -18,8 +18,29 @@ final class WorkshopFixtures {
             else api.placeAuthored(p.id(),WorkshopPose.of(p.pose().dimension(),p.pose().center(),new org.joml.Quaterniond().rotationYXZ(0.3,0.09,0.03)));
             return;
         }
+        if (scene.equals("clearRemoteScreen")) {
+            var screen = api.authored().stream().filter(p -> p.name().equals("Fixture remote screen")).findFirst().orElseThrow();
+            api.remove(screen.id());
+            return;
+        }
+        if (scene.equals("unlink") || scene.equals("relink")) {
+            var entrance = api.authored().stream().filter(p -> p.name().equals("Fixture entrance")).findFirst().orElseThrow();
+            var exit = api.authored().stream().filter(p -> p.name().equals("Fixture exit")).findFirst().orElseThrow();
+            api.linkAuthored(entrance.id(), entrance.revision(), scene.equals("unlink") ? null : exit.id(), exit.revision());
+            return;
+        }
         for (var p : api.authored()) if (p.name().startsWith("Fixture ")) api.remove(p.id());
         if (scene.equals("clear")) return;
+        if (scene.equals("shimmerPair")) {
+            var source = PortalVolume.box(Level.OVERWORLD, new BlockPos(14,101,17), new BlockPos(18,104,17));
+            var exit = PortalVolume.box(Level.OVERWORLD, new BlockPos(46,101,17), new BlockPos(50,104,17));
+            pair(api, new PortalBlueprint(source, PortalBlueprint.Shape.CUBIC, Direction.SOUTH),
+                new PortalBlueprint(exit, PortalBlueprint.Shape.CUBIC, Direction.NORTH));
+            var screen = PortalVolume.box(Level.OVERWORLD, new BlockPos(48,102,21), new BlockPos(49,103,21));
+            api.createAuthored("Fixture remote screen", AuthoredPortal.Kind.VIEWER,
+                new PortalBlueprint(screen, PortalBlueprint.Shape.CUBIC, Direction.SOUTH), false, PortalEdge.PLAIN);
+            return;
+        }
         if (scene.equals("mixed")) {
             var a = PortalVolume.box(Level.OVERWORLD,new BlockPos(12,101,16),new BlockPos(20,106,18));
             var b = PortalVolume.box(Level.NETHER,new BlockPos(12,101,16),new BlockPos(20,106,18));

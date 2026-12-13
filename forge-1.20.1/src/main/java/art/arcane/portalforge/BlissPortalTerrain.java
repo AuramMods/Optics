@@ -160,13 +160,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 // Resolving a parent appends its children to the queue.
                 for (int index = 0; index < mask.views().size(); index++) {
                     var candidate = mask.views().get(index);
-                    if (candidate.root().inactive()
-                        || candidate.root().workshop() != null && !hasCenter(candidate.root())) {
-                        clearViewDepth(candidate);
-                        lighting.black(candidate);
-                        lighting.cache.track(candidate, Set.of());
-                        continue;
-                    }
                     if (!hasCenter(candidate.root())) continue;
                     var path = Destination.of(candidate, rootEye, projectionView, view);
                     if (path.depthClip()) glBindTextureUnit(ENTRY_DEPTH_UNIT, mask.surfaceDepth(candidate));

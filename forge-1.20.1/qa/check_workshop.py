@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument("scene", choices=("carry", "link", "mirrors", "viewer", "shapes", "style", "travel", "ridge", "editor"))
+parser.add_argument("scene", choices=("carry", "link", "mirrors", "viewer", "shapes", "style", "travel", "ridge", "editor", "disconnected"))
 parser.add_argument("work", type=Path)
 args = parser.parse_args()
 log = (args.work / "console.log").read_text()
@@ -98,6 +98,41 @@ elif args.scene == "mirrors":
             for x, color in zip([0.46,0.54],colors):
                 r,g,b = im.convert("RGB").getpixel((int(im.width*x),int(im.height*.4)))
                 assert (r > 2*g and g > b) if color == "o" else (g > 2*r and r > b), (frame,x,r,g,b)
+elif args.scene == "disconnected":
+    from PIL import Image, ImageChops, ImageStat
+
+    def capture(tag):
+        with Image.open(args.work / "minecraft/bliss-frames" / f"disconnected-{tag}.png") as frame:
+            return frame.convert("RGB").resize((960, 540))
+
+    def mean(image, box):
+        return ImageStat.Stat(image.crop(box)).mean
+
+    reference = capture("reference")
+    center = (467, 253, 491, 274)
+    wall = (322, 221, 385, 263)
+    for tag in ("viewer", "portal", "removed"):
+        frame = capture(tag)
+        diff = ImageChops.difference(frame, reference)
+        # A black opening blows out both the nearby floor and the sky outside its silhouette.
+        for region in ((20, 16, 130, 48), (220, 455, 740, 510)):
+            assert max(mean(diff, region)) < 6, (tag, region, mean(diff, region))
+        red, green, blue = mean(frame, center)
+        assert green > red + 22 and blue > red + 22, (tag, "cyan stripe", red, green, blue)
+        red, green, blue = mean(frame, wall)
+        assert red > green + 38 and green > blue + 10, (tag, "orange wall", red, green, blue)
+        difference = sum(mean(diff, wall)) / 3
+        assert difference < 3 if tag == "removed" else 3 < difference < 45, (tag, difference)
+    red, green, blue = mean(capture("occluded"), (405, 100, 555, 195))
+    assert min(red, blue) > 2 * green, ("foreground block", red, green, blue)
+    for tag in ("live", "nested", "relinked"):
+        red, green, blue = mean(capture(tag), center)
+        assert green > red + 25 and green > blue + 35, (tag, red, green, blue)
+    nested_diff = ImageChops.difference(capture("nested"), capture("nested-clear"))
+    assert sum(mean(nested_diff, (469, 243, 510, 278))) / 3 > 2, "missing shimmer inside the live portal"
+    assert max(mean(nested_diff, (352, 222, 387, 264))) < 4, "shimmer escaped the nested screen"
+    red, green, blue = mean(capture("mirror"), center)
+    assert min(red, blue) > 1.4 * green, ("mirror", red, green, blue)
 elif args.scene == "viewer":
     from PIL import Image
     ids = re.findall(r"^OPTICS_CAMERA_SELECTED (.*)$",log,re.M)

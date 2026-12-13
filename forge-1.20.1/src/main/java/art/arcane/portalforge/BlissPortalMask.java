@@ -52,6 +52,8 @@ public final class BlissPortalMask implements AutoCloseable {
     private int owners;
     private int spareOwners;
     private int entryDepth;
+    private int shimmerFramebuffer, shimmerDepth, shimmer, shimmerIdleFrames;
+    private boolean drewShimmer;
     private int width;
     private int height;
     private Uniforms uniforms;
@@ -80,7 +82,13 @@ public final class BlissPortalMask implements AutoCloseable {
     private int layerEnd;
     private ChildTargets children;
 
+    public int shimmerTexture() {
+        return drewShimmer ? shimmer : 0;
+    }
+
     public boolean pending() {
+        drewShimmer = false;
+        if (shimmer != 0 && ++shimmerIdleFrames >= 120) releaseShimmer();
         var level = Minecraft.getInstance().level;
         if (!failed && level != null && !ClientPortalViews.roots(level.dimension().location()).isEmpty()) {
             return true;
@@ -121,6 +129,7 @@ public final class BlissPortalMask implements AutoCloseable {
         var frustum = new FrustumIntersection(viewProjection);
         Vec3 eye = game.gameRenderer.getMainCamera().getPosition();
         List<View> apertures = new ArrayList<>(roots.size());
+        List<View> disconnected = new ArrayList<>();
         float jitterX = jitterX(jitterFrame, width);
         float jitterY = jitterY(jitterFrame, height);
         var cameraRoots = new java.util.LinkedHashSet<UUID>();
@@ -132,9 +141,11 @@ public final class BlissPortalMask implements AutoCloseable {
                 var projected = aperture.project(viewProjection, width, height, scale, jitterX, jitterY, ProjectedAperture.VIEWPORT);
                 var bounds = projected.bounds();
                 if (bounds.width() > 0 && bounds.height() > 0) {
-                    if (!root.inactive()) {
-                        cameraRoots.add(root.source().id());
-                        if (!terrain.ready(root)) continue;
+                    if (!root.inactive()) cameraRoots.add(root.source().id());
+                    if (root.inactive() || !terrain.ready(root)) {
+                        if (root.workshop() != null)
+                            disconnected.add(View.disconnected(root, eye, projected, bounds, null, null));
+                        continue;
                     }
                     var path = Path.enter(null, root, eye);
                     var quality = quality(root, path, aperture, projected, PortalSampling.NATIVE);
@@ -158,7 +169,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
         ClientPortalViews.cameraDemand(game.level.dimension().location(),cameraRoots);
 
-        if (apertures.isEmpty()) {
+        if (apertures.isEmpty() && disconnected.isEmpty()) {
             return;
         }
 
@@ -248,15 +259,8 @@ public final class BlissPortalMask implements AutoCloseable {
                         glActiveTexture(GL_TEXTURE0);
                     }
                 }
-                boolean hullsBound = false;
-                for (View candidate : apertures) {
-                    if (candidate.aperture().volume() == null) continue;
-                    if (!hullsBound) {
-                        hulls.begin(viewProjection, scale, jitterX, jitterY,time);
-                        hullsBound = true;
-                    }
-                    drawCandidate(candidate);
-                }
+                drawHulls(apertures, viewProjection, scale, jitterX, jitterY, time, null, null, 0, false);
+                drawShimmer(disconnected, framebuffer, viewProjection, scale, jitterX, jitterY, time, null, null, 0, false);
                 if (READBACK_PROBE && probeFrames++ % 60 == 0) {
                     inspectMask(width, height);
                 }
@@ -432,6 +436,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 Double.POSITIVE_INFINITY, 0).within(childCeiling);
         }
         List<View> pending = new ArrayList<>();
+        List<View> disconnected = new ArrayList<>();
         for (var published : links) {
             var link = WorkshopCarryClient.present(published);
             if (nextView >= layerEnd) break;
@@ -447,7 +452,11 @@ public final class BlissPortalMask implements AutoCloseable {
             if (demand.size() >= PortalGraph.MAX_DEMAND && !demand.contains(source)) continue;
             demand.add(source);
             requested.add(source);
-            if (!link.inactive() && !ready.test(link)) continue;
+            if (link.inactive() || !ready.test(link)) {
+                if (link.workshop() != null)
+                    disconnected.add(View.disconnected(link, eye, projected, bounds, parent, path));
+                continue;
+            }
             var step = Path.enter(parent.path(), link, eye);
             var sampling = quality(link, step, aperture, projected, childCeiling);
             if (link.faceted()) {
@@ -470,11 +479,11 @@ public final class BlissPortalMask implements AutoCloseable {
                 nextView++;
             }
         }
-        if (pending.isEmpty()) return;
-        resolveChildren(parent, path, pending, nearDepth, farDistance, stamp, scale, jitterX, jitterY, time);
+        if (pending.isEmpty() && disconnected.isEmpty()) return;
+        resolveChildren(parent, path, pending, disconnected, nearDepth, farDistance, stamp, scale, jitterX, jitterY, time);
     }
 
-    private void resolveChildren(View parent, BlissPortalTerrain.Destination path, List<View> pending, int nearDepth,
+    private void resolveChildren(View parent, BlissPortalTerrain.Destination path, List<View> pending, List<View> disconnected, int nearDepth,
                                  int farDistance, int stamp, float scale, float jitterX, float jitterY, float time) {
         int previousFramebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int activeTexture = glGetInteger(GL_ACTIVE_TEXTURE);
@@ -515,16 +524,12 @@ public final class BlissPortalMask implements AutoCloseable {
                 for (var candidate : pending) {
                     if (candidate.root().volume() == null) drawCandidate(candidate);
                 }
-                boolean hullsBound = false;
-                for (var candidate : pending) {
-                    if (candidate.root().volume() == null) continue;
-                    if (!hullsBound) {
-                        hulls.begin(path.projection(), scale, jitterX, jitterY, time);
-                        hulls.parent(parent.id(), path, farDistance == 0 ? 0 : stamp, parentSurface != 0);
-                        hullsBound = true;
-                    }
-                    drawCandidate(candidate);
-                }
+                int visibleStamp = farDistance == 0 ? 0 : stamp;
+                boolean hullsBound = drawHulls(pending, path.projection(), scale, jitterX, jitterY, time,
+                    parent, path, visibleStamp, parentSurface != 0);
+                drawShimmer(disconnected, children.mask, path.projection(), scale, jitterX, jitterY, time,
+                    parent, path, visibleStamp, parentSurface != 0);
+                if (pending.isEmpty()) return;
                 glBindVertexArray(vao);
 
                 // Only winning child pixels change owner. Keep the original entry plane for source translucency.
@@ -545,6 +550,58 @@ public final class BlissPortalMask implements AutoCloseable {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previousFramebuffer);
             }
         }
+    }
+
+    /** Use the same outline and depth tests as a projection, but write only the surface overlay. */
+    private void drawShimmer(List<View> surfaces, int mask, Matrix4fc projection,
+                             float scale, float jitterX, float jitterY, float time, View parent,
+                             BlissPortalTerrain.Destination scene, int stamp, boolean depthClip) {
+        if (surfaces.isEmpty()) return;
+        if (shimmer == 0) {
+            shimmer = ChildTargets.texture(GL_RG32UI, width, height);
+            shimmerDepth = glCreateRenderbuffers();
+            glNamedRenderbufferStorage(shimmerDepth, GL_DEPTH_COMPONENT32F, width, height);
+            shimmerFramebuffer = glCreateFramebuffers();
+            glNamedFramebufferTexture(shimmerFramebuffer, GL_COLOR_ATTACHMENT0, shimmer, 0);
+            glNamedFramebufferRenderbuffer(shimmerFramebuffer, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, shimmerDepth);
+        }
+        shimmerIdleFrames = 0;
+        // Start with the nearest active opening. Each nearer film can then depth-test and write
+        // against other disconnected faces without disturbing the actual entrance depth.
+        glBlitNamedFramebuffer(mask, shimmerFramebuffer, 0, 0, width, height, 0, 0, width, height,
+            GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shimmerFramebuffer);
+        if (!drewShimmer) {
+            boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+            if (scissor) glDisable(GL_SCISSOR_TEST);
+            glClearBufferuiv(GL_COLOR, 0, new int[4]);
+            if (scissor) glEnable(GL_SCISSOR_TEST);
+            drewShimmer = true;
+        }
+        try {
+            glUseProgram(program);
+            glUniform3i(tileLayout, 0, 0, 0);
+            glBindVertexArray(vao);
+            for (var surface : surfaces) if (surface.root().volume() == null) drawCandidate(surface);
+            drawHulls(surfaces, projection, scale, jitterX, jitterY, time, parent, scene, stamp, depthClip);
+        } finally {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mask);
+        }
+    }
+
+    private boolean drawHulls(List<View> candidates, Matrix4fc projection, float scale, float jitterX, float jitterY,
+                              float time, View parent, BlissPortalTerrain.Destination scene, int stamp, boolean depthClip) {
+        boolean bound = false;
+        for (var candidate : candidates) {
+            if (candidate.root().volume() == null) continue;
+            if (!bound) {
+                hulls.begin(projection, scale, jitterX, jitterY, time);
+                if (parent != null) hulls.parent(parent.id(), scene, stamp, depthClip);
+                bound = true;
+            }
+            drawCandidate(candidate);
+        }
+        return bound;
     }
 
     private int classify(View view, Matrix4fc projection, MemoryStack stack) {
@@ -639,10 +696,13 @@ public final class BlissPortalMask implements AutoCloseable {
             }
             glUniform1i(uniforms.masked(), masked ? 1 : 0);
         }
-        int index = visibleCandidates.size() * QUERY_FRAMES + (int) (queryFrame % QUERY_FRAMES);
-        while (queries.size() <= index) queries.add(glGenQueries());
-        int query = queries.get(index);
-        glBeginQuery(GL_SAMPLES_PASSED, query);
+        int query = 0;
+        if (candidate.id() != 0) {
+            int index = visibleCandidates.size() * QUERY_FRAMES + (int) (queryFrame % QUERY_FRAMES);
+            while (queries.size() <= index) queries.add(glGenQueries());
+            query = queries.get(index);
+            glBeginQuery(GL_SAMPLES_PASSED, query);
+        }
         if (aperture.volume() != null) {
             if (candidate.root().workshop() != null) {
                 var plan = candidate.root().workshop().portal().blueprint();
@@ -663,6 +723,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 }
             } else glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
+        if (query == 0) return;
         glEndQuery(GL_SAMPLES_PASSED);
         pendingVisibility.add(new PendingVisibility(candidate.path().key(), query, queryFrame, internalPixelCount, candidate.footprint().coverage()));
         visibleCandidates.add(new View(candidate.root(), candidate.aperture(), candidate.bounds(), query, candidate.path(),
@@ -744,6 +805,7 @@ public final class BlissPortalMask implements AutoCloseable {
             children.close();
             children = null;
         }
+        releaseShimmer();
         allocateOwners(owners, width, height);
         glDeleteFramebuffers(spareFramebuffer);
         glDeleteTextures(spareOwners);
@@ -796,8 +858,17 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
+    private void releaseShimmer() {
+        glDeleteFramebuffers(shimmerFramebuffer);
+        glDeleteRenderbuffers(shimmerDepth);
+        glDeleteTextures(shimmer);
+        shimmerFramebuffer = shimmerDepth = shimmer = 0;
+        drewShimmer = false;
+    }
+
     @Override
     public void close() {
+        releaseShimmer();
         tiles.close();
         shapes.close();
         masks.close();
@@ -917,6 +988,13 @@ public final class BlissPortalMask implements AutoCloseable {
 
     record View(PortalViews.Root root, Aperture aperture, Bounds bounds, int query, Path path,
                 BlissPortalTerrain.Destination parentScene, int parentId, ProjectedAperture footprint, PortalSampling quality, Matrix3f uvToPixel, Matrix4f volumeToPixel) {
+        static View disconnected(PortalViews.Root root, Vec3 eye, Projection projected, Bounds bounds,
+                                 View parent, BlissPortalTerrain.Destination scene) {
+            var path = Path.enter(parent == null ? null : parent.path(), root, eye);
+            return new View(root, Aperture.of(root, eye, 0), bounds, 0, path, scene, parent == null ? 0 : parent.id(),
+                projected.footprint(), PortalSampling.NATIVE, null, null);
+        }
+
         double incidenceDegrees() {
             return aperture.incidenceDegrees();
         }

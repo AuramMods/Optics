@@ -1,0 +1,44 @@
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server gamemode spectator @p
+server tp @p 16.5 101.38 22.5 180 0
+server fill 5 100 8 59 100 30 minecraft:smooth_quartz
+server fill 8 101 10 25 108 10 minecraft:orange_concrete
+server fill 16 101 10 17 108 10 minecraft:cyan_concrete
+server fill 39 101 6 57 111 6 minecraft:lime_concrete
+hide-hud
+freeze-shader-time 0
+server optics_editor_qa fixture clear
+wait 8
+capture disconnected-reference
+server optics_editor_qa fixture CUBIC_VIEWER
+wait 6
+capture disconnected-live
+server setblock 48 103 18 minecraft:air
+wait 8
+capture disconnected-viewer
+server setblock 16 103 21 minecraft:purple_concrete
+wait 3
+capture disconnected-occluded
+server setblock 16 103 21 minecraft:air
+server optics_editor_qa fixture clear
+wait 5
+capture disconnected-removed
+server fill 39 101 26 57 111 26 minecraft:lime_concrete
+server optics_editor_qa fixture shimmerPair
+wait 8
+capture disconnected-nested
+server optics_editor_qa fixture clearRemoteScreen
+wait 5
+capture disconnected-nested-clear
+server optics_editor_qa fixture unlink
+wait 6
+capture disconnected-portal
+server optics_editor_qa fixture relink
+wait 8
+capture disconnected-relinked
+server optics_editor_qa fixture CUBIC_MIRROR
+server fill 5 101 29 29 110 29 minecraft:magenta_concrete
+wait 6
+capture disconnected-mirror

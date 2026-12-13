@@ -27,6 +27,7 @@ final class PortalHulls implements AutoCloseable {
     private int rotation;
     private int wisp;
     private float time;
+    private int surfaceTime;
     private record Detailed(Object surface) {}
     private int renderScale;
     private int jitter;
@@ -41,6 +42,7 @@ final class PortalHulls implements AutoCloseable {
             program = BlissPortalMask.link("volume.vert", "volume.frag");
             viewProjection = glGetUniformLocation(program, "viewProjection");
             wisp = glGetUniformLocation(program,"wisp");
+            surfaceTime = glGetUniformLocation(program, "time");
             rotation = glGetUniformLocation(program,"rotation");
             origin = glGetUniformLocation(program, "origin");
             renderScale = glGetUniformLocation(program, "renderScale");
@@ -61,6 +63,7 @@ final class PortalHulls implements AutoCloseable {
             glUniformMatrix4fv(viewProjection, false, projection.get(stack.mallocFloat(16)));
         }
         glUniform1ui(parentView, 0);
+        glUniform1f(surfaceTime, time);
         glUniform1f(renderScale, scale);
         glUniform2f(jitter, jitterX, jitterY);
     }
