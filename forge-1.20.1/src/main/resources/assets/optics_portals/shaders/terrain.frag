@@ -48,8 +48,13 @@ void main() {
     if (texel.a < 0.1) discard;
     vec3 albedo = texel.rgb * vertexTint.rgb;
     vec2 normal = encodeNormal(normalize(worldNormal));
+    // Match AuramBliss's terrain material masks for emitters, grass and leaves.
+    float mask = 1.0;
+    if (surfaceMaterial == 2u) mask = 0.85;
+    if (surfaceMaterial == 4u) mask = 0.60;
+    if (surfaceMaterial == 5u) mask = 0.55;
     packedTerrain = vec4(packChannels(albedo.r, normal.x), packChannels(albedo.g, normal.y),
-        packChannels(albedo.b, lightmap.x), packChannels(lightmap.y, surfaceMaterial == 2u ? 0.85 : 1.0));
+        packChannels(albedo.b, lightmap.x), packChannels(lightmap.y, mask));
     float emission = emissiveType == 1 ? mappedEmission : 0.0;
     if (emissiveType >= 2) {
         float pbr = texture(specularAtlas, textureUv).a;

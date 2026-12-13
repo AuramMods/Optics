@@ -66,7 +66,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
         float distance = (float) path.eye().subtract(path.exit()).dot(normal);
         var plane = new Vector4f((float) normal.x(), (float) normal.y(), (float) normal.z(), distance);
         // A mirror's view reflects screen-space winding, so any face culling Voxy keeps enabled must flip with it.
-        boolean mirrored = path.sourceRotation().determinant() < 0;
+        boolean mirrored = path.reversesWinding();
         int winding = mirrored ? glGetInteger(GL_FRONT_FACE) : GL_CCW;
         if (mirrored) glFrontFace(winding == GL_CCW ? GL_CW : GL_CCW);
         try {

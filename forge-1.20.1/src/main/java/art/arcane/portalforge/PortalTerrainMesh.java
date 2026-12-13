@@ -110,13 +110,14 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     record BuiltBogey(ByteBuffer vertices, float radius, boolean animated) {}
 
-    // The opaque geometry uses the spare material byte for Bliss emission classes.
-    // Zero belongs to entities. Unmapped terrain, mapped emitters and underside emitters use 1, 2 and 3.
+    // Compact the Bliss block IDs used by terrain.frag into the mesh's material byte. Zero belongs to entities.
     private static int opaqueMaterial(BlockState state) {
         var ids = WorldRenderingSettings.INSTANCE.getBlockStateIds();
         int id = ids == null ? -1 : ids.getOrDefault(state, -1);
         if (id >= 100 && id < 300) return 2;
         if (id >= 600 && id <= 604) return 3;
+        if ((id >= 12 && id <= 14) || id == 55) return 4; // Grass and vertically lit plants.
+        if (id == 56) return 5; // Leaves.
         return 1;
     }
 

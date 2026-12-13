@@ -92,6 +92,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
             boolean depthTest = glIsEnabled(GL_DEPTH_TEST);
             boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
             boolean cull = glIsEnabled(GL_CULL_FACE);
+            int frontFace = glGetInteger(GL_FRONT_FACE);
+            int cullFace = glGetInteger(GL_CULL_FACE_MODE);
             boolean stencil = glIsEnabled(GL_STENCIL_TEST);
             boolean[] blending = new boolean[TERRAIN_TARGETS.length];
             for (int i = 0; i < blending.length; i++) {
@@ -121,6 +123,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     glDisablei(GL_BLEND, i);
                 }
                 glDisable(GL_CULL_FACE);
+                glFrontFace(GL_CCW);
+                glCullFace(GL_BACK);
                 glDisable(GL_STENCIL_TEST);
                 glEnable(GL_DEPTH_TEST);
                 glDepthMask(true);
@@ -251,6 +255,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 glDepthFunc(depthFunc);
                 restore(GL_DEPTH_TEST, depthTest);
                 restore(GL_SCISSOR_TEST, scissor);
+                glFrontFace(frontFace);
+                glCullFace(cullFace);
                 restore(GL_CULL_FACE, cull);
                 restore(GL_STENCIL_TEST, stencil);
             }
@@ -325,6 +331,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
             }
             if (!bound) {
                 bound = true;
+                // Crossed foliage models supply both windings at the same depth, with different normals.
+                glEnable(GL_CULL_FACE);
+                glFrontFace(path.reversesWinding() ? GL_CW : GL_CCW);
                 bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             }
             glUniform1i(terrain.geometry().rotating(), 0);
@@ -332,6 +341,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
             glUniform4f(terrain.geometry().exitPlane(), (float) plane.x(), (float) plane.y(), (float) plane.z(), distance);
             draw(mesh);
             draws++;
+        }
+        if (bound) {
+            glDisable(GL_CULL_FACE);
+            glFrontFace(GL_CCW);
         }
         var machinery = create.in(dimension, path.focus());
         if (!machinery.isEmpty()) {
@@ -504,6 +517,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
      */
     record Destination(Vec3d eye, Vec3d exit, Vec3d clipNormal, float sourceToDestinationScale, Matrix4f projection,
                                Matrix3f sourceRotation, Matrix3f rasterBasis, Matrix3f viewRotation, Vec3d focus, boolean depthClip) {
+        boolean reversesWinding() {
+            return rasterBasis.determinant() < 0;
+        }
+
         static Destination of(BlissPortalMask.View candidate, Vec3d rootEye, Matrix4fc projectionView, Matrix4fc view) {
             var root = candidate.root();
             if (root.workshop() == null && root.volume() != null) return volume(root.volume(), rootEye, projectionView, view);

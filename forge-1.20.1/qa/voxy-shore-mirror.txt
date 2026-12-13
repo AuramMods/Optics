@@ -1,0 +1,41 @@
+server gamemode spectator @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server gamerule randomTickSpeed 0
+server time set 2000
+server weather clear
+server forceload add -25 -150 25 -80
+server tp @p 0.5 89 -104 180 0
+wait 4
+server fill -25 78 -145 25 78 -80 minecraft:blue_concrete
+server fill -25 79 -145 25 84 -80 minecraft:water
+wait 5
+server tp @p 0.5 87 5.5 180 3
+server forceload add -16 -8 16 32
+server fill -15 80 -7 15 96 25 minecraft:air
+server fill -12 84 2 12 84 22 minecraft:grass_block
+server fill -10 85 6 10 85 14 minecraft:grass
+server fill -10 85 15 10 93 15 minecraft:yellow_concrete
+server fill 1 85 8 3 87 10 minecraft:oak_leaves[persistent=true]
+server setblock -2 85 8 minecraft:grass
+hide-hud
+freeze-shader-time 0
+capture open
+server optics mirror -4 82 0 south 9 11
+server execute positioned 0 85 0 run optics edge nearest plain
+server execute positioned 0 85 0 run optics style nearest preset clear
+wait 7
+snapshot
+capture wet
+capture wet-2
+capture wet-3
+capture wet-4
+server fill -25 79 -145 25 84 -80 minecraft:air
+server tp @p 0.5 89 -104 180 0
+wait 5
+server tp @p 0.5 87 5.5 180 3
+wait 8
+capture dry
+capture dry-2
+capture dry-3
+capture dry-4
