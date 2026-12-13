@@ -112,6 +112,14 @@ elif args.scene == "viewer":
     with Image.open(args.work / "minecraft/bliss-frames/viewer-held-angle.png") as image:
         r, g, b = image.convert("RGB").getpixel((image.width // 2, image.height // 2))
         assert b > 2 * g and r > g, ("held camera stripe", r, g, b)
+    # Replacing the stripe and walking closer must preserve the old exposure until refresh.
+    for tag in ("held-close", "live-close"):
+        with Image.open(args.work / f"minecraft/bliss-frames/viewer-{tag}.png") as image:
+            r, g, b = image.convert("RGB").getpixel((image.width // 2, image.height // 2))
+            if tag == "held-close":
+                assert b > 2 * g and r > g, (tag, r, g, b)
+            else:
+                assert g > r and g > 2 * b, (tag, r, g, b)
     with Image.open(args.work / "minecraft/bliss-frames/viewer-floor.png") as image:
         floor = image.convert("RGB")
         for u in (.42, .50, .58):

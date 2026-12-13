@@ -113,6 +113,7 @@ final class PortalFrameCache implements AutoCloseable {
     private final Map<UUID, Image> images = new HashMap<>();
     private Slot pool;
     private int texture, keys, volumeFaces, previousColor, previousKeys, width, height;
+    private int copyRead, copyDraw;
     private Object level;
     private float scale, focal;
     private int maxNestedProjections;
@@ -169,26 +170,15 @@ final class PortalFrameCache implements AutoCloseable {
         var bounds = view.bounds();
         var id = view.path().key();
         var image = images.get(id);
-        if (image != null && (image.slot.w < bounds.width() || image.slot.h < bounds.height())) {
-            image.slot.release();
-            images.remove(id);
-            image = null;
-        }
-        if (image == null) {
-            Slot slot = claim(aligned(bounds.width()), aligned(bounds.height()));
-            if (slot == null) return null;
-            image = new Image();
-            image.slot = slot;
-            images.put(id, image);
-        }
+        if (image == null) image = new Image();
+        boolean fits = image.slot != null && image.slot.w >= bounds.width() && image.slot.h >= bounds.height();
         if (view.root().workshop() != null && view.root().workshop().facet() != null)
             image.schedule = mirrorSchedules.computeIfAbsent(source, ignored -> new Schedule());
         image.schedule.seen = frame;
         boolean due = image.schedule.clock.due(frame, nanos, sampling.ratio(), sampling.maximumHz());
         boolean visibleLastFrame = image.lastSeen == frame - 1;
         image.lastSeen = frame;
-        if (surfaceLock && !camera && view.volumeToPixel() != null && volumeFaces == 0) volumeFaces = allocate(GL_R32UI);
-        if (image.valid && visibleLastFrame && !due && image.depthClip == scene.depthClip()) {
+        if (image.valid && visibleLastFrame && !due && (camera || fits) && image.depthClip == scene.depthClip()) {
             held++;
             image.holds++;
             var mapping = geometry == null || image.projection == null ? null
@@ -197,6 +187,19 @@ final class PortalFrameCache implements AutoCloseable {
             return new Binding(surfaceLock ? 2 : 3, image.slot.x, image.slot.y, image.bounds, mapping, rays,
                 (nanos - image.writtenAt) * 1e-9F, previous(image, geometry, scene), image.volumeToPixel);
         }
+        // Approaching a camera screen magnifies the saved image until its next exposure.
+        // Only a new write needs storage sized for the current presentation.
+        if (!fits) {
+            if (image.slot != null) {
+                images.remove(id);
+                image.slot.release();
+                image.valid = false;
+            }
+            image.slot = claim(aligned(bounds.width()), aligned(bounds.height()));
+            if (image.slot == null) return null;
+            images.put(id, image);
+        }
+        if (surfaceLock && !camera && view.volumeToPixel() != null && volumeFaces == 0) volumeFaces = allocate(GL_R32UI);
         boolean heldBetweenUpdates = frame - image.writtenFrame > 1;
         if (temporal && (!style.history().automatic() || heldBetweenUpdates)
             && image.valid && visibleLastFrame && image.depthClip == scene.depthClip()) {
@@ -205,8 +208,8 @@ final class PortalFrameCache implements AutoCloseable {
                     previousColor = allocate(GL_RGBA32F);
                     previousKeys = allocate(GL_RGBA32UI);
                 }
-                copy(texture, previousColor, image);
-                copy(keys, previousKeys, image);
+                copy(texture, previousColor, image.slot.x, image.slot.y, image.bounds.width(), image.bounds.height());
+                copy(keys, previousKeys, image.slot.x, image.slot.y, image.bounds.width(), image.bounds.height());
             }
             image.previousBounds = image.bounds;
             image.previousProjection = image.projection;
@@ -240,10 +243,24 @@ final class PortalFrameCache implements AutoCloseable {
         return new Binding(1, image.slot.x, image.slot.y, bounds, null, null, 0, previous(image, geometry, scene), image.volumeToPixel);
     }
 
-    private static void copy(int source, int dest, Image image) {
-        var s = image.slot;
-        glCopyImageSubData(source, GL_TEXTURE_2D, 0, s.x, s.y, 0, dest, GL_TEXTURE_2D, 0, s.x, s.y, 0,
-            image.bounds.width(), image.bounds.height(), 1);
+    private void copy(int source, int target, int x, int y, int w, int h) {
+        if (copyRead == 0) {
+            copyRead = glCreateFramebuffers();
+            copyDraw = glCreateFramebuffers();
+        }
+        glNamedFramebufferTexture(copyRead, GL_COLOR_ATTACHMENT0, source, 0);
+        glNamedFramebufferTexture(copyDraw, GL_COLOR_ATTACHMENT0, target, 0);
+        // The terrain pass scissors each display. Atlas copies must include the entire recorded rectangle.
+        boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+        if (scissor) glDisable(GL_SCISSOR_TEST);
+        try {
+            glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
+            glBlitNamedFramebuffer(copyRead, copyDraw, x, y, x + w, y + h, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        } finally {
+            if (scissor) glEnable(GL_SCISSOR_TEST);
+            glNamedFramebufferTexture(copyRead, GL_COLOR_ATTACHMENT0, 0, 0);
+            glNamedFramebufferTexture(copyDraw, GL_COLOR_ATTACHMENT0, 0, 0);
+        }
     }
 
     private static Previous previous(Image image, Matrix3f current, BlissPortalTerrain.Destination scene) {
@@ -432,7 +449,7 @@ final class PortalFrameCache implements AutoCloseable {
 
     private int growTexture(int current, int format, Slot old) {
         int next = allocate(format);
-        glCopyImageSubData(current, GL_TEXTURE_2D, 0, 0, 0, 0, next, GL_TEXTURE_2D, 0, 0, 0, 0, old.w, old.h, 1);
+        copy(current, next, 0, 0, old.w, old.h);
         glDeleteTextures(current);
         return next;
     }
@@ -459,6 +476,9 @@ final class PortalFrameCache implements AutoCloseable {
     }
 
     @Override public void close() {
+        glDeleteFramebuffers(copyRead);
+        glDeleteFramebuffers(copyDraw);
+        copyRead = copyDraw = 0;
         images.clear();
         mirrorSchedules.clear();
         releaseAtlas();

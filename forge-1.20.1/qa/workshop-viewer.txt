@@ -41,7 +41,14 @@ wait 3
 server tp @p 20.5 101.38 21.5 135 0
 wait 2
 capture viewer-held-angle
+server fill 48 101 6 48 111 6 minecraft:lime_concrete
+server tp @p 16.5 101.38 20.5 180 0
+wait 3
+capture viewer-held-close
 server execute positioned 16 103 17 run optics style nearest reset
+wait 3
+capture viewer-live-close
+server fill 48 101 6 48 111 6 minecraft:purple_concrete
 server tp @p 16.5 101 12.5 0 0
 wait 2
 capture viewer-back
