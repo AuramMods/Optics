@@ -14,7 +14,7 @@ def frame(work, name):
 
 def quality(work):
     log = (work / 'console.log').read_text()
-    assert 'depth=5 cycle=true gl=0' in log
+    assert 'depth=8 inactive=false gl=0' in log
     assert re.search(r'QA_PIPELINE presentations=[1-9]\d* mismatches=0', log)
     history = [(float(fade), float(interval), int(texture)) for fade, interval, texture in
                re.findall(r'OPTICS_QA_HISTORY fade=(\S+) interval=(\S+) previous=(\d+)', log)]
@@ -37,7 +37,7 @@ def quality(work):
         patch = frame(work, 'night-wisps-' + suffix).crop((330, 110, 948, 552))
         bright = sum(min(rgb) > 185 for rgb in patch.getdata())
         assert bright < 12, (suffix, bright)
-    print('Four reflections, fifth terminated; stationary 3 Hz grid mean channel drift', drift,
+    print('Seven nested reflections; stationary 3 Hz grid mean channel drift', drift,
           'and nearest/Gaussian luminance step RMS', sharp, soft)
 
 

@@ -10,7 +10,7 @@ from PIL import Image, ImageChops, ImageStat
 
 def console(work):
     trace = (work / "client" / "console.log").read_text()
-    assert "Optics nested portal probe depth=2 cycle=false gl=0" in trace
+    assert "Optics nested portal probe depth=2 inactive=false gl=0" in trace
     assert "OpenAL initialized on device No Output" in trace
     assert "QA client activations: 0" in (work / "client" / "focus-audit.log").read_text()
     states = [line for line in trace.splitlines() if line.startswith("QA_STATE ")]

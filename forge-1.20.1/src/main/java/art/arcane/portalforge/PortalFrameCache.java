@@ -115,6 +115,7 @@ final class PortalFrameCache implements AutoCloseable {
     private int texture, keys, volumeFaces, previousColor, previousKeys, width, height;
     private Object level;
     private float scale, focal;
+    private int maxNestedProjections;
     private long generation, frame, nanos;
     private boolean bound, writing;
     private static final boolean PROBE = Boolean.getBoolean("optics.portal.captureProbe");
@@ -126,10 +127,12 @@ final class PortalFrameCache implements AutoCloseable {
     void begin(int width, int height, float scale, Matrix4fc projection) {
         long nextGeneration = ClientPortalViews.captureGeneration();
         var world = Minecraft.getInstance().level;
-        if (world != level || nextGeneration != generation || width != this.width || height != this.height
+        int nesting = OpticsPortals.MAX_NESTED_PROJECTIONS.get();
+        if (world != level || nextGeneration != generation || nesting != maxNestedProjections || width != this.width || height != this.height
             || scale != this.scale || Math.abs(focal - projection.m11()) > 0.001F) {
             close();
         }
+        maxNestedProjections = nesting;
         level = world;
         generation = nextGeneration;
         this.width = width;
@@ -299,6 +302,7 @@ final class PortalFrameCache implements AutoCloseable {
     }
 
     void track(BlissPortalMask.View view, Set<UUID> requested) {
+        if (images.isEmpty()) return;
         for (var path = view.path(); path != null; path = path.parent()) {
             var image = images.get(path.key());
             if (image == null || !image.pending) continue;

@@ -47,9 +47,9 @@ public final class OpticsPortals {
     static PortalWorkshop workshop() { return workshop; }
 
     private static final net.minecraftforge.common.ForgeConfigSpec.Builder CLIENT = new net.minecraftforge.common.ForgeConfigSpec.Builder();
-    static final net.minecraftforge.common.ForgeConfigSpec.IntValue MIRROR_DEPTH = CLIENT
-        .comment("Maximum mirror reflections along a single visible path. The first mirror is depth one.")
-        .defineInRange("mirrorReflectionDepth", 4, 1, 32);
+    static final net.minecraftforge.common.ForgeConfigSpec.IntValue MAX_NESTED_PROJECTIONS = CLIENT
+        .comment("Additional projections visible inside a portal, mirror, or camera. Zero shows only the outer view.")
+        .defineInRange("maxNestedProjections", 7, 0, Integer.MAX_VALUE);
 
     public OpticsPortals() {
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.CLIENT, CLIENT.build());

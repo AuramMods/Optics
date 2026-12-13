@@ -158,9 +158,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 // Resolving a parent appends its children to the queue.
                 for (int index = 0; index < mask.views().size(); index++) {
                     var candidate = mask.views().get(index);
-                    if (candidate.path().repeated() || candidate.root().inactive()
+                    if (candidate.root().inactive()
                         || candidate.root().workshop() != null && !hasCenter(candidate.root())) {
-                        clearCycle(candidate);
+                        clearViewDepth(candidate);
                         lighting.black(candidate);
                         lighting.cache.track(candidate, Set.of());
                         continue;
@@ -173,7 +173,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     lighting.capture(candidate.id(), binding);
                     if (binding != null && binding.held()) {
                         // The aperture and foreground continue to use this presentation's mask and entry depth.
-                        clearCycle(candidate);
+                        clearViewDepth(candidate);
                         lighting.cache.retain(mask, candidate, demand, voxy, frame);
                         var environment = ClientPortalViews.environment(candidate.root().target().id());
                         if (environment != null) lighting.ready(candidate, path, environment.state(), null, null, null, null, null);
@@ -398,7 +398,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         return center != null && center.drawable();
     }
 
-    private void clearCycle(BlissPortalMask.View candidate) {
+    private void clearViewDepth(BlissPortalMask.View candidate) {
         glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
         clearDepth(candidate);
         glEndConditionalRender();
@@ -460,13 +460,11 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
             LOGGER.info("Optics terrain probe draws={} passingApertures={} uploads={} bytes={} depth={} gl={}",
                 draws, passing, cache.uploads(), cache.uploadedBytes(), depth.get(0), glGetError());
-            if (mask.views().size() > 1) {
-                var path = mask.probeViewAt((int) (targets.getCurrentWidth() * scale / 2),
-                    (int) (targets.getCurrentHeight() * scale / 2), stack);
-                if (path != null) {
-                    LOGGER.info("Optics nested portal probe depth={} cycle={} gl={}", path.path().depth(),
-                        path.path().repeated(), glGetError());
-                }
+            var center = mask.probeViewAt((int) (targets.getCurrentWidth() * scale / 2),
+                (int) (targets.getCurrentHeight() * scale / 2), stack);
+            if (center != null) {
+                LOGGER.info("Optics nested portal probe depth={} inactive={} gl={}", center.path().depth(),
+                    center.root().inactive(), glGetError());
             }
         } finally {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, previousPack);

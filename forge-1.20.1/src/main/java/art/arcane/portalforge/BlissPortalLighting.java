@@ -25,14 +25,14 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Small per-view lighting table for the main Bliss lighting and translucent passes. */
 public final class BlissPortalLighting implements AutoCloseable {
     private static final int COLUMNS = 37 + PortalProjectionSamples.COLUMNS + 1;
-    private static final int ROWS = BlissPortalMask.MAX_VIEWS + 1;
+    private static final int INITIAL_ROWS = PortalViews.MAX_ROOTS + 1;
     private static final int MIDNIGHT_ATMOSPHERE = 1;
     private static final EnvironmentState.Color BLACK = new EnvironmentState.Color(0, 0, 0);
     private static final Vector4f EMPTY_BOUNDS = new Vector4f(0, 0, -1, -1);
     private static BlissPortalLighting active;
     private static BlissPortalLighting rendering;
     final PortalFrameCache cache = new PortalFrameCache();
-    private PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[ROWS];
+    private PortalFrameCache.Binding[] bindings = new PortalFrameCache.Binding[INITIAL_ROWS];
 
     public static int captureVolumeFaces() { return active == null ? 0 : active.cache.volumeFaces(); }
     public static int captureTexture() { return active == null ? 0 : active.cache.bindImage(); }
@@ -86,12 +86,12 @@ public final class BlissPortalLighting implements AutoCloseable {
 
     private void reserve(int id) {
         if (id < current.length) return;
-        int size = Integer.highestOneBit(id) * 2;
+        int size = Math.min(Integer.highestOneBit(id) * 2, glGetInteger(GL_MAX_TEXTURE_SIZE));
         current = Arrays.copyOf(current,size);
         bindings = Arrays.copyOf(bindings,size);
     }
 
-    private Context[] current = new Context[ROWS];
+    private Context[] current = new Context[INITIAL_ROWS];
     private final ContextTable[] tables = {new ContextTable(), new ContextTable()};
     private final Map<ResourceLocation, Integer> atmospheres = new HashMap<>();
     private Frame published;
@@ -312,7 +312,7 @@ public final class BlissPortalLighting implements AutoCloseable {
     }
 
     private static final class ContextTable implements AutoCloseable {
-        private Context[] resident = new Context[ROWS];
+        private Context[] resident = new Context[INITIAL_ROWS];
         private int texture;
 
         private void uploadChanges(Context[] current) {

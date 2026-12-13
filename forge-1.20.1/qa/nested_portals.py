@@ -26,6 +26,8 @@ def scene() -> list[str]:
         lines.append(server(dimension, f"forceload add {x} 8"))
     lines.append("wait 12")
     lines.append("server fill 1 80 0 15 80 15 minecraft:quartz_block")
+    # The final return sees this wall behind the first portal when the next projection is omitted.
+    lines.append("server fill 4 81 6 12 88 6 minecraft:lime_concrete")
     for index in (1, 3, 5):
         x, dimension, _ = stage(index)
         lines.extend([
@@ -79,15 +81,15 @@ def verify(console, deep_capture="deep-chain", profile=None):
                 (center_x - 10, center_y - 12, center_x - 4, center_y - 5)
             )).mean
 
-    depth = [(int(depth), cycle == "true", int(error)) for depth, cycle, error in re.findall(
-        r"Optics nested portal probe depth=(\d+) cycle=(true|false) gl=(\d+)", text
+    depth = [(int(depth), inactive == "true", int(error)) for depth, inactive, error in re.findall(
+        r"Optics nested portal probe depth=(\d+) inactive=(true|false) gl=(\d+)", text
     )]
-    assert (17, False, 0) in depth and (19, True, 0) in depth, f"Unexpected center ownership {set(depth)}"
+    assert (17, False, 0) in depth and (18, False, 0) in depth and max(d[0] for d in depth) == 18, f"Unexpected center ownership {set(depth)}"
     deep, occluded, cycle = (capture(name) for name in (deep_capture, "parent-occluded", "cycle"))
     assert (deep[0] + deep[2]) / 2 - deep[1] > 15, f"Deep marker missing: {deep}"
     assert occluded[1] > occluded[2] + 10, f"Parent wall missing: {occluded}"
-    assert max(cycle) < 30, f"Cycle did not render dark: {cycle}"
-    print(f"Verified 17 apertures, a parent depth occluder and a repeated directed aperture at step 19. RGB {deep}, {occluded}, {cycle}")
+    assert cycle[1] > max(cycle[0], cycle[2]) + 15, f"Missing lime wall behind the omitted projection: {cycle}"
+    print(f"Verified 17 apertures, a parent depth occluder and the return view looking past the omitted 19th aperture. RGB {deep}, {occluded}, {cycle}")
     if profile:
         profiles = json.loads((console.parent / "profiles.json").read_text())
         matching = next(entry for entry in profiles if entry["label"] == profile)

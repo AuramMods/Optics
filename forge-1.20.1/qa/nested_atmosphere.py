@@ -29,7 +29,7 @@ def verify(work):
     assert "pack=AuramBliss.zip " in snapshots[1]
     assert "OpenAL initialized on device No Output" in trace
     assert "QA client activations: 0" in (work / "foreground.log").read_text()
-    assert trace.count("Optics nested portal probe depth=2 cycle=false gl=0") >= 3
+    assert trace.count("Optics nested portal probe depth=2 inactive=false gl=0") >= 3
 
     def frame(label):
         with Image.open(work / "client" / "minecraft" / "bliss-frames" / f"{label}.png") as image:

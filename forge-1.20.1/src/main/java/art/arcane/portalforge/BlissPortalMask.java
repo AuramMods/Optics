@@ -39,7 +39,7 @@ import static org.lwjgl.opengl.GL45C.*;
 public final class BlissPortalMask implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean READBACK_PROBE = Boolean.getBoolean("optics.portal.maskProbe");
-    static final int MAX_VIEWS = 256;
+    private static final int NESTED_VIEWS_PER_LAYER = 192;
     // Clip-space jitter uses the sample pattern in AuramBliss's TAA_jitter.glsl.
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
     private static final int[] TAA_Y = {-3, 3, 1, -5, 5, -1, 7, 7};
@@ -74,7 +74,10 @@ public final class BlissPortalMask implements AutoCloseable {
     private final PortalHulls hulls = new PortalHulls();
     private int probeFrames;
     private int nextView;
-    private int nestedLimit;
+    private int maxContextRows;
+    private int maxNestedProjections;
+    private int layerDepth;
+    private int layerEnd;
     private ChildTargets children;
 
     public boolean pending() {
@@ -106,6 +109,14 @@ public final class BlissPortalMask implements AutoCloseable {
             ClientPortalViews.cameraDemand(game.level.dimension().location(),Set.of());
             return;
         }
+        if (maxContextRows == 0) maxContextRows = glGetInteger(GL_MAX_TEXTURE_SIZE);
+        int nesting = OpticsPortals.MAX_NESTED_PROJECTIONS.get();
+        if (children != null && nesting < maxNestedProjections) {
+            children.close();
+            children = null;
+        }
+        maxNestedProjections = nesting;
+        layerDepth = 0;
         var viewProjection = new Matrix4f(projection).mul(view);
         var frustum = new FrustumIntersection(viewProjection);
         Vec3 eye = game.gameRenderer.getMainCamera().getPosition();
@@ -130,6 +141,7 @@ public final class BlissPortalMask implements AutoCloseable {
                     if (root.volume() != null && root.workshop() != null && root.workshop().portal().kind() == art.arcane.portalforge.api.AuthoredPortal.Kind.MIRROR) {
                         var portal = root.workshop().portal();
                         for (var facet : MirrorSurface.of(portal.blueprint())) {
+                            if (nextView >= maxContextRows) break;
                             var part = new PortalViews.Root(root.source(),root.target(),root.wispy(),root.volume(),new WorkshopView(portal,facet));
                             var surface = Aperture.of(part,eye,nextView);
                             var box = surface.facetBounds(facet, portal);
@@ -146,7 +158,6 @@ public final class BlissPortalMask implements AutoCloseable {
         }
         ClientPortalViews.cameraDemand(game.level.dimension().location(),cameraRoots);
 
-        nestedLimit = nextView + MAX_VIEWS - PortalViews.MAX_ROOTS - 1;
         if (apertures.isEmpty()) {
             return;
         }
@@ -400,10 +411,17 @@ public final class BlissPortalMask implements AutoCloseable {
     void refine(View parent, BlissPortalTerrain.Destination path, int nearDepth, int farDistance, int stamp,
                 float scale, float jitterX, float jitterY, float time, Set<UUID> demand, Set<UUID> requested,
                 Predicate<PortalViews.Root> ready) {
-        if (!recentlyVisible(parent.path().key())) return;
+        // The outer view has depth one, so opening a child consumes nested level parent.depth.
+        int depth = parent.path().depth();
+        if (depth > maxNestedProjections || !recentlyVisible(parent.path().key())) return;
+        // Views are consumed breadth first. Limit crowded layers without cutting off a long single path.
+        if (depth != layerDepth) {
+            layerDepth = depth;
+            layerEnd = Math.min(maxContextRows, nextView + NESTED_VIEWS_PER_LAYER);
+        }
         var exit = parent.root().target();
         var links = ClientPortalViews.links(exit.opening().dimension());
-        if (links.isEmpty() || nextView > nestedLimit) return;
+        if (links.isEmpty() || nextView >= layerEnd) return;
         var frustum = new FrustumIntersection(path.projection());
         Vec3 eye = new Vec3(path.eye().x(), path.eye().y(), path.eye().z());
         PortalSampling childCeiling = parent.quality();
@@ -416,7 +434,7 @@ public final class BlissPortalMask implements AutoCloseable {
         List<View> pending = new ArrayList<>();
         for (var published : links) {
             var link = WorkshopCarryClient.present(published);
-            if (nextView > nestedLimit) break;
+            if (nextView >= layerEnd) break;
             UUID source = link.source().id();
             if (!link.source().opening().dimension().equals(exit.opening().dimension()) || source.equals(exit.id())
                 || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
@@ -426,18 +444,16 @@ public final class BlissPortalMask implements AutoCloseable {
             var projected = aperture.project(path.projection(), width, height, scale, jitterX, jitterY, parent.footprint());
             var bounds = projected.bounds().intersect(parent.bounds());
             if (bounds.width() <= 0 || bounds.height() <= 0) continue;
+            if (demand.size() >= PortalGraph.MAX_DEMAND && !demand.contains(source)) continue;
+            demand.add(source);
+            requested.add(source);
+            if (!link.inactive() && !ready.test(link)) continue;
             var step = Path.enter(parent.path(), link, eye);
-            if (!step.repeated()) {
-                if (demand.size() >= PortalGraph.MAX_DEMAND && !demand.contains(source)) continue;
-                demand.add(source);
-                requested.add(source);
-                if (!link.inactive() && !ready.test(link)) continue;
-            }
             var sampling = quality(link, step, aperture, projected, childCeiling);
             if (link.volume() != null && link.mirror() && !link.inactive() && link.workshop() != null) {
                 var portal = link.workshop().portal();
                 for (var facet : MirrorSurface.of(portal.blueprint())) {
-                    if (nextView > nestedLimit) break;
+                    if (nextView >= layerEnd) break;
                     var part = new PortalViews.Root(link.source(), link.target(), link.wispy(), link.volume(), new WorkshopView(portal, facet));
                     var surface = Aperture.of(part, eye, nextView);
                     var box = surface.facetBounds(facet, portal);
@@ -881,20 +897,12 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    record Path(UUID key, UUID endpoint, boolean front, Path parent, boolean repeated, int depth, int mirrors) {
+    record Path(UUID key, boolean front, Path parent, int depth) {
         static Path enter(Path parent, PortalViews.Root link, Vec3 eye) {
             var source = link.source();
             boolean front = link.volume() != null
                 || PortalPose.of(source, ClientPortalViews.animationTime()).side(eye.x, eye.y, eye.z) >= 0;
             int depth = parent == null ? 1 : parent.depth + 1;
-            int mirrors = (parent == null ? 0 : parent.mirrors) + (link.mirror() ? 1 : 0);
-            boolean repeated = link.mirror() && mirrors > OpticsPortals.MIRROR_DEPTH.get();
-            for (Path step = parent; step != null; step = step.parent) {
-                if (!link.mirror() && step.endpoint.equals(source.id()) && step.front == front) {
-                    repeated = true;
-                    break;
-                }
-            }
             var facet = link.workshop() == null ? null : link.workshop().facet();
             var key = ByteBuffer.allocate(facet == null ? 49 : 53);
             if (parent != null) key.putLong(parent.key.getMostSignificantBits()).putLong(parent.key.getLeastSignificantBits());
@@ -903,8 +911,7 @@ public final class BlissPortalMask implements AutoCloseable {
             key.putLong(link.target().id().getMostSignificantBits()).putLong(link.target().id().getLeastSignificantBits());
             key.put((byte) (front ? 1 : 0));
             if (facet != null) key.putInt(facet.index);
-            return new Path(UUID.nameUUIDFromBytes(key.array()), source.id(), front, parent, repeated,
-                depth, mirrors);
+            return new Path(UUID.nameUUIDFromBytes(key.array()), front, parent, depth);
         }
     }
 

@@ -208,7 +208,7 @@ A fixed image grid applies to visible descendants. When two nested openings spec
 
 ### Mirror quality and workshop controls
 
-The client setting `mirrorReflectionDepth` in `config/optics_portals-client.toml` counts mirror reflections on a path. Its default is four, and it accepts 1–32. Ordinary portal cycles and the final reflection beyond the selected limit end in black. The existing view and visibility budgets still apply. Nested reflections use planar openings. A volumetric mirror continues to render its visible faces as surface views.
+Set `maxNestedProjections` in `config/optics_portals-client.toml` to the number of extra views a directly visible portal, mirror, or camera may show. The default is 7. Set it to 0 to show only the outer projection. At the limit, its scene remains visible behind the omitted opening. The setting accepts whole numbers through 2147483647, including 1024. Visibility, available GPU resources and the scene’s draw distance determine how many views appear. This replaces the mirror-only `mirrorReflectionDepth` setting.
 
 Use `/optics style nearest filter gaussian` or select **Gaussian blur** under **Appearance** to blend neighboring samples. With an image grid the filter samples neighboring grid cells. With density sampling it uses screen pixels. The Blur setting increases the kernel width. **Nearest** keeps hard pixel cells, and **Filtered** retains bilinear reconstruction. Mods can use `style.withFilter(PortalRenderStyle.Filter.GAUSSIAN)` and `style.withHistory(PortalHistory.AUTO)`.
 
