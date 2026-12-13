@@ -47,9 +47,10 @@ public final class OpticsPortals {
     static PortalWorkshop workshop() { return workshop; }
 
     private static final net.minecraftforge.common.ForgeConfigSpec.Builder CLIENT = new net.minecraftforge.common.ForgeConfigSpec.Builder();
-    static final net.minecraftforge.common.ForgeConfigSpec.IntValue MAX_NESTED_PROJECTIONS = CLIENT
-        .comment("Additional projections visible inside a portal, mirror, or camera. Zero shows only the outer view.")
-        .defineInRange("maxNestedProjections", 7, 0, Integer.MAX_VALUE);
+    static final net.minecraftforge.common.ForgeConfigSpec.ConfigValue<Integer> MAX_NESTED_PROJECTIONS = CLIENT
+        .comment("Additional projections visible inside a portal, mirror, or camera. Zero shows only the outer view.",
+            "Set a whole number from 0 through 2147483647.")
+        .define("maxNestedProjections", 7, value -> value instanceof Integer depth && depth >= 0);
 
     public OpticsPortals() {
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.CLIENT, CLIENT.build());
