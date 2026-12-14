@@ -4,6 +4,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PortalRefreshClockTest {
+    @Test void checkingTheWispBeforeTerrainDoesNotAdvanceTheCaptureClock() {
+        for (int interval : new int[]{1, 2, 3}) {
+            var clock = new PortalRefreshClock();
+            for (int frame = 0; frame < 120; frame++) {
+                long nanos = Math.round(frame * 1e9 / 60);
+                boolean animate = clock.due(frame, nanos, 1.0 / interval, 30);
+                boolean capture = clock.due(frame, nanos, 1.0 / interval, 30);
+                assertEquals(frame % Math.max(2, interval) == 0, animate);
+                assertEquals(animate, capture);
+                if (capture) clock.publish(frame);
+            }
+        }
+    }
+
     @Test void thirtyHzAtMultipleGameRates() {
         for (int fps : new int[]{40, 60, 144}) {
             var clock = new PortalRefreshClock();

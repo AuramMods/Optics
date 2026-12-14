@@ -51,6 +51,17 @@ final class PortalFrameCache implements AutoCloseable {
         BlissPortalMask.Bounds previousBounds;
         float previousInterval;
         BlissPortalMask.Bounds bounds;
+        float edgeTime;
+
+        boolean fits(BlissPortalMask.Bounds requested) {
+            return slot != null && slot.w >= requested.width() && slot.h >= requested.height();
+        }
+
+        boolean canHold(BlissPortalMask.View view, long frame, long nanos) {
+            var sampling = view.quality();
+            boolean due = schedule.clock.due(frame, nanos, sampling.ratio(), sampling.maximumHz());
+            return !due && valid && lastSeen == frame - 1 && (view.root().cameraBlock() != null || fits(view.bounds()));
+        }
     }
 
     /** Split empty rectangles only on allocation. Empty siblings coalesce on release. */
@@ -115,7 +126,7 @@ final class PortalFrameCache implements AutoCloseable {
     private int texture, keys, volumeFaces, previousColor, previousKeys, width, height;
     private int copyRead, copyDraw;
     private Object level;
-    private float scale, focal;
+    private float scale, focal, frameTime;
     private int maxNestedProjections;
     private long generation, frame, nanos;
     private boolean bound, writing;
@@ -125,7 +136,7 @@ final class PortalFrameCache implements AutoCloseable {
     private final long timelineOrigin = System.nanoTime();
     float displayTime() { return (nanos - timelineOrigin) * 1e-9F; }
 
-    void begin(int width, int height, float scale, Matrix4fc projection) {
+    void begin(int width, int height, float scale, Matrix4fc projection, float time) {
         long nextGeneration = ClientPortalViews.captureGeneration();
         var world = Minecraft.getInstance().level;
         int nesting = OpticsPortals.MAX_NESTED_PROJECTIONS.get();
@@ -140,6 +151,7 @@ final class PortalFrameCache implements AutoCloseable {
         this.height = height;
         this.scale = scale;
         focal = projection.m11();
+        frameTime = time;
         frame++;
         nanos = System.nanoTime();
         images.values().removeIf(image -> {
@@ -149,6 +161,12 @@ final class PortalFrameCache implements AutoCloseable {
         });
         mirrorSchedules.values().removeIf(s -> frame - s.seen >= 120);
         if (images.isEmpty() && texture != 0) releaseAtlas();
+    }
+
+    float edgeTime(BlissPortalMask.View view) {
+        if (view.id() == 0 || view.aperture().amplitude() == 0) return frameTime;
+        var image = images.get(view.path().key());
+        return image != null && image.canHold(view, frame, nanos) ? image.edgeTime : frameTime;
     }
 
     Binding select(BlissPortalMask.View view, BlissPortalTerrain.Destination scene, float jitterX, float jitterY) {
@@ -171,14 +189,13 @@ final class PortalFrameCache implements AutoCloseable {
         var id = view.path().key();
         var image = images.get(id);
         if (image == null) image = new Image();
-        boolean fits = image.slot != null && image.slot.w >= bounds.width() && image.slot.h >= bounds.height();
         if (view.root().workshop() != null && view.root().workshop().facet() != null)
             image.schedule = mirrorSchedules.computeIfAbsent(source, ignored -> new Schedule());
         image.schedule.seen = frame;
-        boolean due = image.schedule.clock.due(frame, nanos, sampling.ratio(), sampling.maximumHz());
+        boolean hold = image.canHold(view, frame, nanos);
         boolean visibleLastFrame = image.lastSeen == frame - 1;
         image.lastSeen = frame;
-        if (image.valid && visibleLastFrame && !due && (camera || fits) && image.depthClip == scene.depthClip()) {
+        if (hold && image.depthClip == scene.depthClip()) {
             held++;
             image.holds++;
             var mapping = geometry == null || image.projection == null ? null
@@ -189,7 +206,7 @@ final class PortalFrameCache implements AutoCloseable {
         }
         // Approaching a camera screen magnifies the saved image until its next exposure.
         // Only a new write needs storage sized for the current presentation.
-        if (!fits) {
+        if (!image.fits(bounds)) {
             if (image.slot != null) {
                 images.remove(id);
                 image.slot.release();
@@ -226,6 +243,7 @@ final class PortalFrameCache implements AutoCloseable {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack);
         }
         image.bounds = bounds;
+        if (!hold) image.edgeTime = frameTime;
         image.depth = view.path().depth();
         image.projection = geometry;
         image.volumeToPixel = view.volumeToPixel();

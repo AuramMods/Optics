@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 import org.joml.Matrix3f;
+import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -127,7 +128,8 @@ public final class BlissPortalLighting implements AutoCloseable {
         weatherAtlas = 0;
     }
 
-    public void viewport(int width, int height, float scale, boolean temporal) {
+    public void viewport(int width, int height, float scale, boolean temporal, Matrix4fc projection, float time) {
+        cache.begin(width, height, scale, projection, time);
         layout = new Layout(width, height, scale);
         if (previous != null && (!temporal || !previous.layout().equals(layout))) previous = null;
     }

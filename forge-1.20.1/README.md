@@ -55,6 +55,8 @@ Build the optional wand test with `./gradlew -p forge-1.20.1 reobfAuthoringQaJar
 
 ## AuramBliss aperture replay
 
+Wispy outlines use the last captured animation time while a portal image is held. Camera motion, TAA jitter and foreground occlusion stay live. With NumPy, ModernGL and an EGL OpenGL 4.3 context, run `python3 forge-1.20.1/qa/verify_held_edges.py /path/to/AuramBliss/shaders` to replay the aperture and capture shaders without launching Minecraft. This checks jittered edges, mirror path changes and isolation between atlas slots and volume faces.
+
 Use Auram's hidden `tools/aurambliss-qa/run.py` with a disposable flat save, the AuramBliss pack, the runtime Optics jar, and the Auram QA probe. Supply `--lifecycle forge-1.20.1/qa/apertures.txt` and `--java-option=-Doptics.portal.maskProbe=true`. Run `python3 forge-1.20.1/qa/verify_apertures.py /path/to/replay/console.log` after the client exits. The fixture reads the integer mask for a visible opening, places a wall in front of it, then removes the wall. The readback is intended for QA and should be off during performance measurements.
 
 Use `--lifecycle forge-1.20.1/qa/aperture-shapes.txt` at `--size 1280x720` with the mask probe. Set `TAA=false` and `MOTION_BLUR=false` in the replay's shader options to hold the pixel grid fixed. Run `python3 forge-1.20.1/qa/verify_aperture_shapes.py /path/to/replay/console.log` to check the ring hole and compare its plain, frozen and animated edges.

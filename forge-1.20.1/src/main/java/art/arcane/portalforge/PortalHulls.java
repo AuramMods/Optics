@@ -26,7 +26,6 @@ final class PortalHulls implements AutoCloseable {
     private int origin;
     private int rotation;
     private int wisp;
-    private float time;
     private int surfaceTime;
     private record Detailed(Object surface) {}
     private int renderScale;
@@ -37,7 +36,6 @@ final class PortalHulls implements AutoCloseable {
 
     /** Binds the hull program. The caller has the mask framebuffer bound and the local depth on unit 0. */
     void begin(Matrix4fc projection, float scale, float jitterX, float jitterY,float time) {
-        this.time = time;
         if (program == 0) {
             program = BlissPortalMask.link("volume.vert", "volume.frag");
             viewProjection = glGetUniformLocation(program, "viewProjection");
@@ -83,12 +81,12 @@ final class PortalHulls implements AutoCloseable {
         draw(meshes.computeIfAbsent(volume, ignored -> build(volume)),x,y,z,id);
     }
 
-    void draw(PortalBlueprint plan, float x, float y, float z, int id, WorkshopView workshop, boolean detailed) {
+    void draw(PortalBlueprint plan, float x, float y, float z, int id, WorkshopView workshop, float edgeTime, boolean detailed) {
         var portal = workshop.portal();
         var pose = portal.pose();
         var facet = workshop.facet();
         var edge = portal.edge();
-        glUniform3f(wisp,edge.amplitude(),time*edge.speed(),(portal.id().hashCode() & 0xffff)/169f);
+        glUniform3f(wisp,edge.amplitude(),edgeTime*edge.speed(),(portal.id().hashCode() & 0xffff)/169f);
         glUniform4f(rotation,(float)pose.x(),(float)pose.y(),(float)pose.z(),(float)pose.w());
         if (edge.isWispy() && detailed && (plan.shape() == PortalBlueprint.Shape.CUBIC || plan.shape() == PortalBlueprint.Shape.VOLUMETRIC)) {
             var key = new Detailed(facet == null ? plan : facet);

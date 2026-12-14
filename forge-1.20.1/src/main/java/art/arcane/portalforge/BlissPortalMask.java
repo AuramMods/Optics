@@ -77,6 +77,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private int tileLayout;
     private int parentDepthClip;
     private final PortalHulls hulls = new PortalHulls();
+    private final PortalFrameCache frames;
     private int probeFrames;
     private int nextView;
     private int maxContextRows;
@@ -84,6 +85,10 @@ public final class BlissPortalMask implements AutoCloseable {
     private int layerDepth;
     private int layerEnd;
     private ChildTargets children;
+
+    public BlissPortalMask(BlissPortalLighting lighting) {
+        frames = lighting.cache;
+    }
 
     public int shimmerTexture() {
         return drewShimmer ? shimmer : 0;
@@ -248,7 +253,6 @@ public final class BlissPortalMask implements AutoCloseable {
                 glUniform1i(uniforms.lodStamp(), 0);
                 glUniformMatrix4fv(uniforms.viewProjection(), false, viewProjection.get(stack.mallocFloat(16)));
                 glUniform1f(uniforms.scale(), scale);
-                glUniform1f(uniforms.time(), time);
                 glUniform2f(uniforms.jitter(), jitterX, jitterY);
                 View sole = apertures.size() == 1 ? apertures.get(0) : null;
                 int classes = sole == null ? 0 : classify(sole, viewProjection, stack);
@@ -532,7 +536,6 @@ public final class BlissPortalMask implements AutoCloseable {
                     (float) path.eye().subtract(path.exit()).dot(normal));
                 glUniformMatrix4fv(uniforms.viewProjection(), false, path.projection().get(stack.mallocFloat(16)));
                 glUniform1f(uniforms.scale(), scale);
-                glUniform1f(uniforms.time(), time);
                 glUniform2f(uniforms.jitter(), jitterX, jitterY);
                 int parentSurface = path.depthClip() ? surfaceDepth(parent) : 0;
                 glBindTextureUnit(6, parentSurface);
@@ -725,11 +728,13 @@ public final class BlissPortalMask implements AutoCloseable {
                 var pose = candidate.root().workshop().portal().pose();
                 var offset = pose.worldVector(plan.localCenter());
                 hulls.draw(plan, aperture.x() - (float)offset.x, aperture.y() - (float)offset.y,
-                    aperture.z() - (float)offset.z, aperture.id(),candidate.root().workshop(),candidate.footprint().coverage()*internalPixelCount > 1024);
+                    aperture.z() - (float)offset.z, aperture.id(), candidate.root().workshop(), frames.edgeTime(candidate),
+                    candidate.footprint().coverage()*internalPixelCount > 1024);
             } else hulls.draw(aperture.volume().volume(), aperture.x() - aperture.halfWidth(), aperture.y() - aperture.halfHeight(),
                 aperture.z() - aperture.halfDepth(), aperture.id());
         } else {
             boolean ellipse = candidate.root().workshop() != null && candidate.root().workshop().portal().blueprint().ellipsoid() != null;
+            if (aperture.amplitude() > 0 || candidate.id() == 0) glUniform1f(uniforms.time(), frames.edgeTime(candidate));
             aperture.bind(uniforms, ellipse ? -1 : shape != 0 ? 1 : 0);
             if (hosted) {
                 for (var quad : quads) {

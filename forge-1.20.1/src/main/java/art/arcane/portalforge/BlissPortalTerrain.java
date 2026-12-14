@@ -60,7 +60,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, float sunPathRotation, BlissPortalLighting lighting) {
-        lighting.cache.begin(renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(), scale, projection);
         captures.beginFrame();
         living.beginFrame();
         cache.collectChanges();

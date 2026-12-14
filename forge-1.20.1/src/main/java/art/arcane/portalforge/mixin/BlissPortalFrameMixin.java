@@ -22,9 +22,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = IrisRenderingPipeline.class, remap = false)
 abstract class BlissPortalFrameMixin {
     @Shadow @Final private RenderTargets renderTargets;
-    @Unique private final BlissPortalMask optics$mask = new BlissPortalMask();
-    @Unique private final BlissPortalTerrain optics$terrain = new BlissPortalTerrain();
     @Unique private final BlissPortalLighting optics$lighting = new BlissPortalLighting();
+    @Unique private final BlissPortalMask optics$mask = new BlissPortalMask(optics$lighting);
+    @Unique private final BlissPortalTerrain optics$terrain = new BlissPortalTerrain();
     @Unique private boolean optics$blissFrame;
     @Unique private float optics$renderScale;
     @Unique private int optics$jitter;
@@ -54,11 +54,11 @@ abstract class BlissPortalFrameMixin {
         optics$jitter = jitter;
         int width = renderTargets.getCurrentWidth();
         int height = renderTargets.getCurrentHeight();
-        optics$lighting.viewport(width, height, scale, taa);
         var state = CapturedRenderingState.INSTANCE;
         var view = state.getGbufferModelView();
         var projection = state.getGbufferProjection();
         float time = SystemTimeUniforms.TIMER.getFrameTimeCounter();
+        optics$lighting.viewport(width, height, scale, taa, projection, time);
         if (optics$mask.pending()) {
             optics$terrain.prepareViews();
             optics$mask.draw(view, projection, renderTargets.getDepthTexture(), width, height, scale, jitter, time, optics$terrain);
