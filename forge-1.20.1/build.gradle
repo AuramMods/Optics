@@ -24,6 +24,10 @@ legacyForge.version = '1.20.1-47.4.10'
 // privately and targets Java 17 with Minecraft's fastutil, so it can coexist with other mods embedding Optics.
 sourceSets.main.java.srcDir('../src/main/java')
 sourceSets {
+    test {
+        compileClasspath += main.compileClasspath
+        runtimeClasspath += main.runtimeClasspath
+    }
     qa {
         compileClasspath += main.compileClasspath + main.output
     }
@@ -31,6 +35,13 @@ sourceSets {
 dependencies {
     compileOnly 'it.unimi.dsi:fastutil:8.5.9'
     compileOnly('maven.modrinth:oculus:iQ1SwGc3') { transitive = false }
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    workingDir temporaryDir
 }
 
 tasks.withType(JavaCompile).configureEach {

@@ -9,6 +9,8 @@ import art.arcane.portalforge.api.PortalOutline;
 import art.arcane.optics.shape.ShapeDescriptor;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
@@ -44,6 +46,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private static final int[] TAA_X = {1, -1, 5, -3, -5, -7, 3, 7};
     private static final int[] TAA_Y = {-3, 3, 1, -5, 5, -1, 7, 7};
     private static final int QUERY_FRAMES = 3;
+    private static final Set<BlockPos> PROJECTED_RIFTS = new java.util.HashSet<>();
 
     private int program;
     private int vao;
@@ -84,6 +87,19 @@ public final class BlissPortalMask implements AutoCloseable {
 
     public int shimmerTexture() {
         return drewShimmer ? shimmer : 0;
+    }
+
+    public void beginRiftFrame(BlissPortalTerrain terrain) {
+        PROJECTED_RIFTS.clear();
+        var level = Minecraft.getInstance().level;
+        if (failed || terrain == null || level == null) return;
+        for (var root : ClientPortalViews.roots(level.dimension().location())) {
+            if (DimensionalRifts.isView(root) && terrain.ready(root)) PROJECTED_RIFTS.add(root.source().opening().origin());
+        }
+    }
+
+    public static boolean projectsRift(BlockEntity rift) {
+        return PROJECTED_RIFTS.contains(rift.getBlockPos()) && rift.getLevel() == Minecraft.getInstance().level;
     }
 
     public boolean pending() {

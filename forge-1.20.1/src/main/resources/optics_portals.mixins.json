@@ -8,6 +8,8 @@
   ],
   "client": [
     "AsyncPortalParticlesMixin",
+    "DetachedRiftRendererMixin",
+    "EntranceRiftRendererMixin",
     "FancyPortalParticlesMixin",
     "BlissPortalFrameMixin",
     "BlissPortalImagesMixin",

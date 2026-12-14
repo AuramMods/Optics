@@ -34,6 +34,7 @@ abstract class BlissPortalFrameMixin {
         optics$lighting.beginFrame();
         String pack = Iris.getCurrentPackName();
         optics$blissFrame = "AuramBliss".equals(pack) || "AuramBliss.zip".equals(pack);
+        optics$mask.beginRiftFrame(optics$blissFrame ? optics$terrain : null);
         BlissPortalParticles.beginFrame(optics$blissFrame);
     }
 
@@ -85,6 +86,7 @@ abstract class BlissPortalFrameMixin {
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void optics$releaseApertures(CallbackInfo ci) {
+        optics$mask.beginRiftFrame(null);
         BlissPortalParticles.beginFrame(false);
         optics$lighting.close();
         optics$terrain.close();

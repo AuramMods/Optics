@@ -6,6 +6,12 @@ Build, name and link an opening with the [creative workshop walkthrough](worksho
 
 See the [portal API guide](portal-api.md) for Java and command examples covering animation, rotation, mirrors, shapes and block-built windows.
 
+## Dimensional Doors
+
+With DimDoors 5.4.4 and AuramBliss, Optics automatically shows the destination of nearby linked dimensional portals, open doors and detached rifts. Looking at a gateway never chooses a random link or creates a pocket. If DimDoors hasn't picked a destination yet, use the gateway normally first.
+
+Optics replaces the native surface only when the destination terrain and lighting are ready. While loading or without a projection, the detached rift's crack stays at most one block wide. DimDoors still controls travel, locks, particles, growth and decay. A detached rift shows a view but doesn't become a walk-through door.
+
 ## Make a test pair
 
 1. In Creative mode or as an operator, get the **Portal Wand** from Tools & Utilities or run `/optics wand`.

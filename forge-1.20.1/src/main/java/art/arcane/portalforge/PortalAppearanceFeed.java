@@ -66,7 +66,9 @@ final class PortalAppearanceFeed {
         for (var link : views) {
             if (link.volume() != null || link.workshop() != null) continue;
             var id = link.source().id();
-            var appearance = store.find(id).appearance();
+            var pair = store.find(id);
+            if (pair == null) continue;
+            var appearance = pair.appearance();
             if (appearance.needsExtension()) out.put(id, appearance);
         }
     }

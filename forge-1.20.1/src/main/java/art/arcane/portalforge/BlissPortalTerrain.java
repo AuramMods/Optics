@@ -379,7 +379,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     boolean ready(PortalViews.Root root) {
-        return hasCenter(root) && ClientPortalViews.environment(root.target().id()) != null;
+        return !failed && hasCenter(root) && ClientPortalViews.environment(root.target().id()) != null;
     }
 
     private boolean hasCenter(PortalViews.Root link) {
@@ -524,8 +524,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
             if (root.workshop() != null && root.workshop().facet() != null)
                 return reflectSurface(root.workshop(),eye,projectionView,view,parent);
             var source = PortalPose.of(root.source(), time);
-            var target = root.mirror() ? source : PortalPose.of(root.target(), time);
-            var link = PortalPose.link(root.source(), source, root.target(), target, candidate.path().front());
+            var end = DimensionalRifts.exit(root, candidate.path().front());
+            var target = root.mirror() ? source : PortalPose.of(end, time);
+            var link = PortalPose.link(root.source(), source, end, target, candidate.path().front());
             // The view matrices map destination directions back to the source, the inverse of the link rotation.
             var inverse = link.rotation().transpose(new org.joml.Matrix3d());
             var rotation = new Matrix3f((float) inverse.m00, (float) inverse.m01, (float) inverse.m02,

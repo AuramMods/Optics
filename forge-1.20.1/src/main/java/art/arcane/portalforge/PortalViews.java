@@ -129,6 +129,7 @@ final class PortalViews {
         Format format = workshop ? Format.WORKSHOP : HOST_VIEWS.isRemotePresent(player.connection.connection) ? Format.HOST
             : supportsPoses(player) ? Format.POSED : Format.LEGACY;
         roots.removeIf(root -> !format.accepts(root));
+        if (format.posed()) DimensionalRifts.collect(player.serverLevel(), eye, roots);
         Snapshot snapshot = new Snapshot(dimension, roots.stream()
             .sorted(Comparator.comparing(root -> root.source().id())).toList());
         if (!snapshot.equals(sent.get(player))) {
