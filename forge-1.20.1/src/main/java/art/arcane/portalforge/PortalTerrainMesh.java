@@ -135,9 +135,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
         return vertices.buffer.position() / (STRIDE * 4) * 6;
     }
 
-    record BuiltActor(ByteBuffer vertices, float radius) {}
-
-    record BuiltBogey(ByteBuffer vertices, float radius, boolean animated) {}
+    record BuiltActor(ByteBuffer vertices, float radius, boolean animated) {}
 
     // Compact the Bliss block IDs used by terrain.frag into the mesh's material byte. Zero belongs to entities.
     private static int opaqueMaterial(BlockState state) {
@@ -259,24 +257,11 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
             appendModel(vertices, dispatcher.getBlockModel(state), state, poses, random, state.getSeed(position));
             poses.popPose();
         }
-        return new BuiltActor(vertices.buffer.flip(), (float) Math.sqrt(radiusSquared));
+        return new BuiltActor(vertices.buffer.flip(), (float) Math.sqrt(radiusSquared), false);
     }
 
-    static BuiltBogey buildBogey(PortalContraptions.BogeyStyle style) {
-        var rest = captureBogey(style, 0);
-        if (rest.hasRemaining() && BogeyModels.ANIMATED != null) {
-            var animated = PortalBogeyMotion.fit(rest, captureBogey(style, 90), captureBogey(style, 180),
-                captureBogey(style, 45), captureBogey(style, 225));
-            if (animated != null) return animated;
-        }
-        float radiusSquared = 0;
-        for (int offset = 0; offset < rest.limit(); offset += STRIDE) {
-            float x = rest.getFloat(offset);
-            float y = rest.getFloat(offset + 4);
-            float z = rest.getFloat(offset + 8);
-            radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
-        }
-        return new BuiltBogey(rest, (float) Math.sqrt(radiusSquared), false);
+    static boolean sampleBogey(PortalContraptions.BogeyStyle style, PortalBogeyMotion.Samples samples) {
+        return samples.capture(BogeyModels.ANIMATED != null, angle -> captureBogey(style, angle));
     }
 
     private static ByteBuffer captureBogey(PortalContraptions.BogeyStyle style, float angle) {

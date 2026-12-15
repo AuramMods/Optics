@@ -1,6 +1,7 @@
 package art.arcane.portalforge;
 
 import java.nio.ByteBuffer;
+import java.util.function.IntFunction;
 
 /** Fits Create's wheel, pin and piston transforms once per resident style. */
 final class PortalBogeyMotion {
@@ -15,7 +16,35 @@ final class PortalBogeyMotion {
         return (float) (turns - Math.floor(turns));
     }
 
-    static PortalTerrainMesh.BuiltBogey fit(ByteBuffer rest, ByteBuffer quarter, ByteBuffer half,
+    static final class Samples {
+        private static final int[] ANGLES = {0, 90, 180, 45, 225};
+        private final ByteBuffer[] poses = new ByteBuffer[ANGLES.length];
+        private int count;
+
+        boolean capture(boolean animated, IntFunction<ByteBuffer> renderer) {
+            poses[count] = renderer.apply(ANGLES[count]);
+            count++;
+            return !animated || !poses[0].hasRemaining() || count == poses.length;
+        }
+
+        PortalTerrainMesh.BuiltActor bake() {
+            var rest = poses[0];
+            if (count == poses.length) {
+                var animated = fit(rest, poses[1], poses[2], poses[3], poses[4]);
+                if (animated != null) return animated;
+            }
+            float radiusSquared = 0;
+            for (int offset = 0; offset < rest.limit(); offset += PortalTerrainMesh.STRIDE) {
+                float posX = rest.getFloat(offset);
+                float posY = rest.getFloat(offset + 4);
+                float posZ = rest.getFloat(offset + 8);
+                radiusSquared = Math.max(radiusSquared, posX * posX + posY * posY + posZ * posZ);
+            }
+            return new PortalTerrainMesh.BuiltActor(rest, (float) Math.sqrt(radiusSquared), false);
+        }
+    }
+
+    private static PortalTerrainMesh.BuiltActor fit(ByteBuffer rest, ByteBuffer quarter, ByteBuffer half,
                                            ByteBuffer diagonal, ByteBuffer oppositeDiagonal) {
         int bytes = rest.limit();
         int size = PortalTerrainMesh.STRIDE;
@@ -40,7 +69,7 @@ final class PortalBogeyMotion {
                 data.putFloat(scroll);
             }
         }
-        return new PortalTerrainMesh.BuiltBogey(data.flip(), (float) Math.sqrt(radiusSquared), true);
+        return new PortalTerrainMesh.BuiltActor(data.flip(), (float) Math.sqrt(radiusSquared), true);
     }
 
     private static float fitVector(ByteBuffer target, ByteBuffer rest, ByteBuffer quarter, ByteBuffer half,

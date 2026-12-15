@@ -351,13 +351,17 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     ActorMesh actor(PortalContraptions.Shape shape) {
+        ActorMesh actor;
         if (shape.bogey() != null) {
             var style = shape.bogey();
-            if (!bogeyMeshes.containsKey(style) && !PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.ACTOR,
-                    () -> bogeyMeshes.put(style, buildBogey(style)))) return null;
-            return bogeyMeshes.get(style).publish();
+            actor = bogeyMeshes.computeIfAbsent(style, ignored -> new ActorMesh(shape, null));
+            if (actor.samples != null) {
+                PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.ACTOR, actor::sampleBogey);
+                return null;
+            }
+        } else {
+            actor = actors.get(shape.entity());
         }
-        ActorMesh actor = actors.get(shape.entity());
         if (actor == null) {
             long builds = actors.values().stream().filter(value -> value.build != null || value.vertices != null).count();
             if (builds >= 2) return null;
@@ -371,6 +375,7 @@ final class PortalTerrainCache implements AutoCloseable {
             try {
                 var built = actor.build.join();
                 actor.radius = built.radius();
+                actor.animated = built.animated();
                 actor.vertices = built.vertices();
             } catch (CompletionException failure) {
                 LOGGER.error("Could not bake portal contraption {}", shape.entity(), failure.getCause());
@@ -379,19 +384,6 @@ final class PortalTerrainCache implements AutoCloseable {
             }
         }
         return actor.publish();
-    }
-
-    private ActorMesh buildBogey(PortalContraptions.BogeyStyle style) {
-        var actor = new ActorMesh(null, null);
-        try {
-            var built = PortalTerrainMesh.buildBogey(style);
-            actor.radius = built.radius();
-            actor.animated = built.animated();
-            actor.vertices = built.vertices();
-        } catch (RuntimeException | LinkageError failure) {
-            LOGGER.error("Could not bake portal bogey {}", style.style(), failure);
-        }
-        return actor;
     }
 
     private void replace(PortalSection.Key key, Resident resident) {
@@ -559,6 +551,7 @@ final class PortalTerrainCache implements AutoCloseable {
     final class ActorMesh {
         private final PortalContraptions.Shape shape;
         private CompletableFuture<PortalTerrainMesh.BuiltActor> build;
+        private PortalBogeyMotion.Samples samples;
         private final PortalMeshTransfer<GpuMesh> transfer = new PortalMeshTransfer<>();
         private ByteBuffer vertices;
         GpuMesh mesh;
@@ -568,6 +561,21 @@ final class PortalTerrainCache implements AutoCloseable {
         private ActorMesh(PortalContraptions.Shape shape, CompletableFuture<PortalTerrainMesh.BuiltActor> build) {
             this.shape = shape;
             this.build = build;
+            if (shape != null && shape.bogey() != null) samples = new PortalBogeyMotion.Samples();
+        }
+
+        private void sampleBogey() {
+            long start = PortalLoadTrace.start();
+            try {
+                if (!PortalTerrainMesh.sampleBogey(shape.bogey(), samples)) return;
+                build = CompletableFuture.supplyAsync(samples::bake, Util.backgroundExecutor());
+                samples = null;
+            } catch (RuntimeException | LinkageError failure) {
+                LOGGER.error("Could not bake portal bogey {}", shape.bogey().style(), failure);
+                samples = null;
+            } finally {
+                PortalLoadTrace.elapsed(PortalLoadTrace.Field.bogeyNs, start);
+            }
         }
 
         private ActorMesh publish() {
