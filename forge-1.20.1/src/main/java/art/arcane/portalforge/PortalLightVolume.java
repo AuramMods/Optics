@@ -47,7 +47,12 @@ final class PortalLightVolume implements AutoCloseable {
 
     void dropped(PortalSection.Key key) {
         for (var region : regions) {
-            if (region != null && region.keys[13].equals(key)) regions[region.slot] = null;
+            if (region == null || !region.dimension.equals(key.dimension())) continue;
+            if (region.keys[13].equals(key)) regions[region.slot] = null;
+            else if (Arrays.asList(region.keys).contains(key)) {
+                region.ready = false;
+                region.remaining = PROPAGATION_STEPS;
+            }
         }
     }
 
@@ -73,6 +78,8 @@ final class PortalLightVolume implements AutoCloseable {
 
     void update(int frame) {
         if (unavailable) return;
+        if (light != 0) PortalLoadTrace.add(PortalLoadTrace.Field.residentBytes,
+            10L * SIDE * SIDE * SIDE * REGIONS + 8L * PALETTE_SIZE);
         for (int offset = 0; offset < regions.length; offset++) {
             int slot = (scan + offset) % regions.length;
             var region = regions[slot];
@@ -201,9 +208,11 @@ final class PortalLightVolume implements AutoCloseable {
             region.remaining -= 2;
             PortalLoadTrace.add(PortalLoadTrace.Field.steps, 2);
             region.ready |= region.remaining <= PROPAGATION_STEPS - FIRST_VISIBLE_STEPS;
-            if (region.remaining == 0) PortalFrameCache.refreshViews(root ->
-                root.target().opening().dimension().equals(region.dimension)
+            if (region.remaining == 0 && !region.converged) {
+                region.converged = true;
+                PortalFrameCache.refreshViews(root -> root.target().opening().dimension().equals(region.dimension)
                     && SectionPos.asLong(root.destinationBlock(ClientPortalViews.animationTime())) == region.keys[13].section());
+            }
         } finally {
             saved.restore();
             PortalFrameBudget.FRAME.finish();
@@ -315,6 +324,7 @@ final class PortalLightVolume implements AutoCloseable {
         private int remaining;
         private boolean initialized;
         private boolean ready;
+        private boolean converged;
 
         private Region(ResourceLocation dimension, SectionPos origin, int slot, int frame) {
             this.dimension = dimension;

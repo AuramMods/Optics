@@ -13,6 +13,8 @@ import org.joml.Vector4ic;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.lwjgl.opengl.GL11C.GL_CCW;
@@ -42,6 +44,15 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private Method renderShadow;
     private Method finish;
     private boolean unavailable;
+    private final Map<UUID, Stages> stages = new HashMap<>();
+
+    private static final class Stages {
+        final ResourceLocation world;
+        int seen;
+        boolean opaque, translucent, shadow;
+
+        Stages(ResourceLocation world) { this.world = world; }
+    }
 
     int render(BlissPortalMask mask, BlissPortalMask.View candidate, BlissPortalTerrain.Destination path,
                Matrix4fc baseProjection, Matrix4fc view, int frame, int stamp, int width, int height,
@@ -54,6 +65,15 @@ final class VoxyPortalTerrain implements AutoCloseable {
         var target = candidate.root().target();
         var environment = ClientPortalViews.environment(target.id());
         if (environment == null) return 0;
+        boolean croppedTarget = capture != null && renderCropped != null && (!path.depthClip() || renderTranslucentCropped != null);
+        if (croppedTarget && !capture.prepareLod()) return 0;
+        var id = candidate.path().key();
+        var stage = stages.get(id);
+        if (stage == null || !stage.world.equals(target.opening().dimension())) {
+            stage = new Stages(target.opening().dimension());
+            stages.put(id, stage);
+        }
+        stage.seen = frame;
         var dimension = environment.state().dimension();
         var bounds = candidate.bounds();
         var viewport = new Vector4i(bounds.x(), bounds.y(), bounds.width(), bounds.height());
@@ -75,13 +95,15 @@ final class VoxyPortalTerrain implements AutoCloseable {
         // A mirror's view reflects screen-space winding, so any face culling Voxy keeps enabled must flip with it.
         boolean mirrored = path.reversesWinding();
         int winding = mirrored ? glGetInteger(GL_FRONT_FACE) : GL_CCW;
+        boolean cold = !stage.opaque;
+        if (cold && !PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.VOXY, 0)) return 0;
         if (mirrored) glFrontFace(winding == GL_CCW ? GL_CW : GL_CCW);
         try {
             Object[] arguments = {candidate.path().key(), target.opening().dimension(),
                 dimension.minY(), dimension.minY() + dimension.height(), frame, stamp, projection, cullingProjection, destinationView,
                 path.eye().x(), path.eye().y(), path.eye().z(), path.projection(), path.sourceRotation(), plane, viewport,
                 width, height, mask.texture(), nearDepth, candidate.id(), candidate.query()};
-            if (capture != null && renderCropped != null && (!path.depthClip() || renderTranslucentCropped != null)) {
+            if (croppedTarget) {
                 var region = capture.crop().bounds();
                 if (capture.crop().stable()) projection.set(cullingProjection);
                 viewport.set(region.x(), region.y(), region.width(), region.height());
@@ -107,11 +129,17 @@ final class VoxyPortalTerrain implements AutoCloseable {
             return 0;
         } finally {
             if (mirrored) glFrontFace(winding);
+            if (cold) {
+                stage.opaque = true;
+                PortalFrameBudget.FRAME.finish();
+            }
         }
     }
 
     void keepResident(UUID path, int frame) {
         if (keepResident == null || renderer == null) return;
+        var stage = stages.get(path);
+        if (stage != null) stage.seen = frame;
         try {
             keepResident.invoke(renderer, path, frame);
         } catch (ReflectiveOperationException failure) {
@@ -129,6 +157,11 @@ final class VoxyPortalTerrain implements AutoCloseable {
     void renderTranslucent(UUID path, int frame, int target, int opaqueDepth, int lodDistances, int contexts,
                            float depthProjection, long[] nearSections, PortalCrop crop) {
         if (renderTranslucent == null || renderer == null) return;
+        var stage = stages.get(path);
+        if (stage == null || !stage.opaque) return;
+        boolean cold = !stage.translucent;
+        if (cold && !PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.VOXY, 0)) return;
+        long start = PortalLoadTrace.start();
         try {
             if (crop != null) {
                 renderTranslucentCropped.invoke(renderer, path, frame, target, opaqueDepth, lodDistances, contexts,
@@ -140,17 +173,34 @@ final class VoxyPortalTerrain implements AutoCloseable {
         } catch (ReflectiveOperationException failure) {
             LogUtils.getLogger().error("Voxy could not draw destination translucent terrain", failure);
             renderTranslucent = null;
+        } finally {
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.voxyTranslucentNs, start);
+            if (cold) {
+                stage.translucent = true;
+                PortalFrameBudget.FRAME.finish();
+            }
         }
     }
 
     long prepareShadow(UUID path, int frame, int tile, Matrix4fc lightSpace, Vec3d anchor, float radius, int resolution) {
         if (prepareShadow == null || renderer == null) return 0;
+        var stage = stages.get(path);
+        if (stage == null || !stage.opaque || stage.seen != frame) return 0;
+        boolean cold = !stage.shadow;
+        if (cold && !PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.VOXY, 0)) return 0;
+        long start = PortalLoadTrace.start();
         try {
             return (long) prepareShadow.invoke(renderer, path, frame, tile, lightSpace,
                 anchor.x(), anchor.y(), anchor.z(), radius, resolution);
         } catch (ReflectiveOperationException failure) {
             disableShadows(failure);
             return 0;
+        } finally {
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.voxyShadowNs, start);
+            if (cold) {
+                stage.shadow = true;
+                PortalFrameBudget.FRAME.finish();
+            }
         }
     }
 
@@ -239,6 +289,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
 
     void finish(int frame) {
         if (renderer == null) return;
+        stages.values().removeIf(stage -> frame - stage.seen > 120);
         try {
             finish.invoke(renderer, frame);
         } catch (ReflectiveOperationException failure) {
@@ -254,6 +305,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
 
     @Override
     public void close() {
+        stages.clear();
         if (renderer == null) return;
         try {
             renderer.close();
