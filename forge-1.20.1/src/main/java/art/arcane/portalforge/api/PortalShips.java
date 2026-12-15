@@ -67,7 +67,17 @@ public final class PortalShips {
         if (available()) Client.frames.clear();
     }
 
+    public static boolean finalized(Level level, UUID id) {
+        return available() && level.isClientSide && Client.finalized(level, id);
+    }
+
     private static final class Client {
+        static boolean finalized(Level level, UUID id) {
+            var container = SubLevelContainer.getContainer(level);
+            return container != null && container.getSubLevel(id) instanceof dev.ryanhcode.sable.sublevel.ClientSubLevel ship
+                && ship.isFinalized() && !ship.isRemoved() && !ship.getPlot().getLoadedChunks().isEmpty();
+        }
+
         private static final java.util.Map<UUID, PortalFrame> frames = new java.util.HashMap<>();
 
         static PortalFrame render(Level level, UUID id, float partialTick) {

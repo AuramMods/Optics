@@ -13,30 +13,43 @@ import net.minecraftforge.common.MinecraftForge;
 import java.util.Set;
 
 final class WorkshopTraversal {
-    record Hit(AuthoredPortal entry,AuthoredPortal exit,BlueprintIntersection surface) {}
+    record Hit(AuthoredPortal entry, AuthoredPortal exit, BlueprintIntersection surface, Vec3 point, Vec3 delta,
+               PortalFrame sourceFrame, PortalFrame targetFrame) {}
 
-    static Hit first(PortalStore store,ServerPlayer player,Vec3 start,Vec3 end,double limit) {
+    static Hit first(PortalStore store,ServerPlayer player,Vec3 start,Vec3 end,double limit,boolean sweep) {
         if (store.authored().isEmpty()) return null;
         var recent = player.getPersistentData().getCompound("OpticsArrival");
         var grace = recent.getLong("until") >= player.server.overworld().getGameTime() && recent.hasUUID("exit") ? recent.getUUID("exit") : null;
         Hit best = null;
         var frames = ShipAnchors.server(player.server);
         for (var p : store.authored()) {
+            if ((p.mount() != null) != sweep) continue;
             if (OpticsPortals.workshop().carry.holding(player,p.id()) || p.peer()==null || !p.traversal() || p.id().equals(grace) || !p.pose().dimension().equals(player.level().dimension())) continue;
             var b = p.blueprint();
             p = ShipAnchors.sample(p, frames);
             if (p == null) continue;
-            var a = p.pose().localPoint(b,start);
-            var z = p.pose().localPoint(b,end);
-            var hit = BlueprintIntersection.first(b,a,z);
-            if (hit == null || hit.fraction() >= limit || !b.planar() && hit.normal().dot(z.subtract(a)) >= 0) continue;
-            var exit = store.authored(p.peer());
-            if (exit == null) continue;
-            if ((p.mount() != null || exit.mount() != null) && !PortalViews.supportsShips(player)) continue;
-            exit = ShipAnchors.sample(exit, frames);
-            if (exit == null) continue;
-            limit=hit.fraction();
-            best=new Hit(p,exit,hit);
+            var path = PortalBoarding.sweep(player.serverLevel(), p.mount(), start, end);
+            var last = path.at(0);
+            for (int step = 1; step <= path.steps(); step++) {
+                var next = path.at(step);
+                var delta = next.subtract(last);
+                var local = p.pose().localPoint(b,last);
+                var finish = p.pose().localPoint(b,next);
+                var hit = BlueprintIntersection.first(b,local,finish);
+                last = next;
+                if (hit == null || !b.planar() && hit.normal().dot(finish.subtract(local)) >= 0) continue;
+                double fraction = path.fraction(step, hit.fraction());
+                if (fraction >= limit) break;
+                var exit = store.authored(p.peer());
+                if (exit == null || (p.mount() != null || exit.mount() != null) && !PortalViews.supportsShips(player)) break;
+                exit = ShipAnchors.sample(exit, frames);
+                if (exit == null) break;
+                limit = fraction;
+                var point = p.pose().worldPoint(b,local.lerp(finish,hit.fraction()));
+                var target = exit.mount() == null ? null : frames.resolve(exit.pose().dimension().location(), exit.mount().vessel());
+                best = new Hit(p,exit,hit,point,delta,path.current(),target);
+                break;
+            }
         }
         return best;
     }
@@ -46,9 +59,9 @@ final class WorkshopTraversal {
         var exit = hit.exit();
         var dest = player.server.getLevel(exit.pose().dimension());
         if (dest == null) return;
-        var start = oldFeet.add(0,halfHeight,0);
         var end = feet.add(0,halfHeight,0);
-        var point = start.lerp(end,hit.surface().fraction());
+        var point = hit.point();
+        var start = point.subtract(hit.delta());
         var in = WorkshopView.endpoint(entry);
         var out = WorkshopView.endpoint(exit);
         var a = PortalPose.of(in,0);
@@ -65,14 +78,14 @@ final class WorkshopTraversal {
             double offset = exitPoint.subtract(exit.pose().center()).dot(n);
             var projected = exitPoint.subtract(n.scale(offset));
             if (!fits(exit,projected,n,halfWidth,halfHeight)) return;
-            var direction = travel.direction(end.x-start.x,end.y-start.y,end.z-start.z);
+            var direction = travel.direction(hit.delta().x,hit.delta().y,hit.delta().z);
             double sign = Math.copySign(1,direction.dot(b.normal));
             arrival.fma(-offset+sign*0.002,b.normal);
         } else {
             // Keep the transverse coordinate of the mapped ray. Find the forward boundary of the actual exit,
             // including sparse islands. A ray through a doorway or between islands has no exit surface.
             var blueprint = exit.blueprint();
-            var ray = travel.direction(end.x-start.x,end.y-start.y,end.z-start.z);
+            var ray = travel.direction(hit.delta().x,hit.delta().y,hit.delta().z);
             var direction = exit.pose().localVector(new Vec3(ray.x,ray.y,ray.z));
             var localHit = exit.pose().localPoint(blueprint,new Vec3(mappedHit.x,mappedHit.y,mappedHit.z));
             double span = localHit.distanceTo(blueprint.localCenter()) + (blueprint.ellipsoid() == null
@@ -93,15 +106,18 @@ final class WorkshopTraversal {
             arrival.add(boundary.x-mappedHit.x,boundary.y-mappedHit.y,boundary.z-mappedHit.z).fma(0.002,ray);
         }
         var targetFeet = new Vec3(arrival.x,arrival.y-halfHeight,arrival.z);
-        if (!canArrive(player,dest,feet,targetFeet)) {
-            if (nearFeet == null || !canArrive(player,dest,feet,nearFeet)) return;
+        if (!canArrive(player,dest,feet,targetFeet,exit.mount())) {
+            if (nearFeet == null || !canArrive(player,dest,feet,nearFeet,exit.mount())) {
+                player.connection.teleport(oldFeet.x, oldFeet.y, oldFeet.z, player.getYRot(), player.getXRot());
+                return;
+            }
             targetFeet = nearFeet;
         }
         if (MinecraftForge.EVENT_BUS.post(new WorkshopPortalEvent.Traverse(player,entry,exit,targetFeet))) {
             player.connection.teleport(oldFeet.x,oldFeet.y,oldFeet.z,player.getYRot(),player.getXRot());
             return;
         }
-        var before = player.getDeltaMovement();
+        var before = PortalBoarding.velocity(player);
         var look = player.getLookAngle();
         var heading = travel.direction(look.x,look.y,look.z);
         var facing = Angles.Look.of(new Vec3d(heading.x,heading.y,heading.z));
@@ -110,12 +126,11 @@ final class WorkshopTraversal {
         var recent = new net.minecraft.nbt.CompoundTag();
         recent.putUUID("exit",exit.id()); recent.putLong("until",player.server.overworld().getGameTime()+4);
         player.getPersistentData().put("OpticsArrival",recent);
-        var v = travel.vector(before.x,before.y,before.z);
-        player.setDeltaMovement(v.x,v.y,v.z);
+        PortalBoarding.arrive(player, travel.velocity(end,before,hit.sourceFrame(),hit.targetFrame()), exit.mount());
         player.connection.send(new ClientboundSetEntityMotionPacket(player));
     }
 
-    private static boolean canArrive(ServerPlayer player, ServerLevel level, Vec3 feet, Vec3 target) {
+    private static boolean canArrive(ServerPlayer player, ServerLevel level, Vec3 feet, Vec3 target, PortalMount mount) {
         var box = player.getBoundingBox().move(target.subtract(feet));
         if (box.minY < level.getMinBuildHeight() || box.maxY > level.getMaxBuildHeight()
             || !level.isInWorldBounds(BlockPos.containing(target)) || !level.getWorldBorder().isWithinBounds(box)) return false;
@@ -126,7 +141,7 @@ final class WorkshopTraversal {
         int x1 = SectionPos.blockToSectionCoord(Math.nextDown(box.maxX));
         int z1 = SectionPos.blockToSectionCoord(Math.nextDown(box.maxZ));
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) level.getChunk(x,z);
-        return level.noCollision(player,box);
+        return PortalBoarding.clear(player, level, box, mount);
     }
 
     private static boolean fits(AuthoredPortal p,Vec3 center,Vec3 normal,double hw,double hh) {

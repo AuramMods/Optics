@@ -77,9 +77,13 @@ final class ClientShips {
 
     static void update(ShipTracking.Batch batch) {
         if (timeline.receive(batch, ClientPortalViews.animationTime())) {
-            acknowledged.retainAll(timeline.samples.keySet());
+            acknowledged.clear();
             if (batch.samples().isEmpty()) hulls.clear();
         }
+    }
+
+    static void arrival(ShipTracking.Arrival arrival) {
+        PortalBoarding.received(Minecraft.getInstance().player, arrival.id(), arrival.inherited(), arrival.anchor());
     }
 
     static void begin() {
@@ -94,7 +98,10 @@ final class ClientShips {
                 continue;
             }
             hulls.put(ShipTracking.mesh(sample.id()), new Hull(sample.id(), sample.world(), Vec3.atLowerCornerOf(sample.origin()), frame));
-            if (sample.remote() == null && acknowledged.add(sample.id())) PortalViews.SHIP_VIEWS.sendToServer(new ShipTracking.Ready(sample.id()));
+            if (sample.remote() == null && !acknowledged.contains(sample.id()) && PortalShips.finalized(game.level, sample.id())) {
+                acknowledged.add(sample.id());
+                PortalViews.SHIP_VIEWS.sendToServer(new ShipTracking.Ready(sample.id()));
+            }
         }
     }
 

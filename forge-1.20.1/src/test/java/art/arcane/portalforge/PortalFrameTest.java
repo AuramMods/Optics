@@ -4,6 +4,8 @@ import art.arcane.portalforge.api.PortalFrame;
 import art.arcane.portalforge.api.PortalMotion;
 import art.arcane.portalforge.api.PortalMount;
 import art.arcane.portalforge.api.PortalPlacement;
+import art.arcane.portalforge.api.PortalSweep;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -163,6 +165,34 @@ class PortalFrameTest {
             var result = reverse.velocity(landing, through.velocity(position, jump, entry, destination), destination, entry);
             assertEquals(0, result.distanceTo(jump), 1e-7);
         }
+    }
+
+    @Test
+    void stationarySubjectSeesTranslationAndMidTurnContacts() {
+        var still = new PortalFrame(Vec3.ZERO, new Quaterniond(), Vec3.ZERO, Vec3.ZERO, Vec3.ZERO);
+        var moving = new PortalFrame(new Vec3(0, 0, 8), new Quaterniond(), Vec3.ZERO, new Vec3(0, 0, 8), Vec3.ZERO);
+        var feet = new Vec3(.25, .5, 4);
+        var path = new PortalSweep(still, moving, feet, feet);
+        assertEquals(4, path.at(0).z - moving.center().z, 1e-9);
+        assertEquals(-4, path.at(path.steps()).z - moving.center().z, 1e-9);
+        var turn = new PortalFrame(Vec3.ZERO, new Quaterniond().rotationY(Math.PI), Vec3.ZERO, Vec3.ZERO, Vec3.ZERO);
+        var fixed = new Vec3(5, 0, 0);
+        var arc = new PortalSweep(still, turn, fixed, fixed);
+        assertTrue(arc.steps() > 8);
+        assertTrue(turn.local(arc.at(0)).z < 4 && turn.local(arc.at(arc.steps())).z < 4);
+        assertTrue(turn.local(arc.at(arc.steps() / 2)).z > 4.95);
+        assertEquals(1, arc.fraction(arc.steps(), 1));
+    }
+
+    @Test
+    void rotatedHullDoesNotObstructEmptyCornersOfBroadPhase() {
+        var frame = new PortalFrame(Vec3.ZERO, new Quaterniond().rotationY(Math.PI / 4), Vec3.ZERO, Vec3.ZERO, Vec3.ZERO);
+        var hull = ShipBox.world(new AABB(-4, -1, -.5, 4, 1, .5), frame);
+        var corner = AABB.ofSize(new Vec3(2, 0, 2), .6, 2, .6);
+        assertTrue(hull.bounds().intersects(corner));
+        assertFalse(hull.intersects(corner));
+        assertTrue(hull.intersects(corner.move(0, 0, -4)));
+        assertFalse(hull.intersects(corner.move(0, 2, -4)));
     }
 
     @Test
