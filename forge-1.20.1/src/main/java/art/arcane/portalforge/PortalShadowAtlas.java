@@ -46,20 +46,42 @@ final class PortalShadowAtlas implements AutoCloseable {
     private PortalCreateGeometry.Program casterGeometry;
     private long confirmedDraws;
     private long confirmedVoxyDraws;
+    private int cursor;
+
+    void changed(PortalSection.Key key, boolean removed) {
+        for (var tile : tiles) {
+            if (tile == null || !tile.region.world().equals(key.dimension())) continue;
+            var section = SectionPos.of(key.section());
+            var anchor = tile.region.anchor();
+            float left = (float) (section.minBlockX() - anchor.x());
+            float bottom = (float) (section.minBlockY() - anchor.y());
+            float front = (float) (section.minBlockZ() - anchor.z());
+            if (!tile.frustum.testAab(left, bottom, front, left + 16, bottom + 16, front + 16)) continue;
+            tile.near++;
+            if (removed) tile.invalidBefore = tile.near;
+            tile.refresh.changed(frame);
+        }
+    }
 
     void beginFrame() {
         frame++;
+        PortalLoadTrace.add(PortalLoadTrace.Field.residentBytes, (long) TILE_SIZE * TILE_SIZE * tiles.length * 4
+            * ((texture == 0 ? 0 : 1) + (motionTexture == 0 ? 0 : 1)));
         for (var tile : tiles) {
             if (tile == null) continue;
             tile.apertures.clear();
             if (tile.pending && glGetQueryObjecti(tile.query, GL_QUERY_RESULT_AVAILABLE) != GL_FALSE) {
                 tile.pending = false;
                 if (glGetQueryObjecti(tile.query, GL_QUERY_RESULT) != GL_FALSE) {
+                    if (!tile.valid() && tile.submitted.near() >= tile.invalidBefore) {
+                        for (var path : tile.awaiting) PortalFrameCache.refreshPath(path);
+                    }
                     tile.drawn = tile.submitted;
                     confirmedDraws++;
                     if (tile.drawn.voxy() != 0) confirmedVoxyDraws++;
                 }
             }
+            if (!tile.pending) tile.awaiting.clear();
         }
     }
 
@@ -88,7 +110,7 @@ final class PortalShadowAtlas implements AutoCloseable {
         var eye = path.eye().subtract(region.anchor());
         var toDestination = new Matrix4f(path.sourceRotation()).transpose().scale(path.sourceToDestinationScale())
             .setTranslation((float) eye.x(), (float) eye.y(), (float) eye.z());
-        return new Sample(tile.index + 1, new Matrix4f(tile.projection).mul(toDestination));
+        return new Sample(tile, new Matrix4f(tile.projection).mul(toDestination));
     }
 
     Frame render(BlissPortalMask mask, PortalTerrainCache cache, VoxyPortalTerrain voxy, PortalCreateGeometry create, PortalLivingGeometry living,
@@ -96,29 +118,41 @@ final class PortalShadowAtlas implements AutoCloseable {
         int requested = 0;
         int reused = 0;
         int motionTiles = 0;
-        for (var tile : tiles) {
+        int first = cursor;
+        for (int offset = 0; offset < tiles.length; offset++) {
+            var tile = tiles[(first + offset) % tiles.length];
             if (tile == null || tile.used != frame) continue;
             requested++;
             var visible = visibleAperture(tile, mask);
-            long nearVersion = cache.shadowRevision(tile.region.world());
-            if (visible == null && tile.drawn != null && tile.drawn.near() == nearVersion) {
-                reused++;
+            if (visible == null) {
+                if (tile.valid() && tile.drawn.near() == tile.near) reused++;
                 continue;
             }
-            long voxyVersion = visible == null ? 0 : voxy.prepareShadow(visible.path(), gameFrame, tile.index,
+            if (framebuffer == 0) {
+                PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.SHADOW, this::prepare);
+                continue;
+            }
+            long voxyVersion = voxy.prepareShadow(visible.path(), gameFrame, tile.index,
                 tile.projection, tile.region.anchor(), CASTER_RADIUS, TILE_SIZE);
-            var revision = new Revision(nearVersion, voxyVersion);
+            if (voxyVersion != tile.voxy) {
+                tile.voxy = voxyVersion;
+                tile.refresh.changed(frame);
+            }
+            var revision = new Revision(tile.near, voxyVersion);
             if (revision.equals(tile.drawn)) {
                 reused++;
-            } else {
-                draw(tile, cache, voxy, gameFrame, stack, visible, revision);
+            } else if (!tile.pending && (tile.drawn == null || tile.refresh.due(frame))
+                    && PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.SHADOW,
+                        () -> draw(tile, cache, voxy, gameFrame, stack, visible, revision))) {
+                tile.refresh.submitted();
+                cursor = (tile.index + 1) % tiles.length;
                 PortalLoadTrace.add(PortalLoadTrace.Field.tiles, 1);
             }
-            if (visible != null && drawMotion(tile, create.in(tile.region.world(), tile.region.anchor()), living, cache, stack, visible)) {
+            if (tile.valid() && drawMotion(tile, create.in(tile.region.world(), tile.region.anchor()), living, cache, stack, visible)) {
                 motionTiles |= 1 << tile.index;
             }
         }
-        if (PROBE && requested != 0 && frame % 60 == 0) {
+        if (PROBE && frame % 60 == 0) {
             LogUtils.getLogger().info("Optics shadow probe tiles={} reused={} confirmed={} voxy={} moving={}",
                 requested, reused, confirmedDraws, confirmedVoxyDraws, Integer.bitCount(motionTiles));
         }
@@ -166,31 +200,19 @@ final class PortalShadowAtlas implements AutoCloseable {
 
     private void draw(Tile tile, PortalTerrainCache cache, VoxyPortalTerrain voxy, int gameFrame, MemoryStack stack,
                       VisibleAperture visible, Revision revision) {
-        prepare();
         bindTile(tile, framebuffer);
         glBeginQuery(GL_ANY_SAMPLES_PASSED, tile.query);
         try {
-            // A positive aperture is sufficient. If results are in flight, let the GPU decide.
-            if (visible != null) {
-                int conditionalQuery = visible.conditionalQuery();
-                drawCasters(tile, cache, stack, conditionalQuery);
-                if (revision.voxy() != 0) {
-                    if (conditionalQuery != 0) glBeginConditionalRender(conditionalQuery, GL_QUERY_WAIT);
-                    try {
-                        if (!voxy.renderShadow(gameFrame, tile.index, cache.nearCoverage(tile.region.world()))) {
-                            revision = new Revision(revision.near(), 0);
-                        }
-                    } finally {
-                        if (conditionalQuery != 0) glEndConditionalRender();
+            int conditionalQuery = visible.conditionalQuery();
+            drawCasters(tile, cache, stack, conditionalQuery);
+            if (revision.voxy() != 0) {
+                if (conditionalQuery != 0) glBeginConditionalRender(conditionalQuery, GL_QUERY_WAIT);
+                try {
+                    if (!voxy.renderShadow(gameFrame, tile.index, cache.nearCoverage(tile.region.world()))) {
+                        revision = new Revision(revision.near(), 0);
                     }
-                }
-            } else {
-                for (var aperture : tile.apertures) {
-                    int query = aperture.query();
-                    var state = visibility(query);
-                    if (state != Visibility.HIDDEN) {
-                        drawCasters(tile, cache, stack, state == Visibility.PENDING ? query : 0);
-                    }
+                } finally {
+                    if (conditionalQuery != 0) glEndConditionalRender();
                 }
             }
         } finally {
@@ -198,6 +220,7 @@ final class PortalShadowAtlas implements AutoCloseable {
         }
         tile.submitted = revision;
         tile.pending = true;
+        if (!tile.valid()) for (var aperture : tile.apertures) tile.awaiting.add(aperture.path());
     }
 
     private void drawCasters(Tile tile, PortalTerrainCache cache, MemoryStack stack, int conditionalQuery) {
@@ -234,10 +257,12 @@ final class PortalShadowAtlas implements AutoCloseable {
         }
         if (casters.isEmpty() && !actors) return false;
 
-        prepare();
         if (motionFramebuffer == 0) {
-            motionTexture = createDepthTexture();
-            motionFramebuffer = createDepthFramebuffer(motionTexture);
+            PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.SHADOW, () -> {
+                motionTexture = createDepthTexture();
+                motionFramebuffer = createDepthFramebuffer(motionTexture);
+            });
+            return false;
         }
         bindTile(tile, motionFramebuffer);
         int query = visible.conditionalQuery();
@@ -351,7 +376,9 @@ final class PortalShadowAtlas implements AutoCloseable {
         clearVao = clearProgram = casterProgram = framebuffer = texture = 0;
     }
 
-    record Sample(int tile, Matrix4fc fromSource) {}
+    record Sample(Tile source, Matrix4fc fromSource) {
+        int tile() { return source.valid() ? source.index + 1 : 0; }
+    }
 
     record Frame(int terrain, int motion, int motionTiles) {}
 
@@ -385,10 +412,14 @@ final class PortalShadowAtlas implements AutoCloseable {
         final Matrix4f projection;
         final FrustumIntersection frustum;
         final ArrayList<Aperture> apertures = new ArrayList<>();
-        long used;
+        final PortalShadowRefresh refresh = new PortalShadowRefresh();
+        final ArrayList<UUID> awaiting = new ArrayList<>();
+        long used, near, voxy, invalidBefore;
         Revision drawn;
         Revision submitted;
         boolean pending;
+
+        boolean valid() { return drawn != null && drawn.near() >= invalidBefore; }
 
         Tile(int index, int query, Region region) {
             this.index = index;

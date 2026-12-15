@@ -122,6 +122,16 @@ final class PortalFrameCache implements AutoCloseable {
         }
     }
 
+    static void refreshPath(UUID path) {
+        for (var cache : resident) for (var entry : cache.images.entrySet()) {
+            if (entry.getKey().equals(path) || entry.getValue().descendants.contains(path)) entry.getValue().refresh = true;
+        }
+    }
+
+    static int idleLimit(long bytes) {
+        return bytes > (64L << 20) ? 12 : 120;
+    }
+
     private static final class Schedule {
         final PortalRefreshClock clock = new PortalRefreshClock();
         long seen, published = -1;
@@ -147,9 +157,10 @@ final class PortalFrameCache implements AutoCloseable {
         var world = Minecraft.getInstance().level;
         int nesting = OpticsPortals.MAX_NESTED_PROJECTIONS.get();
         if (world != level || nextGeneration != generation || nesting != maxNestedProjections || width != this.width || height != this.height
-            || scale != this.scale || Math.abs(focal - projection.m11()) > 0.001F) {
+            || scale != this.scale) {
             close();
         }
+        boolean lensChanged = Math.abs(focal - projection.m11()) > 0.001F;
         maxNestedProjections = nesting;
         level = world;
         generation = nextGeneration;
@@ -160,12 +171,14 @@ final class PortalFrameCache implements AutoCloseable {
         frameTime = time;
         frame++;
         nanos = System.nanoTime();
+        long bytes = pool == null ? 0 : (long) pool.w * pool.h * bytesPerTexel();
+        PortalLoadTrace.add(PortalLoadTrace.Field.residentBytes, bytes);
         images.values().removeIf(image -> {
-            if (image.refresh) {
-                image.valid = image.refresh = false;
+            if (lensChanged || image.refresh) {
+                image.valid = image.pending = image.refresh = false;
                 image.previousBounds = null;
             }
-            if (frame - image.lastSeen < 120) return false;
+            if (frame - image.lastSeen < idleLimit(bytes)) return false;
             image.slot.release();
             return true;
         });
@@ -413,6 +426,13 @@ final class PortalFrameCache implements AutoCloseable {
         if (pool != null) {
             Slot available = pool.claim(w, h);
             if (available != null) return available;
+            images.values().removeIf(image -> {
+                if (image.lastSeen >= frame - 1) return false;
+                image.slot.release();
+                return true;
+            });
+            available = pool.claim(w, h);
+            if (available != null) return available;
         }
         if (!PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.CAPTURE, 0)) return null;
         try {
@@ -441,25 +461,20 @@ final class PortalFrameCache implements AutoCloseable {
         boolean addRight = h <= pool.h && nextWidth - pool.w >= w;
         boolean addAbove = nextHeight - pool.h >= h;
         if (addRight && (!addAbove || (long) (nextWidth - pool.w) * pool.h <= (long) (nextHeight - pool.h) * Math.max(w, pool.w))) {
-            grow(nextWidth, pool.h);
+            grow(nextWidth, pool.h, false);
         } else if (addAbove) {
-            grow(Math.max(w, pool.w), nextHeight);
+            grow(Math.max(w, pool.w), nextHeight, false);
         } else if (nextWidth - pool.w >= w) {
-            grow(pool.w, Math.max(h, pool.h));
-            grow(nextWidth, pool.h);
+            grow(nextWidth, Math.max(h, pool.h), true);
         } else {
-            images.values().removeIf(image -> {
-                if (image.lastSeen >= frame - 1) return false;
-                image.slot.release();
-                return true;
-            });
-            return pool.claim(w, h);
+            return null;
         }
         return pool.claim(w, h);
     }
 
-    private void grow(int w, int h) {
+    private void grow(int w, int h, boolean heightFirst) {
         var old = pool;
+        if (heightFirst) extendHeight(h);
         if (w > pool.w) {
             var extended = new Slot(0, 0, w, pool.h, null);
             extended.a = pool;
@@ -467,13 +482,7 @@ final class PortalFrameCache implements AutoCloseable {
             pool.parent = extended;
             pool = extended;
         }
-        if (h > pool.h) {
-            var extended = new Slot(0, 0, pool.w, h, null);
-            extended.a = pool;
-            extended.b = new Slot(0, pool.h, pool.w, h - pool.h, extended);
-            pool.parent = extended;
-            pool = extended;
-        }
+        if (h > pool.h) extendHeight(h);
         glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
         texture = growTexture(texture, GL_RGBA32F, old);
         keys = growTexture(keys, GL_RGBA32UI, old);
@@ -482,6 +491,14 @@ final class PortalFrameCache implements AutoCloseable {
             previousColor = growTexture(previousColor, GL_RGBA32F, old);
             previousKeys = growTexture(previousKeys, GL_RGBA32UI, old);
         }
+    }
+
+    private void extendHeight(int height) {
+        var extended = new Slot(0, 0, pool.w, height, null);
+        extended.a = pool;
+        extended.b = new Slot(0, pool.h, pool.w, height - pool.h, extended);
+        pool.parent = extended;
+        pool = extended;
     }
 
     private int growTexture(int current, int format, Slot old) {

@@ -26,7 +26,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
     private int opticalDepth;
     private int scattering;
     private int cropFramebuffer, cropOptical, cropScattering, cropWidth, cropHeight;
-    private int resolve, resolveCoordinates, cropIdleFrames;
+    private int resolve, resolveCoordinates, cropIdleFrames, idleFrames;
     private int clearVao;
     private int frame;
     private int width;
@@ -35,7 +35,11 @@ final class BlissPortalTranslucency implements AutoCloseable {
     private boolean failed;
 
     void beginFrame(int frame) {
-        if (cropFramebuffer != 0 && ++cropIdleFrames >= 120) {
+        long bytes = framebuffer == 0 ? 0 : (long) width * height * 24;
+        long cropped = (long) cropWidth * cropHeight * 24;
+        PortalLoadTrace.add(PortalLoadTrace.Field.residentBytes, bytes + cropped);
+        if (framebuffer != 0 && ++idleFrames >= PortalFrameCache.idleLimit(bytes)) releaseTargets();
+        if (cropFramebuffer != 0 && ++cropIdleFrames >= PortalFrameCache.idleLimit(cropped)) {
             releaseCrop();
             cropWidth = cropHeight = 0;
         }
@@ -57,6 +61,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
             if (!draws.isEmpty() || view.hasLod()) batches.add(new Batch(view, draws));
         }
         if (batches.isEmpty()) return;
+        idleFrames = 0;
 
         try (var state = new DrawState()) {
             if ((framebuffer == 0 || width != targets.getCurrentWidth() || height != targets.getCurrentHeight())

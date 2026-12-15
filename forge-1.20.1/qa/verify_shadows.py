@@ -46,7 +46,7 @@ def verify(work):
     occluded = trace.split(" run fill -4 81 2 4 92 2 minecraft:stone |", 1)[1].split("QA_COMMAND capture occluded", 1)[0]
     assert "passingApertures=0" in occluded
     occluded_draws = probes(occluded)
-    assert len(occluded_draws) >= 2 and occluded_draws[-1][:2] == ("1", "0")
+    assert len(occluded_draws) >= 2 and occluded_draws[-1][:2] == ("0", "0"), "Covered aperture requested a shadow tile"
     assert len({count for _, _, count in occluded_draws}) == 1, "A fully covered opening rendered a dirty tile"
     reopened = probes(trace.split("QA_COMMAND capture occluded", 1)[1].split("QA_COMMAND capture revealed", 1)[0])
     assert reopened and reopened[-1][:2] == ("1", "1") and int(reopened[-1][2]) > int(occluded_draws[-1][2])

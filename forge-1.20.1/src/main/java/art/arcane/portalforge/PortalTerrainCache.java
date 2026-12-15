@@ -37,7 +37,6 @@ final class PortalTerrainCache implements AutoCloseable {
     private final Map<PortalSection.Key, Resident> sections = new HashMap<>();
     private final Map<PortalSection.Key, GpuMesh> translucents = new HashMap<>();
     private final Map<ResourceLocation, long[]> nearCoverage = new HashMap<>();
-    private final Map<ResourceLocation, Long> shadowRevisions = new HashMap<>();
     private final Map<BlockState, GpuMesh> rotorMeshes = new HashMap<>();
     private final Map<UUID, ActorMesh> actors = new HashMap<>();
     private final Map<PortalContraptions.BogeyStyle, ActorMesh> bogeyMeshes = new HashMap<>();
@@ -142,10 +141,6 @@ final class PortalTerrainCache implements AutoCloseable {
         return uploadedBytes;
     }
 
-    long shadowRevision(ResourceLocation dimension) {
-        return shadowRevisions.getOrDefault(dimension, 0L);
-    }
-
     private void collectChanges() {
         long actorNow = ClientPortalActors.generation();
         if (actorGeneration != actorNow) {
@@ -206,7 +201,7 @@ final class PortalTerrainCache implements AutoCloseable {
         if (resident == null) return;
         var translucent = translucents.remove(key);
         if (resident.drawable()) nearCoverage.remove(key.dimension());
-        if (resident.mesh() != null) markShadowDirty(key.dimension());
+        if (resident.drawable()) shadows.changed(key, true);
         if (resident.mesh() == null && translucent == null) return;
         long bytes = resident.inputs().retainedBytes() + resident.rotors().size() * 96L
             + (resident.mesh() == null ? 0 : resident.mesh().bytes()) + (translucent == null ? 0 : translucent.bytes());
@@ -391,19 +386,16 @@ final class PortalTerrainCache implements AutoCloseable {
     private void replace(PortalSection.Key key, Resident resident) {
         dirty.remove(key);
         Resident previous = sections.put(key, resident);
-        if (resident.mesh() != null || previous != null && previous.mesh() != null) {
-            markShadowDirty(key.dimension());
+        boolean coverageChanged = (previous != null && previous.drawable()) != resident.drawable();
+        if (coverageChanged || resident.mesh() != null || previous != null && previous.mesh() != null) {
+            shadows.changed(key, previous != null && previous.mesh() != null && resident.mesh() == null);
         }
-        if ((previous != null && previous.drawable()) != resident.drawable()) {
+        if (coverageChanged) {
             nearCoverage.remove(key.dimension());
         }
         if (previous != null) {
             previous.release();
         }
-    }
-
-    private void markShadowDirty(ResourceLocation dimension) {
-        shadowRevisions.merge(dimension, 1L, Long::sum);
     }
 
     private void removeTranslucent(PortalSection.Key key) {
@@ -515,7 +507,6 @@ final class PortalTerrainCache implements AutoCloseable {
         translucents.values().forEach(GpuMesh::release);
         translucents.clear();
         nearCoverage.clear();
-        shadowRevisions.clear();
         rotorMeshes.values().forEach(mesh -> {
             if (mesh != null) mesh.release();
         });

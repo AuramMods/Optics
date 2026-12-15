@@ -27,7 +27,9 @@ final class PortalCaptureTargets implements AutoCloseable {
     private int width, height, idleFrames;
 
     void beginFrame() {
-        if (framebuffer != 0 && ++idleFrames >= 120) releaseStorage();
+        long bytes = (long) capacityWidth * capacityHeight * (lodFramebuffer == 0 ? 24 : 44);
+        PortalLoadTrace.add(PortalLoadTrace.Field.residentBytes, bytes);
+        if (framebuffer != 0 && ++idleFrames >= PortalFrameCache.idleLimit(bytes)) releaseStorage();
     }
 
     private PortalCrop crop;
@@ -54,6 +56,12 @@ final class PortalCaptureTargets implements AutoCloseable {
     int nearDepth() { return textures[3]; }
     int width() { return width; }
     int height() { return height; }
+
+    boolean prepareLod() {
+        if (lodFramebuffer != 0) return true;
+        PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.CROP, this::lodFramebuffer);
+        return false;
+    }
 
     int lodFramebuffer() {
         if (lodFramebuffer != 0) return lodFramebuffer;
