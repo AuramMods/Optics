@@ -101,7 +101,15 @@ public final class PortalShips {
             if (!pose.scale().equals(1, 1, 1)) return null;
             var pivot = vec(pose.rotationPoint()).subtract(Vec3.atLowerCornerOf(origin));
             var linear = ship instanceof ServerSubLevel server ? vec(server.latestLinearVelocity).scale(.05) : Vec3.ZERO;
-            var angular = ship instanceof ServerSubLevel server ? vec(server.latestAngularVelocity).scale(.05) : Vec3.ZERO;
+            var angular = ship instanceof ServerSubLevel server ? vec(server.logicalPose().orientation()
+                .transform(server.latestAngularVelocity, new org.joml.Vector3d())).scale(.05) : Vec3.ZERO;
+            if (ship instanceof ServerSubLevel server && pose == ship.logicalPose()) {
+                var handle = dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle.of(server);
+                if (handle != null && handle.isValid()) {
+                    linear = vec(handle.getLinearVelocity(new org.joml.Vector3d())).scale(.05);
+                    angular = vec(handle.getAngularVelocity(new org.joml.Vector3d())).scale(.05);
+                }
+            }
             return new PortalFrame(vec(pose.position()), pose.orientation(), pivot, linear, angular);
         }
 

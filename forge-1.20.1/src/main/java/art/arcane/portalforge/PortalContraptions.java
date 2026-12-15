@@ -36,6 +36,10 @@ import java.util.WeakHashMap;
 
 /** Streams Create's loaded contraption geometry once and samples its authoritative pose separately. */
 final class PortalContraptions {
+    static boolean machinery(Entity entity) {
+        return Api.CREATE != null && Api.CREATE.type().isInstance(entity);
+    }
+
     private static final String VERSION = "1";
     private static final int MAX_ACTORS = 32;
     private static final int MAX_BLOCKS = 4096;

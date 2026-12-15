@@ -6,9 +6,11 @@
   "mixins": [
     "PortalPlayerMovementMixin",
     "SableAssemblyMixin",
+    "SableJointMixin",
     "SableTrackingMixin"
   ],
   "client": [
+    "SableSnapshotMixin",
     "AsyncPortalParticlesMixin",
     "DetachedRiftRendererMixin",
     "EntranceRiftRendererMixin",

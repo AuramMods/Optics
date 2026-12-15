@@ -77,9 +77,16 @@ final class ClientShips {
 
     static void update(ShipTracking.Batch batch) {
         if (timeline.receive(batch, ClientPortalViews.animationTime())) {
-            acknowledged.clear();
+            acknowledged.retainAll(timeline.samples.keySet());
             if (batch.samples().isEmpty()) hulls.clear();
         }
+    }
+
+    static void jump(UUID id, PortalFrame frame) {
+        timeline.before.remove(id);
+        timeline.samples.computeIfPresent(id, (key, sample) -> sample.remote() == null ? sample
+            : new ShipTracking.Sample(id, sample.world(), sample.origin(), frame));
+        hulls.remove(ShipTracking.mesh(id));
     }
 
     static void arrival(ShipTracking.Arrival arrival) {
@@ -117,11 +124,15 @@ final class ClientShips {
         if (hulls.isEmpty()) return false;
         var world = root.target().opening().dimension();
         var exit = Vec3.atCenterOf(root.destinationBlock(clock));
-        for (var hull : hulls.values()) if (hull.world().equals(world) && hull.frame().center().distanceToSqr(exit) < 16384) return true;
+        for (var hull : hulls.values()) {
+            var slice = ClientTransit.slice(hull.id());
+            if (hull.world().equals(world) && (hull.frame().center().distanceToSqr(exit) < 16384 || slice != null && slice.near(exit))) return true;
+        }
         return false;
     }
 
     static void clear() {
+        ClientTransit.clear();
         timeline.clear();
         acknowledged.clear();
         hulls.clear();

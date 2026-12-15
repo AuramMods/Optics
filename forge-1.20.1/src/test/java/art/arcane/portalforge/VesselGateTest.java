@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +53,37 @@ class VesselGateTest {
     }
 
     @Test
+    void transitPacketsFenceReorderedNativeSnapshotsAndPreserveTheCut() {
+        var id = UUID.randomUUID();
+        var slice = new VesselSync.Slice(GATE.mapping(), ENTRY.normal);
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            var state = new VesselSync.State(41, Map.of(id, slice));
+            state.write(buffer);
+            assertEquals(state, VesselSync.State.read(buffer));
+            var start = body(.025);
+            var end = VesselGate.map(GATE.mapping(), start);
+            var packet = new VesselSync.Jump(42, ResourceLocation.tryParse("minecraft:overworld"), 203, Map.of(id, end),
+                List.of(3, 4), GATE.mapping());
+            packet.write(buffer);
+            assertEquals(packet, VesselSync.Jump.read(buffer));
+            var order = new ClientTransit.Order();
+            assertTrue(order.accept(state.sequence()));
+            assertFalse(order.snapshot(id, 203, end.center(), start.center(), slice));
+            assertTrue(order.accept(packet.sequence()));
+            order.jump(id, packet.tick());
+            assertFalse(order.accept(state.sequence()));
+            assertFalse(order.snapshot(id, 201, start.center(), end.center(), null));
+            assertFalse(order.snapshot(id, 203, start.center(), end.center(), null));
+            assertTrue(order.snapshot(id, 205, end.center(), end.center(), null));
+            assertFalse(order.snapshot(id, 204, end.center(), end.center(), null));
+            assertTrue(order.snapshot(UUID.randomUUID(), 200, start.center(), start.center(), null));
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
     void sweptClearanceRejectsAnIntermediateBlockAndApertureHoles() {
         var before = body(12);
         var after = body(-12);
@@ -72,9 +104,11 @@ class VesselGateTest {
         var through = ENTRY.span(ShipBox.world(HULL, body(-12)));
         assertTrue(approach.enters(contact));
         assertTrue(contact.straddles());
-        assertFalse(contact.handoff(approach));
-        assertTrue(approach.handoff(through));
-        assertFalse(through.sided(-1).handoff(through.sided(-1)));
+        assertFalse(contact.handoff(approach, false));
+        assertTrue(approach.handoff(through, false));
+        assertFalse(through.sided(-1).handoff(through.sided(-1), true));
+        assertFalse(new VesselGate.Span(-1, 1).handoff(new VesselGate.Span(-1.05, .95), true));
+        assertTrue(new VesselGate.Span(-1.05, .95).handoff(new VesselGate.Span(-1.2, .8), true));
         assertEquals(new Vec3(.1, -.2, 0), VesselTransfer.clippedVelocity(new Vec3(.1, -.2, -4), ENTRY.normal));
     }
 
