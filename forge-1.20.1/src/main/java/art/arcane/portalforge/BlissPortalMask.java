@@ -818,6 +818,7 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     void warmup() {
+        hulls.warmup();
         if (program == 0) {
             program = link("aperture.vert", "aperture.frag");
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),

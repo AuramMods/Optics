@@ -106,6 +106,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
             openings.clear();
             living.close();
             voxy.close();
+            rfLighting.close();
+            vaporLighting.close();
+            weatherLighting.close();
         }
         PortalLoadTrace.elapsed(PortalLoadTrace.Field.scanNs, start);
     }
@@ -259,9 +262,15 @@ public final class BlissPortalTerrain implements AutoCloseable {
                             ? shadows.request(candidate, path, state.sky().sunAngle(),
                                 candidate.root().target().opening().dimension().equals(game.level.dimension().location()) ? skyLight : null) : null;
                         var region = recentlyVisible ? lightVolume.request(candidate, frame) : null;
+                        long field = PortalLoadTrace.start();
                         var rf = recentlyVisible ? rfLighting.sample(candidate, path, frame) : null;
+                        PortalLoadTrace.elapsed(PortalLoadTrace.Field.rfNs, field);
+                        field = PortalLoadTrace.start();
                         var vapor = recentlyVisible ? vaporLighting.sample(candidate, path, cache, frame, state) : null;
+                        PortalLoadTrace.elapsed(PortalLoadTrace.Field.vaporNs, field);
+                        field = PortalLoadTrace.start();
                         var weather = recentlyVisible ? weatherLighting.sample(candidate, path) : null;
+                        PortalLoadTrace.elapsed(PortalLoadTrace.Field.weatherNs, field);
                         lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf, vapor, weather);
                     }
                     PortalLoadTrace.elapsed(PortalLoadTrace.Field.fieldsNs, stage);

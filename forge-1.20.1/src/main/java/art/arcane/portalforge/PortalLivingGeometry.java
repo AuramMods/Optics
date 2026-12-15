@@ -80,22 +80,37 @@ final class PortalLivingGeometry implements AutoCloseable {
                     if (exit > height + r * 2) continue;
                     glUniform4f(program.exitPlane(), (float) normal.x(), (float) normal.y(), (float) normal.z(), exit);
                 }
-                Model model = models.computeIfAbsent(actor.id, ignored -> new Model());
-                if (model.drawn != frame) {
-                    model.drawn = frame;
-                    model.prepare(entity, partial, actor.pose.light(), textures, cache);
+                Model model = models.get(actor.id);
+                if (model == null || model.drawn != frame) {
+                    boolean cold = model == null;
+                    if (cold && !PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.ACTOR, 0)) continue;
+                    try {
+                        if (cold) models.put(actor.id, model = new Model());
+                        model.drawn = frame;
+                        model.prepare(entity, partial, actor.pose.light(), textures, cache);
+                    } finally {
+                        if (cold) PortalFrameBudget.FRAME.finish();
+                    }
                 }
                 glUniform1i(program.rotating(), 0);
                 glUniform3f(program.sectionOffset(), x, y, z);
                 for (var batch : model.layers.entrySet()) {
                     var layer = batch.getValue();
                     if (layer.indices == 0) continue;
-                    int texture = game.getTextureManager().getTexture(batch.getKey()).getId();
-                    if (sampleSpecular) {
-                        var pbr = PBRTextureManager.INSTANCE.getOrLoadHolder(texture);
-                        glBindTextureUnit(specularUnit, pbr.specularTexture().getId());
+                    boolean cold = !layer.loaded || sampleSpecular && !layer.specular;
+                    if (cold && !PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.ACTOR, 0)) continue;
+                    try {
+                        int texture = game.getTextureManager().getTexture(batch.getKey()).getId();
+                        if (sampleSpecular) {
+                            var pbr = PBRTextureManager.INSTANCE.getOrLoadHolder(texture);
+                            glBindTextureUnit(specularUnit, pbr.specularTexture().getId());
+                            layer.specular = true;
+                        }
+                        glBindTextureUnit(0, texture);
+                        layer.loaded = true;
+                    } finally {
+                        if (cold) PortalFrameBudget.FRAME.finish();
                     }
-                    glBindTextureUnit(0, texture);
                     layer.mesh.draw(0, layer.indices);
                     draws++;
                 }
@@ -181,6 +196,7 @@ final class PortalLivingGeometry implements AutoCloseable {
         static final Layer IGNORED = new Layer();
         ByteBuffer vertices;
         PortalTerrainCache.GpuMesh mesh;
+        boolean loaded, specular;
         int indices, color = -1, light, normal;
         float x, y, z, u, v;
         void clear() { if (vertices != null) vertices.clear(); indices = 0; }

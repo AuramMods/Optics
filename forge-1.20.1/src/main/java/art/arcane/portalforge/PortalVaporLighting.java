@@ -41,7 +41,9 @@ final class PortalVaporLighting implements AutoCloseable {
             var key = new PortalSection.Key(dimension, SectionPos.asLong(exit));
             var region = regions.computeIfAbsent(key, Region::new);
             region.frame = frame;
-            var descriptor = (float[]) visible.invoke(volumes, dimension, exit, frame, region.update(cache),
+            var snapshot = region.update(cache);
+            if (snapshot == null) return null;
+            var descriptor = (float[]) visible.invoke(volumes, dimension, exit, frame, snapshot,
                 environment.world().clockTime(), environment.sky().rain());
             if (descriptor == null) return null;
             var eye = path.eye();
@@ -145,27 +147,35 @@ final class PortalVaporLighting implements AutoCloseable {
         }
 
         private Map<Long, long[]> update(PortalTerrainCache cache) throws ReflectiveOperationException {
-            Map<Long, long[]> changes = null;
-            for (int i = 0; i < keys.length; i++) {
-                var key = keys[i];
+            boolean changed = false;
+            for (int index = 0; index < keys.length; index++) {
+                var key = keys[index];
                 var section = cache.sections().get(key);
-                if (resident[i] == section) continue;
-                resident[i] = section;
-                if (changes == null) changes = new HashMap<>(snapshot);
-                if (section == null) {
-                    changes.remove(key.section());
-                } else {
-                    var mask = masks.get(key);
-                    if (mask == null || mask.terrain() != section) {
-                        long[] blocked = section.inputs().empty() ? new long[0]
-                            : (long[]) packSection.invoke(null, section.inputs(), key.section());
-                        mask = new SectionMask(section, blocked);
-                        masks.put(key, mask);
+                if (resident[index] == section) continue;
+                changed = true;
+                if (section == null) continue;
+                var mask = masks.get(key);
+                if (mask != null && mask.terrain() == section) continue;
+                long[] blocked;
+                if (section.inputs().empty()) blocked = new long[0];
+                else {
+                    if (!PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.FIELDS, 0)) return null;
+                    try {
+                        blocked = (long[]) packSection.invoke(null, section.inputs(), key.section());
+                    } finally {
+                        PortalFrameBudget.FRAME.finish();
                     }
-                    changes.put(key.section(), mask.occupied());
                 }
+                masks.put(key, new SectionMask(section, blocked));
             }
-            if (changes != null) snapshot = Map.copyOf(changes);
+            if (!changed) return snapshot;
+            var updated = new HashMap<Long, long[]>();
+            for (int index = 0; index < keys.length; index++) {
+                var key = keys[index];
+                resident[index] = cache.sections().get(key);
+                if (resident[index] != null) updated.put(key.section(), masks.get(key).occupied());
+            }
+            snapshot = Map.copyOf(updated);
             return snapshot;
         }
     }

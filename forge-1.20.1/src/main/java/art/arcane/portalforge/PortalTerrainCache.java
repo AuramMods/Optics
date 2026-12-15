@@ -37,7 +37,7 @@ final class PortalTerrainCache implements AutoCloseable {
     private final Map<PortalSection.Key, Resident> sections = new HashMap<>();
     private final Map<PortalSection.Key, GpuMesh> translucents = new HashMap<>();
     private final Map<ResourceLocation, long[]> nearCoverage = new HashMap<>();
-    private final Map<BlockState, GpuMesh> rotorMeshes = new HashMap<>();
+    private final Map<BlockState, ActorMesh> rotorMeshes = new HashMap<>();
     private final Map<UUID, ActorMesh> actors = new HashMap<>();
     private final Map<PortalContraptions.BogeyStyle, ActorMesh> bogeyMeshes = new HashMap<>();
     private final PortalMeshQueue<PortalSection.Key> dirty = new PortalMeshQueue<>();
@@ -317,15 +317,16 @@ final class PortalTerrainCache implements AutoCloseable {
         }
         try {
             var built = job.build.join();
-            if (!job.opaque.advance(built.vertices(), built.opaqueCameras(), false)
-                    || !job.transparent.advance(built.translucents(), built.translucentCameras(), false)) return;
+            if (!advance(job.opaque, built.vertices(), built.opaqueCameras(), false)
+                    || !advance(job.transparent, built.translucents(), built.translucentCameras(), false)) return;
             if (!job.inputs.current(job.key)) {
                 discardPending();
                 return;
             }
             removeTranslucent(job.key);
-            if (job.transparent.mesh != null) translucents.put(job.key, job.transparent.mesh);
-            replace(job.key, new Resident(job.inputs, job.opaque.mesh, built.rotors(), true));
+            var transparent = job.transparent.publish();
+            if (transparent != null) translucents.put(job.key, transparent);
+            replace(job.key, new Resident(job.inputs, job.opaque.publish(), built.rotors(), true));
             pending = null;
         } catch (CompletionException exception) {
             LOGGER.error("Could not build portal section {}", job.key, exception.getCause());
@@ -337,18 +338,28 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     GpuMesh rotor(BlockState state) {
-        if (!rotorMeshes.containsKey(state)) {
-            var data = PortalTerrainMesh.buildRotor(state);
-            rotorMeshes.put(state, data.hasRemaining() ? upload(data) : null);
+        var actor = rotorMeshes.get(state);
+        if (actor == null) {
+            if (!PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.ACTOR, () -> {
+                var rotor = new ActorMesh(null, null);
+                rotor.vertices = PortalTerrainMesh.buildRotor(state);
+                rotorMeshes.put(state, rotor);
+            })) return null;
+            actor = rotorMeshes.get(state);
         }
-        return rotorMeshes.get(state);
+        return actor.publish().mesh;
     }
 
     ActorMesh actor(PortalContraptions.Shape shape) {
-        if (shape.bogey() != null) return bogeyMeshes.computeIfAbsent(shape.bogey(), this::buildBogey);
+        if (shape.bogey() != null) {
+            var style = shape.bogey();
+            if (!bogeyMeshes.containsKey(style) && !PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.ACTOR,
+                    () -> bogeyMeshes.put(style, buildBogey(style)))) return null;
+            return bogeyMeshes.get(style).publish();
+        }
         ActorMesh actor = actors.get(shape.entity());
         if (actor == null) {
-            long builds = actors.values().stream().filter(value -> value.build != null).count();
+            long builds = actors.values().stream().filter(value -> value.build != null || value.vertices != null).count();
             if (builds >= 2) return null;
             var dispatcher = Minecraft.getInstance().getBlockRenderer();
             var build = CompletableFuture.supplyAsync(() -> PortalTerrainMesh.buildActor(dispatcher, shape),
@@ -360,14 +371,14 @@ final class PortalTerrainCache implements AutoCloseable {
             try {
                 var built = actor.build.join();
                 actor.radius = built.radius();
-                if (built.vertices().hasRemaining()) actor.mesh = upload(built.vertices());
+                actor.vertices = built.vertices();
             } catch (CompletionException failure) {
                 LOGGER.error("Could not bake portal contraption {}", shape.entity(), failure.getCause());
             } finally {
                 actor.build = null;
             }
         }
-        return actor;
+        return actor.publish();
     }
 
     private ActorMesh buildBogey(PortalContraptions.BogeyStyle style) {
@@ -376,7 +387,7 @@ final class PortalTerrainCache implements AutoCloseable {
             var built = PortalTerrainMesh.buildBogey(style);
             actor.radius = built.radius();
             actor.animated = built.animated();
-            if (built.vertices().hasRemaining()) actor.mesh = upload(built.vertices(), actor.animated);
+            actor.vertices = built.vertices();
         } catch (RuntimeException | LinkageError failure) {
             LOGGER.error("Could not bake portal bogey {}", style.style(), failure);
         }
@@ -404,21 +415,15 @@ final class PortalTerrainCache implements AutoCloseable {
     }
 
     GpuMesh streamEntity(GpuMesh previous, ByteBuffer vertices) {
-        if (previous == null) return upload(vertices);
+        if (previous == null) {
+            var mesh = allocate(vertices.remaining(), false, Map.of());
+            transfer(mesh, vertices);
+            return mesh;
+        }
         glBindVertexArray(previous.vao());
         glBindBuffer(GL_ARRAY_BUFFER, previous.vbo());
         glBufferData(GL_ARRAY_BUFFER, vertices, GL_STREAM_DRAW);
         return previous;
-    }
-
-    private GpuMesh upload(ByteBuffer source) {
-        return upload(source, false);
-    }
-
-    private GpuMesh upload(ByteBuffer source, boolean animated) {
-        var mesh = allocate(source.remaining(), animated, Map.of());
-        while (source.hasRemaining()) transfer(mesh, source);
-        return mesh;
     }
 
     private GpuMesh allocate(int size, boolean animated, Map<BlockPos, PortalTerrainMesh.IndexRange> cameras) {
@@ -463,36 +468,23 @@ final class PortalTerrainCache implements AutoCloseable {
 
     private void transfer(GpuMesh mesh, ByteBuffer source) {
         long start = PortalLoadTrace.start();
-        int offset = mesh.size - source.remaining();
-        int length = Math.min(staging.capacity(), source.remaining());
-        staging.clear().put(0, source, source.position(), length).limit(length);
+        int offset = source.position();
+        int length = source.remaining();
         glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-        glBufferSubData(GL_ARRAY_BUFFER, offset, staging);
+        if (source.isDirect()) glBufferSubData(GL_ARRAY_BUFFER, offset, source);
+        else {
+            staging.clear().put(0, source, offset, length).limit(length);
+            glBufferSubData(GL_ARRAY_BUFFER, offset, staging);
+        }
         source.position(source.position() + length);
         uploadedBytes += length;
         PortalLoadTrace.add(PortalLoadTrace.Field.bytes, length);
         PortalLoadTrace.elapsed(PortalLoadTrace.Field.copyNs, start);
     }
 
-    private final class Transfer {
-        GpuMesh mesh;
-
-        boolean advance(ByteBuffer source, Map<BlockPos, PortalTerrainMesh.IndexRange> cameras, boolean animated) {
-            while (source.hasRemaining()) {
-                int length = Math.min(staging.capacity(), source.remaining());
-                if (!PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.MESH, length)) return false;
-                try {
-                    if (mesh == null) mesh = allocate(source.remaining(), animated, cameras);
-                    transfer(mesh, source);
-                } finally {
-                    PortalFrameBudget.FRAME.finish();
-                }
-            }
-            return true;
-        }
-
-        void release() { if (mesh != null) mesh.release(); }
-        long bytes() { return mesh == null ? 0 : mesh.bytes(); }
+    private boolean advance(PortalMeshTransfer<GpuMesh> upload, ByteBuffer source,
+                            Map<BlockPos, PortalTerrainMesh.IndexRange> cameras, boolean animated) {
+        return upload.advance(PortalFrameBudget.FRAME, source, size -> allocate(size, animated, cameras), this::transfer);
     }
 
     private static void attribute(int index, int size, int type, boolean normalize, int stride, long offset) {
@@ -507,9 +499,7 @@ final class PortalTerrainCache implements AutoCloseable {
         translucents.values().forEach(GpuMesh::release);
         translucents.clear();
         nearCoverage.clear();
-        rotorMeshes.values().forEach(mesh -> {
-            if (mesh != null) mesh.release();
-        });
+        rotorMeshes.values().forEach(ActorMesh::release);
         rotorMeshes.clear();
         actors.values().forEach(ActorMesh::release);
         actors.clear();
@@ -566,9 +556,11 @@ final class PortalTerrainCache implements AutoCloseable {
         }
     }
 
-    static final class ActorMesh {
+    final class ActorMesh {
         private final PortalContraptions.Shape shape;
         private CompletableFuture<PortalTerrainMesh.BuiltActor> build;
+        private final PortalMeshTransfer<GpuMesh> transfer = new PortalMeshTransfer<>();
+        private ByteBuffer vertices;
         GpuMesh mesh;
         float radius;
         boolean animated;
@@ -578,8 +570,17 @@ final class PortalTerrainCache implements AutoCloseable {
             this.build = build;
         }
 
+        private ActorMesh publish() {
+            if (vertices != null && advance(transfer, vertices, Map.of(), animated)) {
+                mesh = transfer.publish();
+                vertices = null;
+            }
+            return this;
+        }
+
         private void release() {
             if (build != null) build.cancel(false);
+            transfer.discard(GpuMesh::release);
             if (mesh != null) mesh.release();
         }
     }
@@ -590,7 +591,7 @@ final class PortalTerrainCache implements AutoCloseable {
         final PortalSection.Key key;
         final PortalTerrainMesh inputs;
         final CompletableFuture<PortalTerrainMesh.Built> build;
-        final Transfer opaque = new Transfer(), transparent = new Transfer();
+        final PortalMeshTransfer<GpuMesh> opaque = new PortalMeshTransfer<>(), transparent = new PortalMeshTransfer<>();
 
         Pending(PortalSection.Key key, PortalTerrainMesh inputs, CompletableFuture<PortalTerrainMesh.Built> build) {
             this.key = key;
@@ -599,7 +600,7 @@ final class PortalTerrainCache implements AutoCloseable {
         }
 
         long bytes() {
-            long bytes = opaque.bytes() + transparent.bytes();
+            long bytes = opaque.bytes(GpuMesh::bytes) + transparent.bytes(GpuMesh::bytes);
             if (!build.isDone() || build.isCompletedExceptionally()) return bytes;
             var built = build.getNow(null);
             return bytes + built.vertices().capacity() + built.translucents().capacity();
@@ -607,8 +608,8 @@ final class PortalTerrainCache implements AutoCloseable {
 
         void release() {
             build.cancel(false);
-            opaque.release();
-            transparent.release();
+            opaque.discard(GpuMesh::release);
+            transparent.discard(GpuMesh::release);
         }
     }
 }

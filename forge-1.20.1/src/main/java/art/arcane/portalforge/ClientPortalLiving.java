@@ -81,13 +81,16 @@ final class ClientPortalLiving {
                 try {
                     var type = ForgeRegistries.ENTITY_TYPES.getValue(data.readResourceLocation());
                     if (remote == null || remote.level() != level || remote.getType() != type) {
-                        if (type == EntityType.PLAYER) {
-                            var info = Minecraft.getInstance().getConnection().getPlayerInfo(id);
-                            if (info == null) return null;
-                            remote = new RemotePlayer(level, info.getProfile());
-                        } else if (type != null && type.create(level) instanceof LivingEntity living) {
-                            remote = living;
-                        } else return null;
+                        var info = type == EntityType.PLAYER ? Minecraft.getInstance().getConnection().getPlayerInfo(id) : null;
+                        if (type == null || type == EntityType.PLAYER && info == null) return null;
+                        if (!PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.ACTOR, 0)) return null;
+                        try {
+                            if (info != null) remote = new RemotePlayer(level, info.getProfile());
+                            else if (type.create(level) instanceof LivingEntity living) remote = living;
+                            else return null;
+                        } finally {
+                            PortalFrameBudget.FRAME.finish();
+                        }
                         remote.setUUID(id);
                         defaults.clear();
                         walked = Long.MIN_VALUE;

@@ -34,8 +34,7 @@ final class PortalHulls implements AutoCloseable {
     private int parentView, exitPlane, lodStamp, parentDepthClip;
     private long frame;
 
-    /** Binds the hull program. The caller has the mask framebuffer bound and the local depth on unit 0. */
-    void begin(Matrix4fc projection, float scale, float jitterX, float jitterY,float time) {
+    void warmup() {
         if (program == 0) {
             program = BlissPortalMask.link("volume.vert", "volume.frag");
             viewProjection = glGetUniformLocation(program, "viewProjection");
@@ -56,6 +55,10 @@ final class PortalHulls implements AutoCloseable {
             lodStamp = glGetUniformLocation(program, "lodStamp");
             parentDepthClip = glGetUniformLocation(program, "parentDepthClip");
         }
+    }
+
+    /** Binds the hull program. The caller has the mask framebuffer bound and the local depth on unit 0. */
+    void begin(Matrix4fc projection, float scale, float jitterX, float jitterY, float time) {
         glUseProgram(program);
         try (var stack = MemoryStack.stackPush()) {
             glUniformMatrix4fv(viewProjection, false, projection.get(stack.mallocFloat(16)));
