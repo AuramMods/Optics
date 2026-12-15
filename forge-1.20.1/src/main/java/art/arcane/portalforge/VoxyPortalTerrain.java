@@ -168,6 +168,7 @@ final class VoxyPortalTerrain implements AutoCloseable {
     private boolean open() {
         if (unavailable) return false;
         if (renderer != null) return true;
+        long start = PortalLoadTrace.start();
         try {
             var type = Class.forName(ENTRY);
             render = type.getMethod("render", UUID.class, ResourceLocation.class, int.class, int.class, int.class, int.class,
@@ -227,6 +228,8 @@ final class VoxyPortalTerrain implements AutoCloseable {
         } catch (ReflectiveOperationException failure) {
             disable(failure);
             return false;
+        } finally {
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.openNs, start);
         }
     }
 

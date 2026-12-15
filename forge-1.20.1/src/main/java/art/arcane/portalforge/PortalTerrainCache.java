@@ -116,7 +116,11 @@ final class PortalTerrainCache implements AutoCloseable {
         }
     }
 
-    boolean hasMeshWork() { return pending != null ? pending.build().isDone() : !dirty.isEmpty(); }
+    boolean hasMeshWork() {
+        PortalLoadTrace.add(PortalLoadTrace.Field.dirty, dirty.size());
+        PortalLoadTrace.add(PortalLoadTrace.Field.building, pending != null ? 1 : 0);
+        return pending != null ? pending.build().isDone() : !dirty.isEmpty();
+    }
 
     void updateMeshes() {
         if (pending != null && pending.build().isDone()) {
@@ -135,7 +139,7 @@ final class PortalTerrainCache implements AutoCloseable {
                     removeTranslucent(job.key());
                     replace(job.key(), new Resident(job.inputs(), null, List.of(), false));
                 }
-            }
+            } else PortalLoadTrace.add(PortalLoadTrace.Field.stale, 1);
         }
         // Complete cheap air entries together. Keep expensive model builds asynchronous and serial.
         for (int i = 0; i < 16 && pending == null && !dirty.isEmpty(); i++) {
@@ -157,6 +161,7 @@ final class PortalTerrainCache implements AutoCloseable {
                 replace(key, new Resident(inputs, null, List.of(), true));
             } else {
                 var renderer = game.getBlockRenderer();
+                PortalLoadTrace.add(PortalLoadTrace.Field.builds, 1);
                 pending = new Pending(key, inputs, CompletableFuture.supplyAsync(() -> inputs.build(renderer), Util.backgroundExecutor()));
             }
         }
@@ -260,11 +265,14 @@ final class PortalTerrainCache implements AutoCloseable {
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         ByteBuffer nativeVertices = MemoryUtil.memAlloc(source.remaining());
+        long copyStart = PortalLoadTrace.start();
         try {
             nativeVertices.put(source).flip();
             glBufferData(GL_ARRAY_BUFFER, nativeVertices, GL_STATIC_DRAW);
             uploads++;
             uploadedBytes += nativeVertices.remaining();
+            PortalLoadTrace.add(PortalLoadTrace.Field.bytes, nativeVertices.remaining());
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.copyNs, copyStart);
         } finally {
             MemoryUtil.memFree(nativeVertices);
         }
@@ -292,6 +300,7 @@ final class PortalTerrainCache implements AutoCloseable {
             return;
         }
         int capacity = Math.max(indexQuads * 2, quads);
+        PortalLoadTrace.add(PortalLoadTrace.Field.indexBytes, capacity * 24L);
         var data = MemoryUtil.memAllocInt(capacity * 6);
         try {
             for (int quad = 0; quad < capacity; quad++) {

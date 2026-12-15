@@ -4,6 +4,7 @@ import art.arcane.portalforge.BlissPortalMask;
 import art.arcane.portalforge.BlissPortalLighting;
 import art.arcane.portalforge.BlissPortalParticles;
 import art.arcane.portalforge.BlissPortalTerrain;
+import art.arcane.portalforge.PortalLoadTrace;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.targets.RenderTargets;
@@ -34,6 +35,7 @@ abstract class BlissPortalFrameMixin {
         optics$lighting.beginFrame();
         String pack = Iris.getCurrentPackName();
         optics$blissFrame = "AuramBliss".equals(pack) || "AuramBliss.zip".equals(pack);
+        if (optics$blissFrame) PortalLoadTrace.begin();
         optics$mask.beginRiftFrame(optics$blissFrame ? optics$terrain : null);
         BlissPortalParticles.beginFrame(optics$blissFrame);
     }
@@ -82,10 +84,12 @@ abstract class BlissPortalFrameMixin {
     @Inject(method = "finalizeLevelRendering", at = @At("RETURN"))
     private void optics$publishPortalCaptures(CallbackInfo ci) {
         optics$lighting.finishCaptures();
+        if (optics$blissFrame) PortalLoadTrace.end();
     }
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void optics$releaseApertures(CallbackInfo ci) {
+        PortalLoadTrace.close();
         optics$mask.beginRiftFrame(null);
         BlissPortalParticles.beginFrame(false);
         optics$lighting.close();

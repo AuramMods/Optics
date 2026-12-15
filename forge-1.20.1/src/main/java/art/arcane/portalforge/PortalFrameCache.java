@@ -475,6 +475,7 @@ final class PortalFrameCache implements AutoCloseable {
     private int allocate(int format) {
         int name = glCreateTextures(GL_TEXTURE_2D);
         glTextureStorage2D(name, 1, format, pool.w, pool.h);
+        PortalLoadTrace.add(PortalLoadTrace.Field.storage, (long) pool.w * pool.h * (format == GL_R32UI ? 4 : 16));
         glTextureParameteri(name, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTextureParameteri(name, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         return name;

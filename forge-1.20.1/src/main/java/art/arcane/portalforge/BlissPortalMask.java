@@ -125,6 +125,7 @@ public final class BlissPortalMask implements AutoCloseable {
     public void draw(Matrix4fc view, Matrix4fc projection, int localDepth, int width, int height,
                      float scale, int jitterFrame, float time, BlissPortalTerrain terrain) {
         var game = Minecraft.getInstance();
+        long maskStart = PortalLoadTrace.start();
         collectVisibility();
         internalPixelCount = (double) width * height * scale * scale;
         hulls.collect();
@@ -189,6 +190,8 @@ public final class BlissPortalMask implements AutoCloseable {
             }
         }
         ClientPortalViews.cameraDemand(game.level.dimension().location(),cameraRoots);
+        PortalLoadTrace.add(PortalLoadTrace.Field.demand, cameraRoots.size());
+        PortalLoadTrace.add(PortalLoadTrace.Field.views, apertures.size());
 
         if (apertures.isEmpty() && disconnected.isEmpty()) {
             return;
@@ -222,7 +225,9 @@ public final class BlissPortalMask implements AutoCloseable {
             int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
             int previousSampler = glGetInteger(GL_SAMPLER_BINDING);
             try {
+                long targetStart = PortalLoadTrace.start();
                 prepare(width, height, jitterFrame >= 0);
+                PortalLoadTrace.elapsed(PortalLoadTrace.Field.targetsNs, targetStart);
                 if (jitterFrame >= 0) {
                     int next = spareOwners;
                     spareOwners = owners;
@@ -314,6 +319,7 @@ public final class BlissPortalMask implements AutoCloseable {
             close();
             LOGGER.error("Could not render the AuramBliss portal aperture mask", failure);
         }
+        PortalLoadTrace.elapsed(PortalLoadTrace.Field.maskNs, maskStart);
     }
 
     private PortalSampling quality(PortalViews.Root root, Path path, Aperture aperture, Projection projection, PortalSampling parent) {
@@ -723,6 +729,7 @@ public final class BlissPortalMask implements AutoCloseable {
             glBeginQuery(GL_SAMPLES_PASSED, query);
         }
         if (aperture.volume() != null) {
+            long hullStart = PortalLoadTrace.start();
             if (candidate.root().workshop() != null) {
                 var plan = candidate.root().workshop().portal().blueprint();
                 var pose = candidate.root().workshop().portal().pose();
@@ -732,6 +739,7 @@ public final class BlissPortalMask implements AutoCloseable {
                     candidate.footprint().coverage()*internalPixelCount > 1024);
             } else hulls.draw(aperture.volume().volume(), aperture.x() - aperture.halfWidth(), aperture.y() - aperture.halfHeight(),
                 aperture.z() - aperture.halfDepth(), aperture.id());
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.hullNs, hullStart);
         } else {
             boolean ellipse = candidate.root().workshop() != null && candidate.root().workshop().portal().blueprint().ellipsoid() != null;
             if (aperture.amplitude() > 0 || candidate.id() == 0) glUniform1f(uniforms.time(), frames.edgeTime(candidate));
@@ -922,6 +930,8 @@ public final class BlissPortalMask implements AutoCloseable {
     }
 
     static int link(String vertexName, String fragmentName) {
+        long start = PortalLoadTrace.start();
+        PortalLoadTrace.add(PortalLoadTrace.Field.links, 1);
         int vertex = compile(GL_VERTEX_SHADER, vertexName);
         int fragment = 0;
         int program = 0;
@@ -942,6 +952,7 @@ public final class BlissPortalMask implements AutoCloseable {
             throw failure;
         } finally {
             glDeleteShader(vertex);
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.linkNs, start);
             if (fragment != 0) {
                 glDeleteShader(fragment);
             }

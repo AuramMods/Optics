@@ -163,9 +163,13 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     var path = Destination.of(candidate, rootEye, projectionView, view);
                     if (path.depthClip()) glBindTextureUnit(ENTRY_DEPTH_UNIT, mask.surfaceDepth(candidate));
                     boolean recentlyVisible = mask.recentlyVisible(candidate.path().key());
+                    if (recentlyVisible) PortalLoadTrace.add(PortalLoadTrace.Field.visible, 1);
+                    long stage = PortalLoadTrace.start();
                     var binding = recentlyVisible && !DIRECT_REFERENCE ? lighting.cache.select(candidate, path, jitterX, jitterY) : null;
+                    PortalLoadTrace.elapsed(PortalLoadTrace.Field.captureNs, stage);
                     lighting.capture(candidate.id(), binding);
                     if (binding != null && binding.held()) {
+                        PortalLoadTrace.add(PortalLoadTrace.Field.held, 1);
                         // The aperture and foreground continue to use this presentation's mask and entry depth.
                         clearViewDepth(candidate);
                         lighting.cache.retain(mask, candidate, demand, voxy, frame);
@@ -175,9 +179,12 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     }
                     boolean capture = recentlyVisible && !DIRECT_REFERENCE
                         && (NATIVE_CAPTURE_REFERENCE || candidate.quality().density() < 1);
+                    stage = PortalLoadTrace.start();
                     try (var viewStack = MemoryStack.stackPush()) {
                         draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack, capture, recentlyVisible);
                     }
+                    PortalLoadTrace.elapsed(PortalLoadTrace.Field.drawNs, stage);
+                    stage = PortalLoadTrace.start();
                     var environment = ClientPortalViews.environment(candidate.root().target().id());
                     if (environment != null) {
                         var state = environment.state();
@@ -190,6 +197,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         var weather = recentlyVisible ? weatherLighting.sample(candidate, path) : null;
                         lighting.ready(candidate, path, state, shadow, region == null ? null : region.sample(path), rf, vapor, weather);
                     }
+                    PortalLoadTrace.elapsed(PortalLoadTrace.Field.fieldsNs, stage);
+                    stage = PortalLoadTrace.start();
                     int distance = 0;
                     if (recentlyVisible) {
                         distance = voxy.render(mask, candidate, path, projection, view, frame, stamp, width, height,
@@ -198,6 +207,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         // Draw queries do not suppress Voxy's compute traversal. Wait for asynchronous coverage.
                         voxy.keepResident(candidate.path().key(), frame);
                     }
+                    PortalLoadTrace.elapsed(PortalLoadTrace.Field.voxyNs, stage);
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
                     translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency(), capture);
                     var requested = new LinkedHashSet<UUID>();
@@ -206,8 +216,12 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     lighting.cache.track(candidate, requested);
                 }
                 ClientPortalViews.demand(demand);
+                long shadowStart = PortalLoadTrace.start();
                 lighting.shadowAtlases(shadows.render(mask, cache, voxy, create, living, frame, stack));
+                PortalLoadTrace.elapsed(PortalLoadTrace.Field.shadowNs, shadowStart);
+                long lightStart = PortalLoadTrace.start();
                 lightVolume.update(frame);
+                PortalLoadTrace.elapsed(PortalLoadTrace.Field.lightNs, lightStart);
                 lighting.lightVolumes(lightVolume.texture(), rfLighting.texture(), vaporLighting.texture());
                 lighting.weatherAtlas(weatherLighting.texture());
                 lighting.publish(mask);
@@ -263,7 +277,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     public void renderTranslucents(BlissPortalMask mask, Matrix4fc projection, float scale, int jitterFrame,
                                     RenderTargets targets, BlissPortalLighting lighting) {
+        long start = PortalLoadTrace.start();
         translucency.render(mask, cache, voxy, projection, scale, jitterFrame, targets, lighting);
+        PortalLoadTrace.elapsed(PortalLoadTrace.Field.translucentNs, start);
     }
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
@@ -340,14 +356,18 @@ public final class BlissPortalTerrain implements AutoCloseable {
             glDisable(GL_CULL_FACE);
             glFrontFace(GL_CCW);
         }
+        long actorStart = PortalLoadTrace.start();
         var machinery = create.in(dimension, path.focus());
         if (!machinery.isEmpty()) {
             if (!bound) bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             draws += create.drawView(machinery, terrain.geometry(), path, frustum, dimension);
         }
+        PortalLoadTrace.elapsed(PortalLoadTrace.Field.actorNs, actorStart);
         if (recentlyVisible && !ClientPortalLiving.actors().isEmpty()) {
+            long livingStart = PortalLoadTrace.start();
             bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             draws += living.draw(dimension, path.eye(), path, frustum, terrain.geometry(), cache, needsSpecularAtlas);
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.livingNs, livingStart);
         }
         return draws;
     }
@@ -365,12 +385,17 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     public void prepareViews() {
+        long start = PortalLoadTrace.start();
         cache.collectChanges();
+        PortalLoadTrace.elapsed(PortalLoadTrace.Field.scanNs, start);
+        PortalLoadTrace.add(PortalLoadTrace.Field.sections, ClientPortalViews.sectionKeys().size());
         if (!cache.hasMeshWork()) return;
         int vao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int array = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         try {
+            long meshStart = PortalLoadTrace.start();
             cache.updateMeshes();
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.meshNs, meshStart);
         } finally {
             glBindVertexArray(vao);
             glBindBuffer(GL_ARRAY_BUFFER, array);
@@ -384,6 +409,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private boolean hasCenter(PortalViews.Root link) {
         var target = link.target().opening();
         var center = cache.sections().get(new PortalSection.Key(target.dimension(), SectionPos.asLong(link.destinationBlock(ClientPortalViews.animationTime()))));
+        if (center != null && center.drawable()) PortalLoadTrace.add(PortalLoadTrace.Field.center, 1);
         return center != null && center.drawable();
     }
 

@@ -159,6 +159,7 @@ final class PortalLightVolume implements AutoCloseable {
             propagate(light, nextLight);
             propagate(nextLight, light);
             region.remaining -= 2;
+            PortalLoadTrace.add(PortalLoadTrace.Field.steps, 2);
             region.ready |= region.remaining <= PROPAGATION_STEPS - FIRST_VISIBLE_STEPS;
         } finally {
             saved.restore();
@@ -217,6 +218,7 @@ final class PortalLightVolume implements AutoCloseable {
                         glTextureSubImage3D(materials, 0, x * 16, y * 16, layer + z * 16, 16, 16, 16,
                             GL_RED_INTEGER, GL_UNSIGNED_SHORT, cells.flip());
                         region.remaining = PROPAGATION_STEPS;
+                        PortalLoadTrace.add(PortalLoadTrace.Field.materials, 1);
                     }
                 }
             }

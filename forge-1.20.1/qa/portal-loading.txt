@@ -1,0 +1,47 @@
+# Start recording at world entry, before creation. Use a fresh clone of the same flat world.
+server gamemode spectator @p
+server gamerule doDaylightCycle false
+server gamerule doWeatherCycle false
+server gamerule doMobSpawning false
+server time set noon
+server weather clear
+server execute in minecraft:overworld run tp @p 2000.5 179.88 2010.5 180 0
+hide-hud
+server forceload add 2240 1984 2287 2031
+wait 4
+server fill 2240 172 1984 2287 172 2031 minecraft:stone
+server fill 2240 173 2004 2287 190 2009 minecraft:oak_leaves[persistent=true]
+server fill 2240 173 1990 2287 190 1995 minecraft:oak_leaves[persistent=true]
+server fill 2250 175 2003 2270 185 2003 minecraft:glass
+server fill 2250 175 1996 2270 185 1996 minecraft:sea_lantern
+wait 8
+server optics create 1999 180 2000 south 2259 180 2000 north 3 4
+wait 7
+server tp @p 2000.5 179.88 2010.5 0 0
+wait 0.5
+server tp @p 2000.5 179.88 2010.5 180 0
+wait 5
+server tp @p 2000.5 179.88 2010.5 0 0
+wait 9
+server tp @p 2000.5 179.88 2010.5 180 0
+wait 6
+server execute positioned 1999 180 2000 run optics remove nearest
+wait 3
+server optics create 1999 180 2000 south 2999 180 2000 north 3 4
+wait 6
+server execute positioned 1999 180 2000 run optics remove nearest
+wait 3
+server optics create 1999 180 2000 south 195 81 8 north 3 4 destination minecraft:the_nether
+wait 10
+server execute positioned 1999 180 2000 run optics remove nearest
+server execute in minecraft:the_nether run forceload add 188 3 212 36
+wait 3
+server execute in minecraft:the_nether run fill 188 80 5 212 94 35 minecraft:air
+server execute in minecraft:the_nether run optics create 195 81 23 north 2259 180 2000 south 3 4 destination minecraft:overworld
+server tp @p 2000.5 179.88 2010.5 0 0
+server optics create 1997 180 2000 south 195 81 8 north 3 4 destination minecraft:the_nether
+server optics create 2002 180 2000 south 2263 180 2000 north 3 4
+wait 3
+server tp @p 2000.5 179.88 2010.5 180 0
+wait 10
+snapshot

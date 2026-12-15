@@ -316,6 +316,7 @@ public final class ClientPortalViews {
         PortalSection previous = SECTIONS.get(next.key());
         if (previous == null || next.revision() > previous.revision()) {
             SECTIONS.put(next.key(), next);
+            PortalLoadTrace.add(PortalLoadTrace.Field.arrivals, 1);
             sectionGeneration++;
             LOGGER.debug("Received portal section {} revision {}", next.key(), next.revision());
         }
