@@ -109,13 +109,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
     boolean reusable(PortalTerrainMesh next) {
         if (linkage != next.linkage || fallbackBiome != next.fallbackBiome || !Objects.equals(environment, next.environment)
                 || !center.equals(next.center)) return false;
-        for (int slot = 0; slot < inputs.length; slot++) {
-            var previous = inputs[slot];
-            var current = next.inputs[slot];
-            if (previous == current) continue;
-            if (previous == null || current == null || !previous.key().equals(current.key()) || !previous.brick().equals(current.brick())) return false;
-        }
-        return true;
+        return PortalSection.sameInputs(inputs, next.inputs);
     }
 
     long retainedBytes() {

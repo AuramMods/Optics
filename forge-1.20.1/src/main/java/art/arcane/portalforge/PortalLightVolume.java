@@ -277,6 +277,7 @@ final class PortalLightVolume implements AutoCloseable {
     }
 
     private static int program(String source) {
+        long start = PortalLoadTrace.start();
         int shader = glCreateShader(GL_COMPUTE_SHADER);
         int program = glCreateProgram();
         try {
@@ -286,6 +287,7 @@ final class PortalLightVolume implements AutoCloseable {
                 throw new IllegalStateException(glGetShaderInfoLog(shader));
             }
             glAttachShader(program, shader);
+            PortalLoadTrace.add(PortalLoadTrace.Field.links, 1);
             glLinkProgram(program);
             if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE) {
                 throw new IllegalStateException(glGetProgramInfoLog(program));
@@ -296,6 +298,7 @@ final class PortalLightVolume implements AutoCloseable {
             throw failure;
         } finally {
             glDeleteShader(shader);
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.linkNs, start);
         }
     }
 

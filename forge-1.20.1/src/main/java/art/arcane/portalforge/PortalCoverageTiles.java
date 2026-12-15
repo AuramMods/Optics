@@ -12,15 +12,15 @@ final class PortalCoverageTiles implements AutoCloseable {
     private int program, texture, capacityX, capacityY;
     private int inverseLocation, zLocation, marginLocation, originLocation, edgeLocation;
 
-    int classify(BlissPortalMask.Bounds bounds, Matrix3f uvToPixel, Vector3f clipZ,
-                 float marginX, float marginY, MemoryStack stack) {
-        int w = (bounds.width() + EDGE - 1) / EDGE;
-        int h = (bounds.height() + EDGE - 1) / EDGE;
-        if (program == 0) {
+    void warmup() {
+        if (program != 0) return;
+        long start = PortalLoadTrace.start();
+        try {
             int shader = BlissPortalMask.compile(GL_COMPUTE_SHADER, "aperture_tiles.comp");
             try {
                 program = glCreateProgram();
                 glAttachShader(program, shader);
+                PortalLoadTrace.add(PortalLoadTrace.Field.links, 1);
                 glLinkProgram(program);
                 if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE)
                     throw new IllegalStateException(glGetProgramInfoLog(program));
@@ -32,7 +32,16 @@ final class PortalCoverageTiles implements AutoCloseable {
             marginLocation = glGetUniformLocation(program, "innerMargin");
             originLocation = glGetUniformLocation(program, "origin");
             edgeLocation = glGetUniformLocation(program, "edge");
+        } finally {
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.linkNs, start);
         }
+    }
+
+    int classify(BlissPortalMask.Bounds bounds, Matrix3f uvToPixel, Vector3f clipZ,
+                 float marginX, float marginY, MemoryStack stack) {
+        if (program == 0) return 0;
+        int w = (bounds.width() + EDGE - 1) / EDGE;
+        int h = (bounds.height() + EDGE - 1) / EDGE;
         if (w > capacityX || h > capacityY) {
             glDeleteTextures(texture);
             texture = glCreateTextures(GL_TEXTURE_2D);

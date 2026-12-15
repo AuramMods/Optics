@@ -60,6 +60,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private int probeFrames;
     private boolean failed;
     private boolean coreReady;
+    private boolean requested;
     private final Map<UUID, Opening> openings = new HashMap<>();
     private long presentation;
 
@@ -99,8 +100,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
         PortalFrameBudget.FRAME.begin(frame, Minecraft.getInstance().options.framerateLimit().get());
         if (!failed && terrain == null) warmup(mask);
         presentation++;
+        requested = false;
         if (!openings.isEmpty()) openings.values().removeIf(open -> open.seen + 1 < presentation);
-        coreReady = mask.prepared(targets.getCurrentWidth(), targets.getCurrentHeight()) && terrain != null;
+        coreReady = framebuffer != null && mask.prepared(targets.getCurrentWidth(), targets.getCurrentHeight()) && terrain != null;
         long start = PortalLoadTrace.start();
         if (cache.beginFrame()) {
             openings.clear();
@@ -114,6 +116,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     void request(PortalViews.Root root, boolean primary) {
+        requested = true;
         var id = root.source().id();
         var target = root.target().id();
         var center = center(root);
@@ -135,7 +138,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
         vaporLighting.finish(cache, frame);
         if (failed || mask.texture() == 0) {
             ClientPortalViews.demand(Set.of());
-            return;
+            if (failed || framebuffer != null || !requested) return;
         }
 
         shadows.beginFrame();
@@ -181,7 +184,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
             int previousSpecularSampler = glGetIntegeri(GL_SAMPLER_BINDING, SPECULAR_UNIT);
             glActiveTexture(GL_TEXTURE1);
             try {
-                prepare(renderTargets, flipped);
+                if (framebuffer == null) {
+                    PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.MASK, () -> prepare(renderTargets, flipped));
+                    return;
+                }
                 framebuffer.bindAsDrawBuffer();
                 int width = targets.getCurrentWidth();
                 int height = targets.getCurrentHeight();
@@ -293,6 +299,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
                             return ready(link);
                         });
                     lighting.cache.track(candidate, requested);
+                }
+                for (var source : demand) {
+                    var opening = openings.get(source);
+                    if (opening != null) opening.seen = presentation;
                 }
                 ClientPortalViews.demand(demand);
                 long shadowStart = PortalLoadTrace.start();

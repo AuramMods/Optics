@@ -57,6 +57,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private int entryDepth;
     private int shimmerFramebuffer, shimmerDepth, shimmer, shimmerIdleFrames;
     private boolean drewShimmer;
+    private boolean maskDrawn;
     private int width;
     private int height;
     private Uniforms uniforms;
@@ -153,6 +154,7 @@ public final class BlissPortalMask implements AutoCloseable {
         Vec3 eye = game.gameRenderer.getMainCamera().getPosition();
         List<View> apertures = new ArrayList<>(roots.size());
         List<View> disconnected = new ArrayList<>();
+        View firstDraw = null;
         float jitterX = jitterX(jitterFrame, width);
         float jitterY = jitterY(jitterFrame, height);
         var cameraRoots = new java.util.LinkedHashSet<UUID>();
@@ -172,6 +174,9 @@ public final class BlissPortalMask implements AutoCloseable {
                             || !terrain.ready(root)) {
                         if (root.workshop() != null)
                             disconnected.add(View.disconnected(root, eye, projected, bounds, null, null));
+                        else if (!maskDrawn && firstDraw == null && !root.inactive() && aperture.volume() == null
+                                && prepared(width, height))
+                            firstDraw = View.disconnected(root, eye, projected, bounds, null, null);
                         continue;
                     }
                     var path = Path.enter(null, root, eye);
@@ -199,9 +204,12 @@ public final class BlissPortalMask implements AutoCloseable {
         PortalLoadTrace.add(PortalLoadTrace.Field.views, apertures.size());
 
         boolean cold = !prepared(width, height) || jitterFrame >= 0 && spareOwners == 0;
-        if (apertures.isEmpty() && disconnected.isEmpty() && (!cold || cameraRoots.isEmpty())) {
+        boolean loading = apertures.isEmpty() && disconnected.isEmpty();
+        if (loading && firstDraw == null && (!cold || cameraRoots.isEmpty())) {
             return;
         }
+        boolean prime = loading && !cold;
+        if (prime && !PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.MASK, 0)) return;
 
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var viewport = stack.mallocInt(4);
@@ -235,7 +243,7 @@ public final class BlissPortalMask implements AutoCloseable {
                 if (cold && !PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.MASK,
                     () -> prepare(width, height, jitterFrame >= 0))) return;
                 PortalLoadTrace.elapsed(PortalLoadTrace.Field.targetsNs, targetStart);
-                if (apertures.isEmpty() && disconnected.isEmpty()) return;
+                if (loading && !prime) return;
                 if (jitterFrame >= 0) {
                     int next = spareOwners;
                     spareOwners = owners;
@@ -267,6 +275,12 @@ public final class BlissPortalMask implements AutoCloseable {
                 glUniformMatrix4fv(uniforms.viewProjection(), false, viewProjection.get(stack.mallocFloat(16)));
                 glUniform1f(uniforms.scale(), scale);
                 glUniform2f(uniforms.jitter(), jitterX, jitterY);
+                maskDrawn = true;
+                if (prime) {
+                    glUniform3i(tileLayout, 0, 0, 0);
+                    drawCandidate(firstDraw);
+                    return;
+                }
                 View sole = apertures.size() == 1 ? apertures.get(0) : null;
                 int classes = sole == null ? 0 : classify(sole, viewProjection, stack);
                 glUseProgram(program);
@@ -326,8 +340,10 @@ public final class BlissPortalMask implements AutoCloseable {
             failed = true;
             close();
             LOGGER.error("Could not render the AuramBliss portal aperture mask", failure);
+        } finally {
+            if (prime) PortalFrameBudget.FRAME.finish();
+            PortalLoadTrace.elapsed(PortalLoadTrace.Field.maskNs, maskStart);
         }
-        PortalLoadTrace.elapsed(PortalLoadTrace.Field.maskNs, maskStart);
     }
 
     private PortalSampling quality(PortalViews.Root root, Path path, Aperture aperture, Projection projection, PortalSampling parent) {
@@ -820,6 +836,12 @@ public final class BlissPortalMask implements AutoCloseable {
     void warmup() {
         hulls.warmup();
         if (program == 0) {
+            try {
+                tiles.warmup();
+            } catch (IllegalStateException failure) {
+                tiles.close();
+                LOGGER.warn("Using exact aperture rasterization without tile classification", failure);
+            }
             program = link("aperture.vert", "aperture.frag");
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
                 location("tangent"), location("up"), location("halfSize"), location("amplitude"), location("renderScale"),
@@ -941,6 +963,7 @@ public final class BlissPortalMask implements AutoCloseable {
         }
         width = 0;
         height = 0;
+        maskDrawn = false;
         visibleCandidates.clear();
         pendingVisibility.clear();
         heldDescendants.clear();
