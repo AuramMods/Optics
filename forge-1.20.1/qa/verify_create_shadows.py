@@ -9,7 +9,7 @@ from PIL import Image, ImageChops
 
 
 def probes(trace):
-    return re.findall(r"Optics shadow probe tiles=1 reused=(\d+) confirmed=(\d+) voxy=(\d+) moving=(\d+)", trace)
+    return re.findall(r"Optics shadow probe tiles=(\d+) reused=(\d+) confirmed=(\d+) voxy=(\d+) moving=(\d+)", trace)
 
 
 def capture(trace, label):
@@ -42,16 +42,17 @@ def verify(work):
     warm = capture(capture(trace, "a")[1], "d")[0]
     depths = probes(warm)
     assert len(depths) >= 2 and len(set(depths)) == 1, f"Terrain or Voxy rerendered during bearing motion: {depths}"
-    assert depths[-1][0] == "1" and depths[-1][-1] == "1"
+    assert depths[-1][:2] == ("1", "1") and depths[-1][-1] == "1"
     poses = re.findall(r"Optics Create contraption probe entity=([\w-]+).*rotation=\(([^)]+)\).*uploads=(\d+)", warm)
     assert len({entity for entity, _, _ in poses}) == 1 and len({rotation for _, rotation, _ in poses}) >= 2
     assert len({uploads for _, _, uploads in poses}) == 1
 
     blocked = capture(capture(trace, "d")[1], "occluded")[0]
     assert "passingApertures=0" in blocked
-    assert probes(blocked) and probes(blocked)[-1][-1] == "0"
-    absent = capture(trace.split(" run setblock 160 86 4 minecraft:air |", 1)[1], "removed")[0]
-    assert probes(absent) and probes(absent)[-1][-1] == "0"
+    hidden = probes(blocked.split("passingApertures=0", 1)[1])
+    assert hidden and all(probe == ("0", "0", *depths[-1][2:4], "0") for probe in hidden), hidden
+    absent = probes(capture(trace.split(" run setblock 160 86 4 minecraft:air |", 1)[1], "removed")[0])
+    assert absent and absent[-1][0] == "1" and absent[-1][-1] == "0"
 
     open_sky = floor(work, "open")
     footprints = [shadow_pixels(open_sky, floor(work, label)) for label in "abcd"]
@@ -61,7 +62,7 @@ def verify(work):
     assert len(shadow_pixels(open_sky, floor(work, "revealed"))) > 800
     assert len(shadow_pixels(open_sky, floor(work, "removed"))) < 300, "The removed arm left depth in the motion tile"
     print(f"The bearing shadow changed {motion:,} floor pixels while uploads stayed at {poses[-1][-1]}.")
-    print(f"The static tile held at {depths[-1][1]} confirmed rasters while the arm turned.")
+    print(f"The static tile held at {depths[-1][2]} confirmed rasters while the arm turned.")
 
 
 if __name__ == "__main__":

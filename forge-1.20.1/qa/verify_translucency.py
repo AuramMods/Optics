@@ -42,7 +42,10 @@ def verify(work):
     without_glass = average(frames["wet"], overlap)
     destination = average(frames["destination-glass"], overlap)
     source = average(frames["source-glass"], overlap)
-    assert destination[1] - without_glass[1] > 8.0, "The lime destination glass should be visible"
+    def green_bias(rgb):
+        return rgb[1] - (rgb[0] + rgb[2]) / 2
+
+    assert green_bias(destination) - green_bias(without_glass) > 8.0, "The lime destination glass should be visible"
     assert source[0] - destination[0] > 40.0, "The red source glass should cover destination glass"
 
     occluded = (0.44, 0.21, 0.55, 0.31)
@@ -63,7 +66,7 @@ def verify(work):
     assert len(uploads) >= 3 and len(set(uploads[-3:])) == 1, "Static water should reuse resident geometry"
 
     print(f"Floor red {dry[0]:.1f} dry, {wet[0]:.1f} flooded")
-    print(f"Glass overlap green {without_glass[1]:.1f} clear, {destination[1]:.1f} with lime glass,"
+    print(f"Glass overlap green bias {green_bias(without_glass):.1f} clear, {green_bias(destination):.1f} with lime glass,"
           f" red {source[0]:.1f} with foreground red glass")
     print(f"Static uploads held at {uploads[-1]}. One composite and final pass per frame over {count} frames.")
 

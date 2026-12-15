@@ -1,0 +1,42 @@
+# Correctness only. Exercise held pixels, lens changes, reallocation and replacement at the same entrance.
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server gamerule doMobSpawning false
+server time set noon
+server weather clear
+server forceload add 2240 1984 2303 2031
+server fill 1994 179 1995 2006 179 2016 minecraft:quartz_block
+server tp @p 2000.5 180 2007.5 180 0
+hide-hud
+wait 5
+server fill 2248 170 2005 2271 195 2005 minecraft:magenta_concrete
+server fill 2280 170 2005 2303 195 2005 minecraft:lime_concrete
+server optics create 1999 180 2000 south 2259 180 2000 north 3 4
+server execute positioned 1999 180 2000 run optics style nearest ratio 0.5
+wait 6
+capture first
+server effect give @p minecraft:speed 4 2 true
+wait 2
+capture lens
+wait 3
+resize 760x420
+wait 5
+snapshot
+capture resized
+shader-reload
+wait 6
+snapshot
+capture reloaded
+server execute positioned 1999 180 2000 run optics remove nearest
+server optics create 1999 180 2000 south 2291 180 2000 north 3 4
+wait 5
+capture replaced
+server tp @p 2000.5 180 2007.5 0 0
+wait 2
+server tp @p 2000.5 180 2007.5 180 0
+wait 4
+capture returned
+server execute positioned 1999 180 2000 run optics remove nearest
+wait 9
+capture removed
+snapshot

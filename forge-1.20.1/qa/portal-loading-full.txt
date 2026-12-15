@@ -1,0 +1,52 @@
+server gamemode spectator @p
+server gamerule doDaylightCycle false
+server time set noon
+server weather clear
+server forceload add 0 0 15 15
+server forceload add 216 0 238 28
+server execute in minecraft:overworld run tp @p 8.5 81 12.5 180 0
+wait 15
+snapshot
+wait 9
+server fill 1 80 0 15 80 15 minecraft:quartz_block
+server fill 216 80 1 238 80 22 minecraft:quartz_block
+server fill 218 81 18 231 89 18 minecraft:quartz_block
+server setblock 226 82 13 create:cogwheel[axis=z]
+server setblock 226 82 14 create:creative_motor[facing=north]
+server setblock 224 83 13 create:mechanical_bearing[facing=south]
+server fill 224 83 14 225 83 14 minecraft:slime_block
+server setblock 226 83 14 minecraft:red_wool
+server setblock 225 84 14 minecraft:yellow_wool
+server setblock 224 83 12 create:creative_motor[facing=south]
+server summon minecraft:sheep 223.5 81 13 {NoGravity:1b,Invulnerable:1b,Color:14b,NoAI:1b,Silent:1b,PersistenceRequired:1b}
+server summon minecraft:armor_stand 225.5 81 13 {NoGravity:1b,ShowArms:1b,ArmorItems:[{},{},{id:"minecraft:diamond_chestplate",Count:1b},{id:"minecraft:diamond_helmet",Count:1b}]}
+wait 5
+server execute in minecraft:overworld run tp @p 8.5 81 12.5 180 0
+server optics create 5 81 8 south 221 81 8 north 7 6
+wait 15
+server execute as @p at @s run optics remove
+wait 4
+snapshot
+server gamemode creative @p
+server gamerule doDaylightCycle false
+server time set noon
+server forceload add 145 0 176 26
+server fill -9 80 -9 9 80 10 minecraft:quartz_block
+server fill 151 80 0 169 80 14 minecraft:quartz_block
+server fill 151 81 8 169 91 8 minecraft:magenta_concrete
+server tp @p 0.5 81 4 180 0
+hide-hud
+server setblock 0 81 0 dimdoors:detached_rift
+server data get block 0 81 0
+wait 3
+capture native
+server setblock 160 81 0 dimdoors:detached_rift
+server data merge block 0 81 0 {data:{destination:{type:"dimdoors:local",target:[I;160,81,0]}}}
+server data get block 0 81 0
+wait 8
+capture linked
+snapshot
+server setblock 0 81 0 minecraft:air
+wait 4
+capture gone
+snapshot

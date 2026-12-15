@@ -20,7 +20,8 @@ def scene() -> list[str]:
     def facing(direction):
         return "south" if direction == -1 else "north"
 
-    lines = ["server gamemode creative @p", "server gamerule doDaylightCycle false", "server time set noon"]
+    lines = ["server gamemode creative @p", "server gamerule doDaylightCycle false",
+             "server gamerule doMobSpawning false", "server time set noon"]
     for index in range(deepest + 1):
         x, dimension, _ = stage(index)
         lines.append(server(dimension, f"forceload add {x} 8"))
@@ -30,10 +31,7 @@ def scene() -> list[str]:
     lines.append("server fill 4 81 6 12 88 6 minecraft:lime_concrete")
     for index in (1, 3, 5):
         x, dimension, _ = stage(index)
-        lines.extend([
-            server(dimension, f"fill {x-7} 81 0 {x+7} 92 15 minecraft:air"),
-            server(dimension, f"fill {x-7} 80 0 {x+7} 80 15 minecraft:quartz_block"),
-        ])
+        lines.append(server(dimension, f"fill {x-7} 80 0 {x+7} 93 15 minecraft:quartz_block hollow"))
     x, dimension, direction = stage(deepest)
     z = 8 + direction * 7
     lines.extend([
@@ -49,7 +47,7 @@ def scene() -> list[str]:
             f"optics create {x-3} 81 {z} {facing(direction)} {tx-3} 81 8 {facing(out)} "
             f"7 6 destination minecraft:{target}"
         )))
-    lines.extend(["wait 50", "capture deep-chain"])
+    lines.extend(["wait 70", "capture deep-chain"])
     x, dimension, _ = stage(1)
     lines.extend([
         server(dimension, f"fill {x-4} 80 11 {x+4} 88 11 minecraft:gold_block"),
@@ -63,7 +61,7 @@ def scene() -> list[str]:
             f"optics create {x-3} 81 {8+direction*5} {facing(direction)} 5 81 14 south "
             "7 6 destination minecraft:overworld"
         )),
-        "wait 25", "capture cycle",
+        "wait 50", "capture cycle",
     ])
     return lines
 
