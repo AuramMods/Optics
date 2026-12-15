@@ -1,0 +1,93 @@
+package art.arcane.portalforge;
+
+import art.arcane.portalforge.api.PortalFrame;
+import art.arcane.portalforge.api.PortalMotion;
+import art.arcane.portalforge.api.PortalMount;
+import art.arcane.portalforge.api.PortalPlacement;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
+import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PortalFrameTest {
+    private static final PortalMount MOUNT = new PortalMount(UUID.randomUUID(), new BlockPos(3, 69, -4));
+    private static final PortalPair.End BASE = end(new BlockPos(115, 64, 982), null);
+    private static final PortalPair.End CABIN = end(new BlockPos(3, 70, -4), MOUNT);
+
+    private static PortalPair.End end(BlockPos origin, PortalMount mount) {
+        return new PortalPair.End(UUID.randomUUID(), new PortalPair.Opening(ResourceLocation.tryParse("minecraft:overworld"), origin,
+            Direction.SOUTH, 3, 4, mount), PortalMotion.hold(new PortalPlacement(.3, -.1, .15, 12, 5, -13)));
+    }
+
+    private static PortalFrame flight(double tick) {
+        var pivot = new Vec3(2 + Math.sin(tick * .07), 68, -1);
+        var rotation = new Quaterniond().rotationYXZ(.018 * tick, .3 * Math.sin(.04 * tick), .4 * Math.cos(.05 * tick));
+        return new PortalFrame(new Vec3(24_000_000 + tick, 96, -23_000_000), rotation,
+            pivot, new Vec3(1, 0, 0), new Vec3(.01, .018, -.02));
+    }
+
+    private static PortalPose.Link link(PortalPair.End entry, PortalFrame from, PortalPair.End exit, PortalFrame to) {
+        return PortalPose.link(entry, PortalPose.of(entry, 0, from), exit, PortalPose.of(exit, 0, to), true);
+    }
+
+    @Test
+    void cabinIsStableButTheTerrainMovesAndTheEyeHasParallax() {
+        var eye = new Vec3(116, 66, 984);
+        var reference = link(BASE, null, CABIN, null).point(eye.x, eye.y, eye.z);
+        double sharedPeak = 0, stalePeak = 0;
+        var marker = new Vector3d(24_000_023, 82, -23_000_015);
+        var first = flight(0).matrix().invert().transformPosition(new Vector3d(marker));
+        for (int sample = 0; sample < 600; sample++) {
+            int tick = sample / 3;
+            var frame = flight(tick).interpolate(flight(tick + 1), sample % 3 / 3.0);
+            var through = link(BASE, null, CABIN, frame);
+            var virtualEye = through.point(eye.x, eye.y, eye.z);
+            var cabinEye = frame.matrix().invert().transformPosition(new Vector3d(virtualEye));
+            sharedPeak = Math.max(sharedPeak, reference.distance(cabinEye));
+            var stale = flight(tick).matrix().invert().transformPosition(new Vector3d(virtualEye));
+            stalePeak = Math.max(stalePeak, reference.distance(stale));
+            assertEquals(.23, virtualEye.distance(through.point(eye.x + .23, eye.y, eye.z)), 1e-6);
+            var back = link(CABIN, frame, BASE, null).point(virtualEye.x, virtualEye.y, virtualEye.z);
+            assertEquals(0, back.distance(eye.x, eye.y, eye.z), 1e-6);
+            if (sample == 599) assertTrue(first.distance(frame.matrix().invert().transformPosition(marker)) > 100);
+        }
+        assertTrue(sharedPeak < 1e-6, () -> "Cabin drift exceeds tolerance");
+        assertTrue(stalePeak > .5);
+        System.out.printf("600 frames: shared peak %.9g blocks, tick-only peak %.9g blocks%n", sharedPeak, stalePeak);
+    }
+
+    @Test
+    void independentShipsAndSameShipCancelPointVelocityExactlyOnce() {
+        var entry = flight(44);
+        var position = entry.world(new Vec3(4, 71, -4));
+        assertNotEquals(entry.linearPerTick(), entry.velocityAt(position));
+        for (var destination : new PortalFrame[]{entry, flight(121)}) {
+            var through = link(CABIN, entry, BASE, destination);
+            var mapped = through.point(position.x, position.y, position.z);
+            var landing = new Vec3(mapped.x, mapped.y, mapped.z);
+            assertEquals(0, destination.velocityAt(landing).distanceTo(through.velocity(position,
+                entry.velocityAt(position), entry, destination)), 1e-7);
+            var jump = entry.velocityAt(position).add(.1, .42, -.03);
+            var reverse = link(BASE, destination, CABIN, entry);
+            var result = reverse.velocity(landing, through.velocity(position, jump, entry, destination), destination, entry);
+            assertEquals(0, result.distanceTo(jump), 1e-7);
+        }
+    }
+
+    @Test
+    void oldSavesStayFixedAndNewOnesKeepLocalSupportAndIdentity() {
+        assertFalse(BASE.save().contains("mount"));
+        assertEquals(BASE, PortalPair.End.load(BASE.save()));
+        assertEquals(CABIN, PortalPair.End.load(CABIN.save()));
+        var broken = CABIN.save();
+        broken.getCompound("mount").remove("support");
+        assertThrows(IllegalArgumentException.class, () -> PortalPair.End.load(broken));
+    }
+}

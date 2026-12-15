@@ -463,12 +463,12 @@ public final class PortalServiceImpl implements PortalService {
 
     static PortalOpening opening(PortalPair.Opening opening) {
         return new PortalOpening(ResourceKey.create(Registries.DIMENSION, opening.dimension()), opening.origin(),
-            opening.facing(), opening.width(), opening.height());
+            opening.facing(), opening.width(), opening.height(), opening.mount());
     }
 
     static PortalPair.Opening opening(PortalOpening opening) {
         return new PortalPair.Opening(opening.dimension().location(), opening.origin(), opening.facing(),
-            opening.width(), opening.height());
+            opening.width(), opening.height(), opening.mount());
     }
 
     static ShapeDescriptor descriptor(PortalShape shape) {

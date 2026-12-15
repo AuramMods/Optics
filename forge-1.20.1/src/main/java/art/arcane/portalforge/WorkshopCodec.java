@@ -43,6 +43,7 @@ final class WorkshopCodec {
         tag.putFloat("speed", p.edge().speed());
         tag.putLong("revision", p.revision());
         tag.put("pose",pose(p.pose()));
+        if (p.mount() != null) p.mount().save(tag);
         if (p.peer() != null) tag.putUUID("peer", p.peer());
         if (p.camera() != null) {
             var cam = new CompoundTag();
@@ -76,6 +77,7 @@ final class WorkshopCodec {
         var b = blueprint(tag);
         return new AuthoredPortal(tag.getUUID("id"), tag.getString("name"), AuthoredPortal.Kind.valueOf(tag.getString("kind")),
             b, tag.getBoolean("traversal"), new PortalEdge(tag.getFloat("amplitude"), tag.getFloat("speed")),
-            tag.hasUUID("peer") ? tag.getUUID("peer") : null, camera, tag.getLong("revision"),tag.contains("pose") ? pose(tag.getCompound("pose")) : art.arcane.portalforge.api.WorkshopPose.atMarkers(b));
+            tag.hasUUID("peer") ? tag.getUUID("peer") : null, camera, tag.getLong("revision"),tag.contains("pose") ? pose(tag.getCompound("pose")) : art.arcane.portalforge.api.WorkshopPose.atMarkers(b),
+            art.arcane.portalforge.api.PortalMount.load(tag));
     }
 }
