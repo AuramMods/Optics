@@ -154,8 +154,7 @@ final class PortalCreateGeometry {
             glUniform4f(rotor, rotation.x, rotation.y, rotation.z, rotation.angle);
             glUniform2f(light, (instance.light() & 15) * 16, (instance.light() >>> 4) * 16);
             glUniform3f(sectionOffset, (float) offset.x(), (float) offset.y(), (float) offset.z());
-            glBindVertexArray(instance.mesh().vao());
-            glDrawElements(GL_TRIANGLES, instance.mesh().indices(), GL_UNSIGNED_INT, 0L);
+            instance.mesh().draw(0, instance.mesh().indices());
         }
     }
 }

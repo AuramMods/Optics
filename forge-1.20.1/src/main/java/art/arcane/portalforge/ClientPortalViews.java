@@ -46,6 +46,30 @@ public final class ClientPortalViews {
     private static Set<UUID> lastDemand = Set.of();
     private static long lastDemandRevision;
     private static long sectionGeneration;
+    private static long linkage;
+    private static final SectionChange[] changes = new SectionChange[512];
+    private static final Map<UUID, SectionPos> movingCenters = new HashMap<>();
+
+    record SectionChange(PortalSection.Key key, boolean dropped) {}
+
+    static long linkage() { return linkage; }
+
+    private static void changed(PortalSection.Key key, boolean dropped) {
+        changes[(int) (++sectionGeneration % changes.length)] = new SectionChange(key, dropped);
+    }
+
+    static SectionChange changeAfter(long position) {
+        if (position < 0 || sectionGeneration - position > changes.length) return null;
+        return changes[(int) ((position + 1) % changes.length)];
+    }
+
+    static void trackMovement() {
+        if (movingCenters.isEmpty()) return;
+        for (var entry : movingCenters.entrySet()) {
+            var center = targets.get(entry.getKey()).center();
+            if (!center.equals(entry.setValue(center))) changed(null, false);
+        }
+    }
 
     private ClientPortalViews() {
     }
@@ -138,11 +162,16 @@ public final class ClientPortalViews {
         WorkshopCarryClient.retain(ids);
         if (!known.equals(targets)) {
             targets = known;
+            linkage++;
+            movingCenters.clear();
+            known.forEach((id, target) -> {
+                if (target.animated() != null && !target.animated().motion().isRest()) movingCenters.put(id, target.center());
+            });
             ENVIRONMENTS.entrySet().removeIf(entry -> {
                 var target = targets.get(entry.getKey());
                 return target == null || !target.dimension().toString().equals(entry.getValue().state().world().dimensionKey());
             });
-            sectionGeneration++;
+            changed(null, false);
         }
     }
 
@@ -273,7 +302,7 @@ public final class ClientPortalViews {
         if (previous == null || previous.state().gameTime() < state.gameTime()) {
             ENVIRONMENTS.put(sample.target(), sample);
             if (previous == null || !MeshEnvironment.from(sample).equals(MeshEnvironment.from(previous))) {
-                sectionGeneration++;
+                changed(null, false);
             }
             LOGGER.debug("Portal environment {} dimension={} biome={} time={} skylight={} rain={}", sample.target(),
                 state.world().dimensionKey(), state.world().biomeKey(), state.world().clockTime(),
@@ -317,7 +346,7 @@ public final class ClientPortalViews {
         if (previous == null || next.revision() > previous.revision()) {
             SECTIONS.put(next.key(), next);
             PortalLoadTrace.add(PortalLoadTrace.Field.arrivals, 1);
-            sectionGeneration++;
+            changed(next.key(), false);
             LOGGER.debug("Received portal section {} revision {}", next.key(), next.revision());
         }
     }
@@ -327,7 +356,7 @@ public final class ClientPortalViews {
         if (SECTIONS.remove(key) != null) {
             // All resident near sections in this dimension may contribute geometry to a distant view.
             PortalFrameCache.invalidateViews(view -> view.target().opening().dimension().equals(key.dimension()));
-            sectionGeneration++;
+            changed(key, true);
             LOGGER.debug("Released portal section {}", key);
         }
     }
@@ -351,6 +380,9 @@ public final class ClientPortalViews {
         ClientPortalLiving.reset();
         graph = null;
         targets = Map.of();
+        movingCenters.clear();
+        linkage++;
+        java.util.Arrays.fill(changes, null);
         links = Map.of();
         lastDemand = Set.of();
         lastDemandRevision = 0;
@@ -360,6 +392,6 @@ public final class ClientPortalViews {
         APPEARANCES.clear();
         STYLES.clear();
         styleSequence = 0;
-        sectionGeneration++;
+        changed(null, false);
     }
 }

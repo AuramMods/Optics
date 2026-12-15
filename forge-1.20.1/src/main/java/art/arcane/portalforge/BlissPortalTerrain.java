@@ -41,13 +41,13 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private static final boolean DIRECT_REFERENCE = Boolean.getBoolean("optics.portal.directReference");
     private static final boolean NATIVE_CAPTURE_REFERENCE = Boolean.getBoolean("optics.portal.nativeCaptureReference");
     private final PortalCaptureTargets captures = new PortalCaptureTargets();
-    private final PortalTerrainCache cache = new PortalTerrainCache();
+    private final PortalShadowAtlas shadows = new PortalShadowAtlas();
+    private final PortalLightVolume lightVolume = new PortalLightVolume();
+    private final PortalTerrainCache cache = new PortalTerrainCache(lightVolume, shadows);
     private final PortalLivingGeometry living = new PortalLivingGeometry();
     private final PortalCreateGeometry create = new PortalCreateGeometry(cache);
     private final VoxyPortalTerrain voxy = new VoxyPortalTerrain(cache);
     private final BlissPortalTranslucency translucency = new BlissPortalTranslucency();
-    private final PortalShadowAtlas shadows = new PortalShadowAtlas();
-    private final PortalLightVolume lightVolume = new PortalLightVolume();
     private final PortalRfLighting rfLighting = new PortalRfLighting();
     private final PortalVaporLighting vaporLighting = new PortalVaporLighting();
     private final PortalWeatherLighting weatherLighting = new PortalWeatherLighting();
@@ -101,7 +101,13 @@ public final class BlissPortalTerrain implements AutoCloseable {
         presentation++;
         if (!openings.isEmpty()) openings.values().removeIf(open -> open.seen + 1 < presentation);
         coreReady = mask.prepared(targets.getCurrentWidth(), targets.getCurrentHeight()) && terrain != null;
-        cache.beginFrame();
+        long start = PortalLoadTrace.start();
+        if (cache.beginFrame()) {
+            openings.clear();
+            living.close();
+            voxy.close();
+        }
+        PortalLoadTrace.elapsed(PortalLoadTrace.Field.scanNs, start);
     }
 
     void request(PortalViews.Root root, boolean primary) {
@@ -121,7 +127,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, float sunPathRotation, BlissPortalLighting lighting) {
         captures.beginFrame();
         living.beginFrame();
-        cache.collectChanges();
         translucency.beginFrame(frame);
         voxy.finish(frame);
         vaporLighting.finish(cache, frame);
@@ -450,9 +455,6 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     public void prepareViews() {
-        long start = PortalLoadTrace.start();
-        cache.collectChanges();
-        PortalLoadTrace.elapsed(PortalLoadTrace.Field.scanNs, start);
         PortalLoadTrace.add(PortalLoadTrace.Field.sections, ClientPortalViews.sectionKeys().size());
         if (!cache.hasMeshWork()) {
             cache.clearPriorities();
@@ -472,9 +474,12 @@ public final class BlissPortalTerrain implements AutoCloseable {
     }
 
     boolean ready(PortalViews.Root root) {
-        if (failed || !coreReady || !hasCenter(root) || ClientPortalViews.environment(root.target().id()) == null) return false;
         var opening = openings.get(root.source().id());
         if (opening == null || !opening.target.equals(root.target().id()) || !opening.center.equals(center(root))) return false;
+        if (failed || !coreReady || !hasCenter(root) || ClientPortalViews.environment(root.target().id()) == null) {
+            opening.presented = false;
+            return false;
+        }
         if (!opening.presented) {
             if (!cache.coherent(opening.center, System.nanoTime() - opening.requested)) return false;
             opening.presented = true;

@@ -96,8 +96,7 @@ final class PortalLivingGeometry implements AutoCloseable {
                         glBindTextureUnit(specularUnit, pbr.specularTexture().getId());
                     }
                     glBindTextureUnit(0, texture);
-                    glBindVertexArray(layer.mesh.vao());
-                    glDrawElements(GL_TRIANGLES, layer.indices, GL_UNSIGNED_INT, 0L);
+                    layer.mesh.draw(0, layer.indices);
                     draws++;
                 }
             }

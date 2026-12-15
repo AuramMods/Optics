@@ -329,13 +329,17 @@ final class PortalShadowAtlas implements AutoCloseable {
         return (int) Math.floor(coordinate / CELL_BLOCKS);
     }
 
-    @Override
-    public void close() {
+    void resetTiles() {
         for (int i = 0; i < tiles.length; i++) {
             if (tiles[i] != null) glDeleteQueries(tiles[i].query);
             tiles[i] = null;
         }
         regions.clear();
+    }
+
+    @Override
+    public void close() {
+        resetTiles();
         glDeleteVertexArrays(clearVao);
         glDeleteProgram(clearProgram);
         glDeleteProgram(casterProgram);

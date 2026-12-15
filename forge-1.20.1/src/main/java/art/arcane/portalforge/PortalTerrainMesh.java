@@ -66,6 +66,7 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
     private final PortalSection[] inputs;
     private final Biome fallbackBiome;
     private final ClientPortalViews.MeshEnvironment environment;
+    private final long linkage = ClientPortalViews.linkage();
 
     PortalTerrainMesh(PortalSection.Key key, Biome biome, ClientPortalViews.MeshEnvironment environment) {
         this.center = SectionPos.of(key.section());
@@ -103,6 +104,30 @@ final class PortalTerrainMesh implements BlockAndTintGetter {
 
     boolean empty() {
         return inputs[index(0, 0, 0)].brick().isEmpty();
+    }
+
+    boolean reusable(PortalTerrainMesh next) {
+        if (linkage != next.linkage || fallbackBiome != next.fallbackBiome || !Objects.equals(environment, next.environment)
+                || !center.equals(next.center)) return false;
+        for (int slot = 0; slot < inputs.length; slot++) {
+            var previous = inputs[slot];
+            var current = next.inputs[slot];
+            if (previous == current) continue;
+            if (previous == null || current == null || !previous.key().equals(current.key()) || !previous.brick().equals(current.brick())) return false;
+        }
+        return true;
+    }
+
+    long retainedBytes() {
+        long bytes = 512;
+        for (var section : inputs) {
+            if (section == null) continue;
+            var brick = section.brick();
+            bytes += 384L + brick.localPalette().length * 4L + brick.packedIndices().length * 8L;
+            if (brick.hasLight()) bytes += 2 * ViewStreamLimits.LIGHT_NIBBLE_BYTES;
+            for (var entity : brick.blockEntities()) bytes += 80L + entity.payload().length;
+        }
+        return bytes;
     }
 
     record Rotor(BlockState state, BlockPos position, int light) {}
