@@ -4,6 +4,8 @@ Build from the Optics root with `./gradlew -p forge-1.20.1 build`. The productio
 
 Build, name and link an opening with the [creative workshop walkthrough](workshop.md). It also covers fixed cameras, mirrors and carrying.
 
+For Sable and Create Aeronautics, see [mounting a doorway and flying through a gate](qa/airship-gates.md). The optional test datapack builds a cabin and a flight course in a disposable world.
+
 See the [portal API guide](portal-api.md) for Java and command examples covering animation, rotation, mirrors, shapes and block-built windows.
 
 ## Dimensional Doors
