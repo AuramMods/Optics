@@ -170,12 +170,19 @@ public final class ClientPortalViews {
 
     @SubscribeEvent
     public static void beginFrame(TickEvent.RenderTickEvent event) {
-        if (event.phase == TickEvent.Phase.START) PortalShips.beginRenderFrame();
+        if (event.phase == TickEvent.Phase.START) {
+            PortalShips.beginRenderFrame();
+            ClientShips.begin();
+        }
     }
 
     static PortalFrame frame(ResourceLocation dimension, UUID id) {
         var game = Minecraft.getInstance();
-        if (game.level == null || !game.level.dimension().location().equals(dimension)) return null;
+        if (game.level == null) return null;
+        if (!game.level.dimension().location().equals(dimension)) {
+            var hull = ClientShips.hull(ShipTracking.mesh(id), dimension);
+            return hull == null ? null : hull.frame();
+        }
         return PortalShips.render(game.level, id, game.getFrameTime());
     }
 
@@ -368,6 +375,7 @@ public final class ClientPortalViews {
     }
 
     private static void reset() {
+        ClientShips.clear();
         PortalShips.beginRenderFrame();
         recentCameraRoots.clear(); reportedLevel=null; reportedRoots=List.of(); checkedTick=Integer.MIN_VALUE;
         captureGeneration++;

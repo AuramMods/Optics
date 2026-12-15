@@ -85,8 +85,9 @@ final class PortalSectionFeed {
         this.channel = channel;
     }
 
-    List<PortalViews.Root> update(ServerPlayer player, List<PortalViews.Root> roots, boolean nested) {
-        if (roots.isEmpty() && !demand.containsKey(player)) {
+    List<PortalViews.Root> update(ServerPlayer player, List<PortalViews.Root> roots, boolean nested,
+                                  Map<PortalSection.Key, ServerLevel> hulls) {
+        if (roots.isEmpty() && hulls.isEmpty() && !demand.containsKey(player)) {
             return List.of();
         }
         Set<PortalSection.Key> wanted = new LinkedHashSet<>();
@@ -112,6 +113,20 @@ final class PortalSectionFeed {
         }
         active.removeIf(root -> !wanted.contains(new PortalSection.Key(root.target().opening().dimension(),
             SectionPos.asLong(root.destinationBlock(tick)))));
+        for (var root : active) {
+            if (wanted.size() >= limit) break;
+            var frame = root.target().frame();
+            if (frame == null) continue;
+            var block = root.destinationBlock(tick);
+            var position = net.minecraft.world.phys.Vec3.atCenterOf(block);
+            var velocity = frame.velocityAt(position);
+            if (velocity.lengthSqr() < .01) continue;
+            var ahead = position.add(velocity.scale(Math.min(16, 32 / velocity.length())));
+            var dimension = root.target().opening().dimension();
+            var level = destinations.get(new PortalSection.Key(dimension, SectionPos.asLong(block)));
+            addViewSections(wanted, level, SectionPos.of(net.minecraft.core.BlockPos.containing(ahead)), limit);
+        }
+        wanted.addAll(hulls.keySet());
         Set<PortalSection.Key> previous = demand.getOrDefault(player, Set.of());
         if (wanted.equals(previous)) {
             return active;
@@ -124,8 +139,10 @@ final class PortalSectionFeed {
         }
         for (PortalSection.Key key : wanted) {
             if (!previous.contains(key)) {
-                ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension()));
-                attach(player, key, level);
+                var hull = hulls.get(key);
+                ServerLevel level = hull != null ? hull : server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension()));
+                attach(player, key, level, hull != null);
+                if (hull != null && watches.get(key).section == null) firstCenters.add(key);
             }
         }
         for (var key : destinations.keySet()) {
@@ -285,10 +302,10 @@ final class PortalSectionFeed {
         leases.clear();
     }
 
-    private void attach(ServerPlayer player, PortalSection.Key key, ServerLevel level) {
+    private void attach(ServerPlayer player, PortalSection.Key key, ServerLevel level, boolean hull) {
         Watch watch = watches.computeIfAbsent(key, ignored -> {
             Lease lease = new Lease(level, SectionPos.of(key.section()).chunk());
-            if (leases.merge(lease, 1, Integer::sum) == 1) {
+            if (!hull && leases.merge(lease, 1, Integer::sum) == 1) {
                 level.getChunkSource().addRegionTicket(TICKET, lease.pos(), 0, lease.pos());
             }
             return new Watch(lease);
@@ -308,7 +325,7 @@ final class PortalSectionFeed {
             watches.remove(key);
             firstCenters.remove(key);
             Lease lease = watch.lease;
-            if (leases.compute(lease, (ignored, count) -> count == 1 ? null : count - 1) == null) {
+            if (lease.level().dimension().location().equals(key.dimension()) && leases.compute(lease, (ignored, count) -> count == 1 ? null : count - 1) == null) {
                 lease.level().getChunkSource().removeRegionTicket(TICKET, lease.pos(), 0, lease.pos());
             }
         }

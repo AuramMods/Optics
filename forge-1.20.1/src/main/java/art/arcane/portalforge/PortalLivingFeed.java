@@ -69,7 +69,9 @@ final class PortalLivingFeed {
                 if (appearance.bytes() == null) continue;
                 var position = entity.blockPosition();
                 int light = world.getBrightness(LightLayer.BLOCK, position) + 16 * world.getBrightness(LightLayer.SKY, position);
-                var pose = new Pose(dim, entity.getId(), entity.position(), entity.getYRot(), entity.getXRot(), entity.yBodyRot,
+                var carrier = ShipTracking.aboard(player, entity);
+                var location = carrier == null ? entity.position() : carrier.current().local(entity.position());
+                var pose = new Pose(carrier == null ? dim : ShipTracking.mesh(carrier.id()), entity.getId(), location, entity.getYRot(), entity.getXRot(), entity.yBodyRot,
                     entity.yHeadRot, entity.walkAnimation.speed(), light);
                 var known = new Known(pose, appearance.bytes());
                 var old = previous.get(entity.getUUID());

@@ -262,7 +262,8 @@ public final class BlissPortalLighting implements AutoCloseable {
             candidate.path().key(), sunElevation, shadow, candidate.parentId(), candidate.entryPlane(),
             atmospheres.computeIfAbsent(dimension, BlissPortalLighting::atmosphere),
             path.sourceRotation(), sharesSky, lights, rf, vapor, weather, visibleStyle.grade(),
-            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], samples, eyeOffset, rayCorrection, cameraScreen, camera);
+            (float) candidate.footprint().coverage(), instability, kind, bindings[candidate.id()], samples, eyeOffset, rayCorrection, cameraScreen, camera,
+            ClientShips.dynamic(candidate.root()) || parent != null && parent.dynamic());
     }
 
     private static int atmosphere(ResourceLocation dimension) {
@@ -476,7 +477,7 @@ public final class BlissPortalLighting implements AutoCloseable {
                            int atmosphere, Matrix3f toSource, boolean sharesSky, PortalLightVolume.Sample lights, PortalRfLighting.Sample rf,
                            PortalVaporLighting.Sample vapor, Vector4f weather, PortalRenderStyle.Grade grade,
                            float coverage, float instability, int kind, PortalFrameCache.Binding capture, PortalProjectionSamples samples, Vector3f eyeOffset,
-                           Matrix3f rayCorrection, int cameraScreen, boolean camera) {
+                           Matrix3f rayCorrection, int cameraScreen, boolean camera, boolean dynamic) {
         void write(FloatBuffer row) {
             row.put(fog.red()).put(fog.green()).put(fog.blue()).put(fogEnd);
             row.put(sky.red()).put(sky.green()).put(sky.blue()).put(skyFactor);
@@ -504,7 +505,7 @@ public final class BlissPortalLighting implements AutoCloseable {
             } else {
                 // The texture stores the inverse rotation used by destination-space lookups.
                 row.put(toSource.m00()).put(toSource.m10()).put(toSource.m20()).put(sharesSky ? 1.0F : 0.0F);
-                row.put(toSource.m01()).put(toSource.m11()).put(toSource.m21()).put(0);
+                row.put(toSource.m01()).put(toSource.m11()).put(toSource.m21()).put(dynamic ? 1 : 0);
                 row.put(toSource.m02()).put(toSource.m12()).put(toSource.m22()).put(0);
             }
             if (lights == null) {

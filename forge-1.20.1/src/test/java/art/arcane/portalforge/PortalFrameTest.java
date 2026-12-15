@@ -38,6 +38,38 @@ class PortalFrameTest {
     }
 
     @Test
+    void remoteFleetPacketsRemainBoundedAndLateSamplesCannotRewindTheCabin() {
+        var timeline = new ClientShips.Timeline();
+        var storage = new BlockPos(24_000_000, 0, -23_000_000);
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            for (int tick = 1; tick <= 1200; tick++) {
+                var sample = new ShipTracking.Sample(MOUNT.vessel(), CABIN.opening().dimension(), storage, flight(tick));
+                var packet = new ShipTracking.Batch(tick, tick, java.util.List.of(sample));
+                packet.write(buffer);
+                assertTrue(buffer.readableBytes() < 200);
+                var decoded = ShipTracking.Batch.read(buffer);
+                assertEquals(packet, decoded);
+                assertTrue(timeline.receive(decoded, tick));
+                assertFalse(timeline.receive(new ShipTracking.Batch(tick - 1, tick, java.util.List.of()), tick));
+                var frame = timeline.at(sample, tick + .5);
+                var hull = new ClientShips.Hull(sample.id(), sample.world(), Vec3.atLowerCornerOf(storage), frame);
+                var fiducial = new Vec3(6, 73, 5);
+                assertTrue(frame.local(hull.point(hull.origin().add(fiducial))).distanceTo(fiducial) < 1e-7);
+                var vector = new Vector3d(12, 5, 7);
+                assertTrue(new Quaterniond().set(hull.rotation()).transform(new Vector3d(vector))
+                    .distance(frame.rotation().transform(vector)) < 1e-5);
+                buffer.clear();
+            }
+            assertTrue(timeline.receive(new ShipTracking.Batch(1201, 1201, java.util.List.of()), 1201));
+            timeline.clear();
+            assertTrue(timeline.receive(new ShipTracking.Batch(1, 1, java.util.List.of()), 1));
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
     void wireCarriesAnchorsButNeverSampledMovement() {
         var root = new PortalViews.Root(BASE, CABIN, true);
         assertFalse(PortalViews.Format.WORKSHOP.accepts(root));

@@ -123,6 +123,8 @@ final class BlissPortalTranslucency implements AutoCloseable {
                 glBeginConditionalRender(aperture.query(), GL_QUERY_WAIT);
                 try {
                     for (var draw : batch.draws()) {
+                        var rotation = draw.rotation();
+                        glUniform4f(program.rotor(), rotation.x, rotation.y, rotation.z, rotation.angle);
                         glUniform3f(program.offset(), draw.x(), draw.y(), draw.z());
                         glUniform4f(program.exit(), (float) normal.x(), (float) normal.y(), (float) normal.z(), draw.exit());
                         draw.mesh().drawWithoutCamera(aperture.root().cameraBlock());
@@ -196,17 +198,17 @@ final class BlissPortalTranslucency implements AutoCloseable {
         var normal = path.clipNormal();
         var result = new ArrayList<Draw>();
         for (var entry : meshes.entrySet()) {
-            if (!entry.getKey().dimension().equals(dimension)) continue;
+            var hull = ClientShips.hull(entry.getKey().dimension(), dimension);
+            if (hull == null && !entry.getKey().dimension().equals(dimension)) continue;
             var section = SectionPos.of(entry.getKey().section());
-            float x = (float) (section.minBlockX() - path.eye().x());
-            float y = (float) (section.minBlockY() - path.eye().y());
-            float z = (float) (section.minBlockZ() - path.eye().z());
-            if (!frustum.testAab(x, y, z, x + 16, y + 16, z + 16)) continue;
-            float exit = (float) ((section.minBlockX() - path.exit().x()) * normal.x()
-                + (section.minBlockY() - path.exit().y()) * normal.y()
-                + (section.minBlockZ() - path.exit().z()) * normal.z());
-            if (exit + Math.min(0, 16 * normal.x()) + Math.min(0, 16 * normal.y()) + Math.min(0, 16 * normal.z()) > 0) continue;
-            result.add(new Draw(entry.getValue(), x, y, z, exit));
+            var corner = new art.arcane.optics.math.Vec3d(section.minBlockX(), section.minBlockY(), section.minBlockZ());
+            if (hull != null) corner = hull.point(corner);
+            var offset = corner.subtract(path.eye());
+            float x = (float) offset.x(), y = (float) offset.y(), z = (float) offset.z();
+            if (hull == null ? !frustum.testAab(x, y, z, x + 16, y + 16, z + 16) : !frustum.testSphere(x, y, z, 29)) continue;
+            float exit = (float) corner.subtract(path.exit()).dot(normal);
+            if (hull == null ? exit + Math.min(0, 16 * normal.x()) + Math.min(0, 16 * normal.y()) + Math.min(0, 16 * normal.z()) > 0 : exit > 29) continue;
+            result.add(new Draw(entry.getValue(), x, y, z, exit, hull == null ? IDENTITY : hull.rotation()));
         }
         return result;
     }
@@ -217,7 +219,8 @@ final class BlissPortalTranslucency implements AutoCloseable {
             program = new Program(id, glGetUniformLocation(id, "destinationProjection"), glGetUniformLocation(id, "sectionOffset"),
                 glGetUniformLocation(id, "exitPlane"), glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
                 glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "lodStamp"), glGetUniformLocation(id, "mirrored"),
-                glGetUniformLocation(id, "depthProjection"), glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "sourceCoordinates"));
+                glGetUniformLocation(id, "depthProjection"), glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "sourceCoordinates"),
+                glGetUniformLocation(id, "rotor"));
             glUseProgram(id);
             String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts", "entryDepth", "childSurface"};
             for (int i = 0; i < samplers.length; i++) glUniform1i(glGetUniformLocation(id, samplers[i]), i);
@@ -286,10 +289,11 @@ final class BlissPortalTranslucency implements AutoCloseable {
     }
 
     private record View(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod, boolean capture) {}
-    private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit) {}
+    private static final org.joml.AxisAngle4f IDENTITY = new org.joml.AxisAngle4f();
+    private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit, org.joml.AxisAngle4f rotation) {}
     private record Batch(View view, List<Draw> draws) {}
     private record Program(int id, int projection, int offset, int exit, int scale, int jitter, int owner, int lodStamp,
-                           int mirrored, int depthProjection, int depthClip, int sourceCoordinates) {}
+                           int mirrored, int depthProjection, int depthClip, int sourceCoordinates, int rotor) {}
 
     private static final class DrawState implements AutoCloseable {
         private final MemoryStack stack = MemoryStack.stackPush();

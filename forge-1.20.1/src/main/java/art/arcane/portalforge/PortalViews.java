@@ -89,6 +89,7 @@ final class PortalViews {
         registerViews(HOST_VIEWS, Format.HOST);
         registerViews(WORKSHOP_VIEWS, Format.WORKSHOP);
         registerViews(SHIP_VIEWS, Format.SHIP);
+        ShipTracking.register();
         channel.messageBuilder(PortalSection.class, 1, NetworkDirection.PLAY_TO_CLIENT)
             .encoder(PortalSection::write)
             .decoder(PortalSection::read)
@@ -177,8 +178,8 @@ final class PortalViews {
         styles.refresh(player, store, roots, watched);
         var live = watched.stream().filter(root -> !root.inactive()).map(root -> ShipAnchors.sample(root, frames))
             .filter(java.util.Objects::nonNull).toList();
-        if (format == Format.SHIP) ShipTracking.refresh(player, roots, live);
-        var active = sections.update(player, live, watched.size() > inFront.size());
+        var hulls = format == Format.SHIP ? ShipTracking.refresh(player, roots, live) : Map.<PortalSection.Key, net.minecraft.server.level.ServerLevel>of();
+        var active = sections.update(player, live, watched.size() > inFront.size(), hulls);
         environments.refresh(player, active);
         sceneDemand.refresh(player, active);
         contraptions.refresh(player, active);
@@ -202,6 +203,7 @@ final class PortalViews {
     }
 
     void tick(boolean underPressure) {
+        ShipTracking.tick();
         sections.tick(underPressure);
         environments.tick();
     }

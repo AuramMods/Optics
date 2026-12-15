@@ -47,7 +47,8 @@ final class PortalLivingGeometry implements AutoCloseable {
     }
 
     boolean hasActors(ResourceLocation dimension) {
-        for (var actor : ClientPortalLiving.actors()) if (actor.pose.dimension().equals(dimension)) return true;
+        for (var actor : ClientPortalLiving.actors()) if (actor.pose.dimension().equals(dimension)
+            || ClientShips.hull(actor.pose.dimension(), dimension) != null) return true;
         return false;
     }
 
@@ -63,9 +64,11 @@ final class PortalLivingGeometry implements AutoCloseable {
         int previousSpecular = sampleSpecular ? glGetIntegeri(GL_TEXTURE_BINDING_2D, specularUnit) : 0;
         try {
             for (var actor : ClientPortalLiving.actors()) {
-                if (!actor.pose.dimension().equals(dimension)) continue;
+                var carrier = ClientShips.hull(actor.pose.dimension(), dimension);
+                if (carrier == null && !actor.pose.dimension().equals(dimension)) continue;
                 var local = actor.local(game.level);
                 var pos = local == null ? actor.position(now) : local.getPosition(partial);
+                if (carrier != null) pos = carrier.frame().world(pos);
                 float x = (float) (pos.x - eye.x());
                 float y = (float) (pos.y - eye.y());
                 float z = (float) (pos.z - eye.z());
