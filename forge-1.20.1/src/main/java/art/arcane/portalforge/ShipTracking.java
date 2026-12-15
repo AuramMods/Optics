@@ -45,6 +45,7 @@ public final class ShipTracking {
     }
 
     static void register() {
+        VesselSync.register();
         PortalViews.SHIP_VIEWS.messageBuilder(Arrival.class, 4, NetworkDirection.PLAY_TO_CLIENT)
             .encoder((arrival, buffer) -> {
                 buffer.writeNullable(arrival.id(), FriendlyByteBuf::writeUUID);
@@ -87,6 +88,7 @@ public final class ShipTracking {
     static Map<PortalSection.Key, ServerLevel> refresh(ServerPlayer player, List<PortalViews.Root> roots, List<PortalViews.Root> watched) {
         if (!PortalShips.available()) return Map.of();
         Map<UUID, ServerLevel> ids = new LinkedHashMap<>();
+        VesselSync.include(player, ids, watched);
         for (var root : roots) include(player, ids, root);
         for (var root : watched) include(player, ids, root);
         for (var root : watched) {
@@ -102,6 +104,7 @@ public final class ShipTracking {
         }
         var previous = scenes.getOrDefault(player, Map.of());
         if (!previous.equals(ids)) send(player, ids);
+        VesselSync.publish(player, ids);
         if (ids.isEmpty()) {
             forget(player);
             return Map.of();
@@ -146,8 +149,9 @@ public final class ShipTracking {
         return scenes.containsKey(observer) ? Native.aboard(observer, entity) : null;
     }
 
-    static void forget(ServerPlayer player) { observers.remove(player); scenes.remove(player); ready.remove(player); }
-    static void clear() { observers.clear(); scenes.clear(); ready.clear(); }
+    static Map<UUID, ServerLevel> scene(ServerPlayer player) { return scenes.getOrDefault(player, Map.of()); }
+    static void forget(ServerPlayer player) { observers.remove(player); scenes.remove(player); ready.remove(player); VesselSync.forget(player); }
+    static void clear() { observers.clear(); scenes.clear(); ready.clear(); VesselSync.clear(); }
 
     record Ready(UUID id) {}
     record Sample(UUID id, ResourceLocation world, BlockPos origin, PortalFrame remote) {}

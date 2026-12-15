@@ -77,7 +77,10 @@ record VesselGate(Face source, Face target, PortalFrame mapping) {
         Span sided(int side) { return side > 0 ? this : new Span(-max, -min); }
         boolean straddles() { return min <= 0 && max >= 0; }
         boolean enters(Span next) { return min > 0 && next.min <= 0 || straddles() && next.middle() < middle(); }
-        boolean handoff(Span next) { return middle() > 0 && next.middle() <= 0; }
+        boolean handoff(Span next, boolean returning) {
+            double threshold = returning ? -.125 : 0;
+            return middle() >= threshold && next.middle() <= threshold && next.middle() < middle();
+        }
     }
 
     static final class Face {
@@ -121,6 +124,13 @@ record VesselGate(Face source, Face target, PortalFrame mapping) {
             return Math.abs(delta.dot(normal)) <= part.radius(normal) + margin
                 && Math.abs(delta.dot(right)) <= part.radius(right) + width + margin
                 && Math.abs(delta.dot(up)) <= part.radius(up) + height + margin;
+        }
+
+        boolean aligned(ShipBox part, double travel) {
+            var delta = part.center().subtract(center);
+            return Math.abs(delta.dot(normal)) <= part.radius(normal) + 12 + travel
+                && Math.abs(delta.dot(right)) < part.radius(right) + width + travel
+                && Math.abs(delta.dot(up)) < part.radius(up) + height + travel;
         }
 
         boolean fits(ShipBox part) {

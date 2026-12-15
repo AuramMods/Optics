@@ -75,6 +75,7 @@ public final class OpticsPortals {
             }
         });
         var forgeBus = MinecraftForge.EVENT_BUS;
+        if (art.arcane.portalforge.api.PortalShips.available()) VesselTraffic.register(forgeBus);
         forgeBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ShipAnchors::moved);
         forgeBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ShipAnchors::removed);
         views.registerSectionEvents(forgeBus);
