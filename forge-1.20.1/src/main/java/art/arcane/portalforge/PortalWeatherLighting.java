@@ -15,7 +15,11 @@ final class PortalWeatherLighting implements AutoCloseable {
     private boolean unavailable;
 
     Vector4f sample(BlissPortalMask.View view, BlissPortalTerrain.Destination path) {
-        if (!open()) return null;
+        if (unavailable) return null;
+        if (atlas == null) {
+            PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.FIELDS, this::open);
+            return null;
+        }
         var opening = view.root().target().opening();
         try {
             var tile = (int[]) visible.invoke(atlas, opening.dimension(), view.root().destinationBlock(ClientPortalViews.animationTime()));

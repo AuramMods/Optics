@@ -12,6 +12,17 @@ final class PortalCaptureTargets implements AutoCloseable {
     private int framebuffer, lodFramebuffer, lodDepth, lodDistance;
     private ResolveProgram nearResolve, lodResolve;
     private record ResolveProgram(int id, int view, int region, int stamp, int depthClip) {}
+
+    void warmup() {
+        if (nearResolve == null) nearResolve = resolveProgram("capture_resolve.frag");
+        if (lodResolve == null) lodResolve = resolveProgram("capture_lod_resolve.frag");
+    }
+
+    boolean prepare(PortalCrop requested) {
+        if (requested.width() <= capacityWidth && requested.height() <= capacityHeight) return true;
+        return PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.CROP,
+            () -> allocate(requested.width(), requested.height()));
+    }
     private int capacityWidth, capacityHeight;
     private int width, height, idleFrames;
 
@@ -27,7 +38,6 @@ final class PortalCaptureTargets implements AutoCloseable {
         idleFrames = 0;
         width = crop.width();
         height = crop.height();
-        if (width > capacityWidth || height > capacityHeight) allocate(width, height);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
         crop.viewport(viewportWidth, viewportHeight);
         glClearBufferfv(GL_DEPTH, 0, stack.floats(1));
@@ -38,7 +48,6 @@ final class PortalCaptureTargets implements AutoCloseable {
         glViewport(0, 0, viewportWidth, viewportHeight);
         var b = view.bounds();
         glScissor(b.x(), b.y(), b.width(), b.height());
-        if (nearResolve == null) nearResolve = resolveProgram("capture_resolve.frag");
         sample(view, vao, nearResolve, textures[3], 0, depthClip, stack);
     }
 
@@ -74,7 +83,6 @@ final class PortalCaptureTargets implements AutoCloseable {
         for (int i = 0; i <= 4; i++) glDisablei(GL_BLEND, i);
         glBindTextureUnit(1, owners);
         glBindSampler(1, 0);
-        if (lodResolve == null) lodResolve = resolveProgram("capture_lod_resolve.frag");
         try (var stack = MemoryStack.stackPush()) {
             glBindTextureUnit(4, entryDepth);
             glBindSampler(4, 0);

@@ -46,7 +46,11 @@ final class VoxyPortalTerrain implements AutoCloseable {
     int render(BlissPortalMask mask, BlissPortalMask.View candidate, BlissPortalTerrain.Destination path,
                Matrix4fc baseProjection, Matrix4fc view, int frame, int stamp, int width, int height,
                int nearDepth, float scale, float jitterX, float jitterY, PortalCaptureTargets capture, int resolveVao) {
-        if (!open()) return 0;
+        if (unavailable) return 0;
+        if (renderer == null) {
+            PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.VOXY, this::open);
+            return 0;
+        }
         var target = candidate.root().target();
         var environment = ClientPortalViews.environment(target.id());
         if (environment == null) return 0;

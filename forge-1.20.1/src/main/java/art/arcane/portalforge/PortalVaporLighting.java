@@ -28,7 +28,11 @@ final class PortalVaporLighting implements AutoCloseable {
 
     Sample sample(BlissPortalMask.View view, BlissPortalTerrain.Destination path, PortalTerrainCache cache, int frame,
                   EnvironmentState environment) {
-        if (!open()) return null;
+        if (unavailable) return null;
+        if (volumes == null) {
+            PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.FIELDS, this::open);
+            return null;
+        }
         var opening = view.root().target().opening();
         try {
             var dimension = opening.dimension();

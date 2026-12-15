@@ -21,6 +21,8 @@ import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 
 import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,6 +59,62 @@ public final class BlissPortalTerrain implements AutoCloseable {
     private int clearVao;
     private int probeFrames;
     private boolean failed;
+    private boolean coreReady;
+    private final Map<UUID, Opening> openings = new HashMap<>();
+    private long presentation;
+
+    private static final class Opening {
+        final UUID target;
+        final PortalSection.Key center;
+        final long requested = System.nanoTime();
+        long seen;
+        boolean presented;
+
+        Opening(UUID target, PortalSection.Key center) {
+            this.target = target;
+            this.center = center;
+        }
+    }
+
+    public void warmup(BlissPortalMask mask) {
+        int previous = glGetInteger(GL_CURRENT_PROGRAM);
+        try {
+            mask.warmup();
+            preparePrograms();
+            shadows.warmup();
+            captures.warmup();
+            translucency.warmup();
+            lightVolume.warmup();
+        } catch (RuntimeException failure) {
+            failed = true;
+            close();
+            mask.close();
+            LOGGER.error("Could not prepare the AuramBliss portal programs", failure);
+        } finally {
+            glUseProgram(previous);
+        }
+    }
+
+    public void beginFrame(BlissPortalMask mask, RenderTargets targets, int frame) {
+        PortalFrameBudget.FRAME.begin(frame, Minecraft.getInstance().options.framerateLimit().get());
+        presentation++;
+        if (!openings.isEmpty()) openings.values().removeIf(open -> open.seen + 1 < presentation);
+        coreReady = mask.prepared(targets.getCurrentWidth(), targets.getCurrentHeight()) && terrain != null;
+        cache.beginFrame();
+    }
+
+    void request(PortalViews.Root root, boolean primary) {
+        var id = root.source().id();
+        var target = root.target().id();
+        var center = center(root);
+        var opening = openings.get(id);
+        if (opening == null || !opening.target.equals(target) || !opening.center.equals(center)) {
+            opening = new Opening(target, center);
+            openings.put(id, opening);
+        }
+        opening.seen = presentation;
+        cache.prioritize(center, primary);
+    }
 
     public void render(BlissPortalMask mask, Matrix4fc view, Matrix4fc projection, float scale, int jitterFrame, int frame,
                        float time, RenderTargets renderTargets, ImmutableSet<Integer> flipped, float sunPathRotation, BlissPortalLighting lighting) {
@@ -179,6 +237,8 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     }
                     boolean capture = recentlyVisible && !DIRECT_REFERENCE
                         && (NATIVE_CAPTURE_REFERENCE || candidate.quality().density() < 1);
+                    if (capture) capture = captures.prepare(PortalCrop.forView(candidate,
+                        NATIVE_CAPTURE_REFERENCE ? 1 : candidate.quality().density(), width, height));
                     stage = PortalLoadTrace.start();
                     try (var viewStack = MemoryStack.stackPush()) {
                         draws += drawView(candidate, path, scale, jitterX, jitterY, viewStack, capture, recentlyVisible);
@@ -212,7 +272,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency(), capture);
                     var requested = new LinkedHashSet<UUID>();
                     mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand, requested,
-                        this::ready);
+                        link -> {
+                            request(link, false);
+                            return ready(link);
+                        });
                     lighting.cache.track(candidate, requested);
                 }
                 ClientPortalViews.demand(demand);
@@ -389,7 +452,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
         cache.collectChanges();
         PortalLoadTrace.elapsed(PortalLoadTrace.Field.scanNs, start);
         PortalLoadTrace.add(PortalLoadTrace.Field.sections, ClientPortalViews.sectionKeys().size());
-        if (!cache.hasMeshWork()) return;
+        if (!cache.hasMeshWork()) {
+            cache.clearPriorities();
+            return;
+        }
         int vao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int array = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         try {
@@ -397,18 +463,32 @@ public final class BlissPortalTerrain implements AutoCloseable {
             cache.updateMeshes();
             PortalLoadTrace.elapsed(PortalLoadTrace.Field.meshNs, meshStart);
         } finally {
+            cache.clearPriorities();
             glBindVertexArray(vao);
             glBindBuffer(GL_ARRAY_BUFFER, array);
         }
     }
 
     boolean ready(PortalViews.Root root) {
-        return !failed && hasCenter(root) && ClientPortalViews.environment(root.target().id()) != null;
+        if (failed || !coreReady || !hasCenter(root) || ClientPortalViews.environment(root.target().id()) == null) return false;
+        var opening = openings.get(root.source().id());
+        if (opening == null || !opening.target.equals(root.target().id()) || !opening.center.equals(center(root))) return false;
+        if (!opening.presented) {
+            if (!cache.coherent(opening.center, System.nanoTime() - opening.requested)) return false;
+            opening.presented = true;
+        }
+        return true;
+    }
+
+    private PortalSection.Key center(PortalViews.Root link) {
+        var target = link.target().opening();
+        return new PortalSection.Key(target.dimension(), SectionPos.asLong(link.destinationBlock(ClientPortalViews.animationTime())));
     }
 
     private boolean hasCenter(PortalViews.Root link) {
-        var target = link.target().opening();
-        var center = cache.sections().get(new PortalSection.Key(target.dimension(), SectionPos.asLong(link.destinationBlock(ClientPortalViews.animationTime()))));
+        var key = center(link);
+        var center = cache.sections().get(key);
+        if (ClientPortalViews.section(key) == null) return false;
         if (center != null && center.drawable()) PortalLoadTrace.add(PortalLoadTrace.Field.center, 1);
         return center != null && center.drawable();
     }
@@ -437,6 +517,10 @@ public final class BlissPortalTerrain implements AutoCloseable {
             targets = renderTargets;
             framebuffer = targets.createGbufferFramebuffer(flipped, TERRAIN_TARGETS);
         }
+        preparePrograms();
+    }
+
+    private void preparePrograms() {
         if (terrain == null) {
             int id = BlissPortalMask.link("terrain.vert", "terrain.frag");
             terrain = new TerrainProgram(id, glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "destinationProjection"),
@@ -496,6 +580,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     @Override
     public void close() {
+        openings.clear();
         captures.close();
         shadows.close();
         lightVolume.close();

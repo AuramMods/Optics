@@ -35,6 +35,7 @@ final class PortalLightVolume implements AutoCloseable {
     private int light;
     private int nextLight;
     private int transport;
+    private int paletteProgram;
     private int layerUniform;
     private int scan;
     private boolean unavailable;
@@ -68,8 +69,8 @@ final class PortalLightVolume implements AutoCloseable {
             long generation = ClientPortalViews.sectionGeneration();
             if (region.remaining == 0 && region.generation == generation) continue;
             try {
-                if (transport == 0 && !initialize()) {
-                    unavailable = true;
+                if (materials == 0) {
+                    PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.LIGHT, this::initialize);
                     return;
                 }
                 updateRegion(region, generation);
@@ -87,7 +88,18 @@ final class PortalLightVolume implements AutoCloseable {
         return light;
     }
 
-    private boolean initialize() {
+    void warmup() {
+        if (unavailable || transport != 0) return;
+        try {
+            unavailable = !compile();
+        } catch (RuntimeException failure) {
+            unavailable = true;
+            close();
+            LogUtils.getLogger().error("Could not prepare Bliss destination lighting", failure);
+        }
+    }
+
+    private boolean compile() {
         var pack = Iris.getCurrentPack().orElseThrow();
         if (!pack.getShaderPackOptions().getOptionValues().getBooleanValueOrDefault("LPV_ENABLED")
                 || GL.getCapabilities().glDispatchCompute == 0 || GL.getCapabilities().glCreateTextures == 0) return false;
@@ -101,6 +113,11 @@ final class PortalLightVolume implements AutoCloseable {
         glProgramUniform1i(transport, glGetUniformLocation(transport, "voxel_sampler"), 1);
         glProgramUniform1i(transport, glGetUniformLocation(transport, "light_data_sampler"), 2);
         layerUniform = glGetUniformLocation(transport, "opticsLayer");
+        paletteProgram = program(paletteSource);
+        return true;
+    }
+
+    private void initialize() {
         materials = volume(GL_R16UI, GL_NEAREST);
         light = volume(GL_RGBA8, GL_LINEAR);
         nextLight = volume(GL_RGBA8, GL_NEAREST);
@@ -108,7 +125,6 @@ final class PortalLightVolume implements AutoCloseable {
         glTextureStorage2D(palette, 1, GL_RG32UI, PALETTE_SIZE, 1);
         glTextureParameteri(palette, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTextureParameteri(palette, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        int paletteProgram = program(paletteSource);
         var saved = new ComputeState();
         try {
             glUseProgram(paletteProgram);
@@ -118,8 +134,8 @@ final class PortalLightVolume implements AutoCloseable {
         } finally {
             saved.restore();
             glDeleteProgram(paletteProgram);
+            paletteProgram = 0;
         }
-        return true;
     }
 
     private static int volume(int format, int filter) {
@@ -259,6 +275,8 @@ final class PortalLightVolume implements AutoCloseable {
     @Override
     public void close() {
         glDeleteProgram(transport);
+        glDeleteProgram(paletteProgram);
+        paletteProgram = 0;
         glDeleteTextures(palette);
         glDeleteTextures(materials);
         glDeleteTextures(light);

@@ -16,7 +16,11 @@ final class PortalRfLighting implements AutoCloseable {
     private boolean unavailable;
 
     Sample sample(BlissPortalMask.View view, BlissPortalTerrain.Destination path, int frame) {
-        if (!open()) return null;
+        if (unavailable) return null;
+        if (volumes == null) {
+            PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.FIELDS, this::open);
+            return null;
+        }
         var opening = view.root().target().opening();
         try {
             var region = (int[]) visible.invoke(volumes, opening.dimension(), view.root().destinationBlock(ClientPortalViews.animationTime()), frame);

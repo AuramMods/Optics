@@ -30,12 +30,24 @@ abstract class BlissPortalFrameMixin {
     @Unique private float optics$renderScale;
     @Unique private int optics$jitter;
 
+    @Unique private static boolean optics$compatible() {
+        String pack = Iris.getCurrentPackName();
+        return "AuramBliss".equals(pack) || "AuramBliss.zip".equals(pack);
+    }
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void optics$preparePrograms(CallbackInfo ci) {
+        if (optics$compatible()) optics$terrain.warmup(optics$mask);
+    }
+
     @Inject(method = "beginLevelRendering", at = @At("HEAD"))
     private void optics$clearPortalBindings(CallbackInfo ci) {
         optics$lighting.beginFrame();
-        String pack = Iris.getCurrentPackName();
-        optics$blissFrame = "AuramBliss".equals(pack) || "AuramBliss.zip".equals(pack);
-        if (optics$blissFrame) PortalLoadTrace.begin();
+        optics$blissFrame = optics$compatible();
+        if (optics$blissFrame) {
+            PortalLoadTrace.begin();
+            optics$terrain.beginFrame(optics$mask, renderTargets, SystemTimeUniforms.COUNTER.getAsInt());
+        }
         optics$mask.beginRiftFrame(optics$blissFrame ? optics$terrain : null);
         BlissPortalParticles.beginFrame(optics$blissFrame);
     }

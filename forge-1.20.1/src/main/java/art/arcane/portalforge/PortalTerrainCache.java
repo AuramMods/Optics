@@ -4,6 +4,8 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -39,6 +41,40 @@ final class PortalTerrainCache implements AutoCloseable {
     private final Map<UUID, ActorMesh> actors = new HashMap<>();
     private final Map<PortalContraptions.BogeyStyle, ActorMesh> bogeyMeshes = new HashMap<>();
     private final Set<PortalSection.Key> dirty = new LinkedHashSet<>();
+    private final Set<PortalSection.Key> roots = new LinkedHashSet<>();
+    private final Set<PortalSection.Key> children = new LinkedHashSet<>();
+    private long epoch;
+
+    void beginFrame() {
+        if (epoch != ClientPortalViews.captureGeneration()) {
+            close();
+            epoch = ClientPortalViews.captureGeneration();
+        }
+    }
+
+    void prioritize(PortalSection.Key key, boolean root) {
+        (root ? roots : children).add(key);
+    }
+
+    void clearPriorities() {
+        roots.clear();
+        children.clear();
+    }
+
+    boolean coherent(PortalSection.Key center, long elapsed) {
+        if (!sections.get(center).inputs().current(center)) return false;
+        if (elapsed >= 2_000_000_000L) return true;
+        int ready = 0;
+        for (var direction : Direction.values()) {
+            var key = new PortalSection.Key(center.dimension(), SectionPos.offset(center.section(), direction));
+            var section = ClientPortalViews.section(key);
+            if (section == null) continue;
+            var adjacent = sections.get(key);
+            if (adjacent != null && adjacent.drawable() && adjacent.inputs().current(key)) ready++;
+            else if (!section.brick().isEmpty()) return false;
+        }
+        return ready >= 2;
+    }
     private long generation = -1;
     private long actorGeneration = -1;
     private Pending pending;
@@ -143,9 +179,9 @@ final class PortalTerrainCache implements AutoCloseable {
         }
         // Complete cheap air entries together. Keep expensive model builds asynchronous and serial.
         for (int i = 0; i < 16 && pending == null && !dirty.isEmpty(); i++) {
-            var iterator = dirty.iterator();
-            var key = iterator.next();
-            iterator.remove();
+            var key = roots.stream().filter(dirty::contains).findFirst().orElseGet(() ->
+                children.stream().filter(dirty::contains).findFirst().orElseGet(() -> dirty.iterator().next()));
+            dirty.remove(key);
             var resident = sections.get(key);
             if (resident != null && resident.inputs().current(key)) continue;
             var game = Minecraft.getInstance();

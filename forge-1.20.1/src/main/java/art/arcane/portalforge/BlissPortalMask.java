@@ -85,6 +85,7 @@ public final class BlissPortalMask implements AutoCloseable {
     private int layerDepth;
     private int layerEnd;
     private ChildTargets children;
+    private int childProgram;
 
     public BlissPortalMask(BlissPortalLighting lighting) {
         frames = lighting.cache;
@@ -163,7 +164,10 @@ public final class BlissPortalMask implements AutoCloseable {
                 var projected = aperture.project(viewProjection, width, height, scale, jitterX, jitterY, ProjectedAperture.VIEWPORT);
                 var bounds = projected.bounds();
                 if (bounds.width() > 0 && bounds.height() > 0) {
-                    if (!root.inactive()) cameraRoots.add(root.source().id());
+                    if (!root.inactive()) {
+                        cameraRoots.add(root.source().id());
+                        terrain.request(root, true);
+                    }
                     if (root.inactive() || !terrain.ready(root)) {
                         if (root.workshop() != null)
                             disconnected.add(View.disconnected(root, eye, projected, bounds, null, null));
@@ -193,7 +197,8 @@ public final class BlissPortalMask implements AutoCloseable {
         PortalLoadTrace.add(PortalLoadTrace.Field.demand, cameraRoots.size());
         PortalLoadTrace.add(PortalLoadTrace.Field.views, apertures.size());
 
-        if (apertures.isEmpty() && disconnected.isEmpty()) {
+        boolean cold = !prepared(width, height) || jitterFrame >= 0 && spareOwners == 0;
+        if (apertures.isEmpty() && disconnected.isEmpty() && (!cold || cameraRoots.isEmpty())) {
             return;
         }
 
@@ -226,8 +231,10 @@ public final class BlissPortalMask implements AutoCloseable {
             int previousSampler = glGetInteger(GL_SAMPLER_BINDING);
             try {
                 long targetStart = PortalLoadTrace.start();
-                prepare(width, height, jitterFrame >= 0);
+                if (cold && !PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.MASK,
+                    () -> prepare(width, height, jitterFrame >= 0))) return;
                 PortalLoadTrace.elapsed(PortalLoadTrace.Field.targetsNs, targetStart);
+                if (apertures.isEmpty() && disconnected.isEmpty()) return;
                 if (jitterFrame >= 0) {
                     int next = spareOwners;
                     spareOwners = owners;
@@ -523,7 +530,8 @@ public final class BlissPortalMask implements AutoCloseable {
                 glBindSampler(i, 0);
             }
             try {
-                if (children == null) children = new ChildTargets(width, height);
+                if (children == null && !PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.CHILD,
+                    () -> children = new ChildTargets(width, height, childProgram))) return;
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, children.mask);
                 var bounds = parent.bounds();
                 glScissor(bounds.x(), bounds.y(), bounds.width(), bounds.height());
@@ -804,7 +812,11 @@ public final class BlissPortalMask implements AutoCloseable {
         }
     }
 
-    private void prepare(int width, int height, boolean history) {
+    boolean prepared(int width, int height) {
+        return program != 0 && width == this.width && height == this.height;
+    }
+
+    void warmup() {
         if (program == 0) {
             program = link("aperture.vert", "aperture.frag");
             uniforms = new Uniforms(location("localDepth"), location("viewProjection"), location("center"),
@@ -825,7 +837,12 @@ public final class BlissPortalMask implements AutoCloseable {
             framebuffer = glGenFramebuffers();
             owners = glGenTextures();
             entryDepth = glGenTextures();
+            childProgram = link("resolve_child.vert", "resolve_child.frag");
         }
+    }
+
+    private void prepare(int width, int height, boolean history) {
+        warmup();
         if (this.width == width && this.height == height) {
             if (history && spareOwners == 0) createSpare(width, height);
             return;
@@ -916,6 +933,8 @@ public final class BlissPortalMask implements AutoCloseable {
             spareFramebuffer = 0;
             glDeleteVertexArrays(vao);
             glDeleteProgram(program);
+            glDeleteProgram(childProgram);
+            childProgram = 0;
             program = 0;
         }
         width = 0;
@@ -1235,8 +1254,8 @@ public final class BlissPortalMask implements AutoCloseable {
         private final Map<Integer, Integer> surfaces = new HashMap<>();
         private final Resolve[] resolves = new Resolve[2];
 
-        private ChildTargets(int width, int height) {
-            program = link("resolve_child.vert", "resolve_child.frag");
+        private ChildTargets(int width, int height, int program) {
+            this.program = program;
             owners = texture(GL_R32UI, width, height);
             depth = texture(GL_DEPTH_COMPONENT32F, width, height);
             mask = glCreateFramebuffers();
@@ -1290,7 +1309,6 @@ public final class BlissPortalMask implements AutoCloseable {
             }
             glDeleteTextures(owners);
             glDeleteTextures(depth);
-            glDeleteProgram(program);
         }
 
         private record Resolve(int framebuffer, int owners, int far, int surface) {}

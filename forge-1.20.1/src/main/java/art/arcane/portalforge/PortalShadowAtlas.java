@@ -290,6 +290,10 @@ final class PortalShadowAtlas implements AutoCloseable {
         if (framebuffer != 0) return;
         texture = createDepthTexture();
         framebuffer = createDepthFramebuffer(texture);
+    }
+
+    void warmup() {
+        if (casterProgram != 0) return;
         clearProgram = BlissPortalMask.link("terrain_depth.vert", "shadow_clear.frag");
         clearVao = glGenVertexArrays();
         casterProgram = BlissPortalMask.link("terrain.vert", "shadow_caster.frag");

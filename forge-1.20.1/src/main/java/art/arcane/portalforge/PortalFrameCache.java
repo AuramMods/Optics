@@ -216,15 +216,16 @@ final class PortalFrameCache implements AutoCloseable {
             if (image.slot == null) return null;
             images.put(id, image);
         }
-        if (surfaceLock && !camera && view.volumeToPixel() != null && volumeFaces == 0) volumeFaces = allocate(GL_R32UI);
+        if (surfaceLock && !camera && view.volumeToPixel() != null && volumeFaces == 0
+            && !PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.CAPTURE, () -> volumeFaces = allocate(GL_R32UI))) return null;
         boolean heldBetweenUpdates = frame - image.writtenFrame > 1;
         if (temporal && (!style.history().automatic() || heldBetweenUpdates)
             && image.valid && visibleLastFrame && image.depthClip == scene.depthClip()) {
             if (history.fadeSeconds() > 0 || history.trailHalfLife() > 0) {
-                if (previousColor == 0) {
+                if (previousColor == 0 && !PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.CAPTURE, () -> {
                     previousColor = allocate(GL_RGBA32F);
                     previousKeys = allocate(GL_RGBA32UI);
-                }
+                })) return null;
                 copy(texture, previousColor, image.slot.x, image.slot.y, image.bounds.width(), image.bounds.height());
                 copy(keys, previousKeys, image.slot.x, image.slot.y, image.bounds.width(), image.bounds.height());
             }
@@ -399,18 +400,26 @@ final class PortalFrameCache implements AutoCloseable {
     private static int aligned(int n) { return (n + 31) & ~31; }
 
     private Slot claim(int w, int h) {
+        if (pool != null) {
+            Slot available = pool.claim(w, h);
+            if (available != null) return available;
+        }
+        if (!PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.CAPTURE, 0)) return null;
+        try {
+            return expand(w, h);
+        } finally {
+            PortalFrameBudget.FRAME.finish();
+        }
+    }
+
+    private Slot expand(int w, int h) {
+        if (pool != null && pool.empty()) releaseAtlas();
         if (pool == null) {
             pool = new Slot(0, 0, w, h, null);
             texture = allocate(GL_RGBA32F);
             keys = allocate(GL_RGBA32UI);
             resident.add(this);
-        }
-        Slot slot = pool.claim(w, h);
-        if (slot != null) return slot;
-        // A released or enlarged entrance can leave a completely empty atlas.
-        if (pool.empty()) {
-            releaseAtlas();
-            return claim(w, h);
+            return pool.claim(w, h);
         }
         int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
         int maxWidth = Math.min(limit, aligned(width));
