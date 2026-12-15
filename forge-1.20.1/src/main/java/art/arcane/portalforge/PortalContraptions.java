@@ -121,6 +121,19 @@ final class PortalContraptions {
             if (regions.size() == MAX_REGIONS) break;
         }
         var actors = new LinkedHashMap<UUID, PortalCreateCarriages.Actor>();
+        var carriers = new HashMap<UUID, ResourceLocation>();
+        for (var level : areas.keySet()) {
+            for (var ship : ShipTracking.ships(observer, level)) {
+                var region = new AABB(ship.origin()).inflate(128);
+                for (var entity : level.getEntitiesOfClass(Api.CREATE.type(), region, Entity::isAlive)) {
+                    if (loaded.size() >= MAX_ACTORS) break;
+                    var owner = art.arcane.portalforge.api.PortalShips.containing(level, entity.blockPosition());
+                    if (owner == null || !ship.id().equals(owner.id())) continue;
+                    loaded.put(entity.getUUID(), entity);
+                    carriers.put(entity.getUUID(), ShipTracking.mesh(ship.id()));
+                }
+            }
+        }
         boolean bogeys = BOGEYS.isRemotePresent(observer.connection.connection);
         boolean animation = ANIMATION.isRemotePresent(observer.connection.connection);
         for (var area : areas.entrySet()) {
@@ -134,7 +147,10 @@ final class PortalContraptions {
             if (actors.size() == MAX_ACTORS) break;
             var shape = shape(entity, server.getTickCount());
             if (shape != null) {
-                actors.put(shape.entity(), new PortalCreateCarriages.Actor(shape, pose(entity, shape.revision()), null));
+                var pose = pose(entity, shape.revision());
+                var carrier = carriers.get(entity.getUUID());
+                if (carrier != null) pose = new Pose(pose.entity(), carrier, pose.revision(), pose.origin(), pose.rotation(), pose.light());
+                actors.put(shape.entity(), new PortalCreateCarriages.Actor(shape, pose, null));
             }
         }
 

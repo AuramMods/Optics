@@ -47,7 +47,7 @@ record WorkshopView(AuthoredPortal portal, MirrorSurface facet) {
         var front = b.front();
         int width = front.getAxis() == Direction.Axis.X ? m.sizeZ() : m.sizeX();
         int height = front.getAxis() == Direction.Axis.Y ? m.sizeZ() : m.sizeY();
-        return endpoint(p.id(),p.pose(),front,width,height);
+        return endpoint(p.id(),p.pose(),front,width,height).mounted(p.mount());
     }
 
     static PortalPair.End endpoint(UUID id,WorkshopPose pose,Direction front,int width,int height) {

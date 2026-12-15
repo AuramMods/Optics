@@ -25,11 +25,15 @@ final class PortalHostQuads {
     static List<Quad> resolve(PortalPair.End end, boolean remote, PortalOutline.Mask mask, PortalMaskTextures textures) {
         var game = Minecraft.getInstance();
         var level = game.level;
-        var pos = end.opening().origin();
+        var local = end.opening().origin();
+        var mount = end.opening().mount();
+        var ship = mount == null ? null : art.arcane.portalforge.api.PortalShips.get(level, mount.vessel());
+        if (mount != null && ship == null) return List.of();
+        var pos = ship == null ? local : ship.storage(local);
         var face = end.host().face();
         BlockAndTintGetter world = level;
         ModelData data = ModelData.EMPTY;
-        if (remote) {
+        if (remote && ship == null) {
             var key = new PortalSection.Key(end.opening().dimension(), SectionPos.asLong(pos));
             if (ClientPortalViews.section(key) == null) return List.of();
             var biome = level.registryAccess().registryOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
@@ -47,7 +51,7 @@ final class PortalHostQuads {
         var random = RandomSource.create(seed);
         if (!model.getRenderTypes(state, random, data).contains(RenderType.solid())) return List.of();
         var result = new ArrayList<Quad>();
-        var pose = PortalPose.of(end, 0);
+        var pose = PortalPose.of(end, 0, null);
         var offset = state.getOffset(world, pos);
         for (var bucket : new Direction[]{face, null}) {
             random.setSeed(seed);
@@ -63,9 +67,9 @@ final class PortalHostQuads {
                 boolean onPlane = true;
                 for (int i = 0; i < 4; ++i) {
                     int base = i * (packed.length / 4);
-                    double x = Float.intBitsToFloat(packed[base]) + offset.x + pos.getX() - pose.center.x;
-                    double y = Float.intBitsToFloat(packed[base + 1]) + offset.y + pos.getY() - pose.center.y;
-                    double z = Float.intBitsToFloat(packed[base + 2]) + offset.z + pos.getZ() - pose.center.z;
+                    double x = Float.intBitsToFloat(packed[base]) + offset.x + local.getX() - pose.center.x;
+                    double y = Float.intBitsToFloat(packed[base + 1]) + offset.y + local.getY() - pose.center.y;
+                    double z = Float.intBitsToFloat(packed[base + 2]) + offset.z + local.getZ() - pose.center.z;
                     if (Math.abs(pose.normal.dot(x, y, z)) > 0.00001) { onPlane = false; break; }
                     vertices[4*i] = (float) pose.tangent.dot(x, y, z);
                     vertices[4*i+1] = (float) pose.up.dot(x, y, z);

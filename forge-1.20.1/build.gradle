@@ -10,6 +10,12 @@ version = providers.gradleProperty('modVersion').get()
 base.archivesName = 'OpticsPortals'
 
 repositories {
+    ivy {
+        url = uri('https://raw.githubusercontent.com/AuramMods/Auram/c93066d2b08b4dcf32ec82ac63c05fcd35cb3a81/minecraft/mods')
+        patternLayout { artifact '[artifact]-[revision].[ext]' }
+        metadataSources { artifact() }
+        content { includeModule('dev.ryanhcode.sable', 'sable-forge-1.20.1') }
+    }
     mavenCentral()
     maven {
         url = uri('https://api.modrinth.com/maven')
@@ -33,6 +39,7 @@ sourceSets {
     }
 }
 dependencies {
+    compileOnly('dev.ryanhcode.sable:sable-forge-1.20.1:2.0.5-port.1-auram.1') { transitive = false }
     compileOnly 'it.unimi.dsi:fastutil:8.5.9'
     compileOnly('maven.modrinth:oculus:iQ1SwGc3') { transitive = false }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'

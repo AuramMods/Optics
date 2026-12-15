@@ -55,7 +55,7 @@ void main() {
     gl_Position = destinationProjection * vec4(modelPosition + sectionOffset, 1.0);
     gl_Position.xy = gl_Position.xy * renderScale + (renderScale - 1.0 + jitter) * gl_Position.w;
     vertexTint = tint;
-    lightmap = clamp((rotating != 0 ? rotorLight : light) / 240.0, 0.0, 1.0);
+    lightmap = clamp((rotating == 1 || rotating == 2 ? rotorLight : light) / 240.0, 0.0, 1.0);
     surfaceMaterial = material;
     mappedEmission = material == 2u ? 0.5 : material == 3u && normal.y < -0.5 ? 0.85 : 0.0;
     worldNormal = sourceRotation * modelNormal;

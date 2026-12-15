@@ -60,8 +60,13 @@ final class PortalCreateGeometry {
         List<Instance> instances = new ArrayList<>();
         for (var entry : cache.sections().entrySet()) {
             var rotors = entry.getValue().rotors();
-            if (rotors.isEmpty() || !world.equals(entry.getKey().dimension())) continue;
+            var hull = ClientShips.hull(entry.getKey().dimension(), world);
+            if (hull == null && (rotors.isEmpty() || !world.equals(entry.getKey().dimension()))) continue;
             var section = SectionPos.of(entry.getKey().section());
+            if (hull != null && entry.getValue().mesh() != null) {
+                var corner = hull.point(new Vec3d(section.minBlockX(), section.minBlockY(), section.minBlockZ()));
+                instances.add(new Instance(entry.getValue().mesh(), corner, 29, hull.rotation(), -1, hull.id(), null, 0, false, 0));
+            }
             var samples = ClientPortalViews.kinetics(entry.getKey());
             for (var rotor : rotors) {
                 var mesh = cache.rotor(rotor.state());
@@ -74,6 +79,10 @@ final class PortalCreateGeometry {
                 var axis = rotor.state().getValue(BlockStateProperties.AXIS);
                 var rotation = new AxisAngle4f(sampled ? motion.angle(tick, partial) : 0,
                     axis.choose(1, 0, 0), axis.choose(0, 1, 0), axis.choose(0, 0, 1));
+                if (hull != null) {
+                    origin = hull.point(origin);
+                    rotation = ClientShips.axis(hull.frame().rotation().mul(new org.joml.Quaterniond().set(rotation)));
+                }
                 instances.add(new Instance(mesh, origin, ROTOR_RADIUS, rotation, rotor.light(), null,
                     rotor.state(), sampled ? motion.speed() : 0.0F, false, 0));
             }
@@ -92,6 +101,19 @@ final class PortalCreateGeometry {
             instances.add(new Instance(actor.mesh, new Vec3d(origin.x, origin.y, origin.z), actor.radius,
                 new AxisAngle4f(pose.rotation()).normalize(), pose.light(), pose.entity(), null, 0,
                 actor.animated, pose.wheelAngle()));
+        }
+        for (var entry : ClientShips.ships().entrySet()) {
+            var hull = entry.getValue();
+            if (!world.equals(hull.world())) continue;
+            for (var track : ClientPortalActors.in(entry.getKey())) {
+                var actor = cache.actor(track.shape());
+                if (actor == null || actor.mesh == null) continue;
+                var pose = track.interpolate(sampleTime, UnaryOperator.identity());
+                var origin = hull.point(pose.origin());
+                var rotation = hull.frame().rotation().mul(new org.joml.Quaterniond(pose.rotation()));
+                instances.add(new Instance(actor.mesh, new Vec3d(origin.x, origin.y, origin.z), actor.radius,
+                    ClientShips.axis(rotation), pose.light(), pose.entity(), null, 0, actor.animated, pose.wheelAngle()));
+            }
         }
         return instances;
     }
@@ -145,7 +167,7 @@ final class PortalCreateGeometry {
 
         void draw(Instance instance, Vec3d offset) {
             var rotation = instance.rotation();
-            glUniform1i(rotating, instance.animated() ? 2 : 1);
+            glUniform1i(rotating, instance.light() == -1 ? 3 : instance.animated() ? 2 : 1);
             if (instance.animated()) {
                 double radians = Math.toRadians(instance.wheelAngle() % 360.0);
                 glUniform3f(wheel, (float) Math.sin(radians), (float) Math.cos(radians) - 1,

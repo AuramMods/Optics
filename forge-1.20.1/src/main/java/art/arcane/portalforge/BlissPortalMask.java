@@ -492,7 +492,7 @@ public final class BlissPortalMask implements AutoCloseable {
             if (nextView >= layerEnd) break;
             UUID source = link.source().id();
             if (!link.source().opening().dimension().equals(exit.opening().dimension()) || source.equals(exit.id())
-                || !PortalViews.nearExit(exit.opening(), link.source().opening())) continue;
+                || !PortalViews.nearExit(exit, link.source())) continue;
             var aperture = Aperture.of(link, eye, nextView);
             double clipDistance = path.eye().subtract(path.exit()).dot(path.clipNormal());
             if (!aperture.intersects(frustum) || aperture.behindExit(path.clipNormal(), clipDistance)) continue;

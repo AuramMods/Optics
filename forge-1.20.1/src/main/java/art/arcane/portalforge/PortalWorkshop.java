@@ -98,10 +98,13 @@ final class PortalWorkshop {
     static AuthoredPortal firstHit(ServerPlayer p, PortalStore store, net.minecraft.world.phys.Vec3 eye,
                                    net.minecraft.world.phys.Vec3 end, double best) {
         AuthoredPortal aimed = null;
+        var frames = ShipAnchors.server(p.server);
         for (var portal : store.authored()) {
             var bp = portal.blueprint();
             if (!portal.pose().dimension().equals(p.level().dimension())) continue;
-            var hit = BlueprintIntersection.first(bp, portal.pose().localPoint(bp,eye), portal.pose().localPoint(bp,end));
+            var live = ShipAnchors.sample(portal, frames);
+            if (live == null) continue;
+            var hit = BlueprintIntersection.first(bp, live.pose().localPoint(bp,eye), live.pose().localPoint(bp,end));
             if (hit != null && hit.fraction() < best) {
                 aimed = portal;
                 best = hit.fraction();
@@ -155,7 +158,7 @@ final class PortalWorkshop {
             if (!PortalAuthoring.mayEdit(p.createCommandSourceStack()) || !p.isHolding(OpticsPortals.WAND.get()))
                 throw new IllegalArgumentException("Creative or operator access and a Portal Wand are required.");
             if (!(s.editing == null ? s.plan.markers().dimension() : s.editing.pose().dimension()).equals(p.level().dimension())) throw new IllegalArgumentException("Reopen the workshop in this dimension.");
-            if (s.seed != null && !p.canReach(s.seed, 1)) throw new IllegalArgumentException("Move back within reach of the selection.");
+            if (s.seed != null && !ShipAnchors.reachable(p, s.seed)) throw new IllegalArgumentException("Move back within reach of the selection.");
             if (s.editing != null) {
                 var target = aimed(p,PortalStore.get(p.server));
                 if (target == null || !target.id().equals(s.editing.id()))

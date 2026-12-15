@@ -188,11 +188,13 @@ final class PortalFrameCache implements AutoCloseable {
 
     float edgeTime(BlissPortalMask.View view) {
         if (view.id() == 0 || view.aperture().amplitude() == 0) return frameTime;
+        if (ClientShips.dynamic(view.root())) return frameTime;
         var image = images.get(view.path().key());
         return image != null && image.canHold(view, frame, nanos) ? image.edgeTime : frameTime;
     }
 
     Binding select(BlissPortalMask.View view, BlissPortalTerrain.Destination scene, float jitterX, float jitterY) {
+        if (ClientShips.dynamic(view.root())) return null;
         var sampling = view.quality();
         var source = view.root().source().id();
         var style = PortalStyleScreen.preview(source, ClientPortalViews.style(source));

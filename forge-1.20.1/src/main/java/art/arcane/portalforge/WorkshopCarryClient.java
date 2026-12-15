@@ -56,7 +56,7 @@ final class WorkshopCarryClient {
     }
 
     static PortalViews.Root present(PortalViews.Root root) {
-        if (root.workshop()==null) return root;
+        if (root.workshop()==null || root.mounted()) return root;
         var p=root.workshop().portal();
         var source=live(p.id());
         if (source==null) source=interpolated(sources,p.id(),p.pose());
