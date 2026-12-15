@@ -45,6 +45,16 @@ public final class ShipTracking {
     }
 
     static void register() {
+        PortalViews.SHIP_VIEWS.messageBuilder(Arrival.class, 4, NetworkDirection.PLAY_TO_CLIENT)
+            .encoder((arrival, buffer) -> {
+                buffer.writeNullable(arrival.id(), FriendlyByteBuf::writeUUID);
+                writeVec(buffer, arrival.inherited());
+                writeVec(buffer, arrival.anchor());
+            }).decoder(buffer -> new Arrival(buffer.readNullable(FriendlyByteBuf::readUUID), readVec(buffer), readVec(buffer)))
+            .consumerMainThread((arrival, context) -> {
+                ClientShips.arrival(arrival);
+                context.get().setPacketHandled(true);
+            }).add();
         PortalViews.SHIP_VIEWS.messageBuilder(Batch.class, 2, NetworkDirection.PLAY_TO_CLIENT)
             .encoder(Batch::write).decoder(Batch::read).consumerMainThread((batch, context) -> {
                 ClientShips.update(batch);
@@ -62,6 +72,14 @@ public final class ShipTracking {
 
     static boolean ready(ServerPlayer player, UUID id) {
         return ready.getOrDefault(player, Set.of()).contains(id) && PortalShips.tracking(player, id);
+    }
+
+    record Arrival(UUID id, Vec3 inherited, Vec3 anchor) {}
+
+    static void arrival(ServerPlayer player, PortalShips.Ship carrier, Vec3 inherited) {
+        var anchor = carrier == null ? Vec3.ZERO : carrier.storage(carrier.current().local(player.position()));
+        PortalViews.SHIP_VIEWS.send(PacketDistributor.PLAYER.with(() -> player),
+            new Arrival(carrier == null ? null : carrier.id(), inherited, anchor));
     }
 
     static ResourceLocation mesh(UUID id) { return ResourceLocation.tryParse("optics_ship:" + id); }

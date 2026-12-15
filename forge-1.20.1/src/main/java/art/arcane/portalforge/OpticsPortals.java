@@ -122,6 +122,7 @@ public final class OpticsPortals {
         forgeBus.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {
                 ShipAnchors.maintain(event.getServer());
+                PortalTraversal.tick(event.getServer());
                 views.tick(!event.haveTime());
                 if (event.getServer().getTickCount() % 20 == 0) PortalServiceImpl.refreshLiveVolumes(event.getServer());
             }

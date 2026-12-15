@@ -18,12 +18,32 @@ import java.util.Set;
 /** Applies the same transform the renderer uses to approved vanilla player movement. */
 public final class PortalTraversal {
     private static final double PLANE_EPSILON = 1e-4;
+    private record Position(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> level, Vec3 feet) {}
+    private static final java.util.Map<ServerPlayer, Position> previous = new java.util.WeakHashMap<>();
 
     private PortalTraversal() {}
 
     public static void afterMove(ServerPlayer player, Vec3 start) {
+        if (!player.position().equals(start)) cross(player, start, false);
+    }
+
+    static void tick(net.minecraft.server.MinecraftServer server) {
+        var store = PortalStore.get(server);
+        if (!store.hasMounts()) {
+            previous.clear();
+            return;
+        }
+        for (var player : server.getPlayerList().getPlayers()) {
+            var last = previous.get(player);
+            if (last != null && last.level() == player.level().dimension() && last.feet().distanceToSqr(player.position()) < 1024)
+                cross(player, last.feet(), true);
+            previous.put(player, new Position(player.level().dimension(), player.position()));
+        }
+    }
+
+    private static void cross(ServerPlayer player, Vec3 start, boolean sweep) {
         Vec3 end = player.position();
-        if (end.equals(start) || player.isPassenger() || player.isSleeping()
+        if (PortalBoarding.cooling(player) || player.isPassenger() || player.isSleeping() || !player.isAlive()
             || player.isChangingDimension() || player.getCamera() != player) return;
 
         var level = player.serverLevel();
@@ -37,12 +57,13 @@ public final class PortalTraversal {
         var centerOffset = new Vec3d(0, halfHeight, 0);
         var oldCenter = vector(start).add(centerOffset);
         var newCenter = vector(end).add(centerOffset);
-        var velocity = vector(player.getDeltaMovement());
+        var incoming = PortalBoarding.velocity(player);
+        var velocity = vector(incoming);
         var look = vector(player.getLookAngle());
         double time = PortalStore.time(server);
-        var hit = store.firstCrossing(player, time, oldCenter, newCenter, velocity, look, false);
+        var hit = store.firstCrossing(player, time, oldCenter, newCenter, velocity, look, false, sweep);
         var authored = WorkshopTraversal.first(store,player,start.add(0,halfHeight,0),end.add(0,halfHeight,0),
-            hit == null ? Double.POSITIVE_INFINITY : hit.crossing().fraction());
+            hit == null ? Double.POSITIVE_INFINITY : hit.crossing().fraction(), sweep);
         if (authored != null) {
             WorkshopTraversal.cross(player,authored,start,end,halfHeight,halfWidth);
             return;
@@ -71,7 +92,7 @@ public final class PortalTraversal {
         var arrival = bounds.move(feet.x - end.x, feet.y - end.y, feet.z - end.z);
         if (!fits(exit.planeShape(), cell[0], cell[1], exitPose, halfWidth, halfHeight)
             || !target.isInWorldBounds(BlockPos.containing(feet.x, feet.y, feet.z))
-            || !target.getWorldBorder().isWithinBounds(arrival) || !target.noCollision(player, arrival)) {
+            || !PortalBoarding.clear(player, target, arrival, exitEnd.opening().mount())) {
             player.connection.teleport(start.x, start.y, start.z, player.getYRot(), player.getXRot());
             return;
         }
@@ -87,8 +108,8 @@ public final class PortalTraversal {
         }
         player.teleportTo(target, feet.x, feet.y, feet.z, Set.of(), orientation.yaw(), orientation.pitch());
         if (player.serverLevel() != target) return; // A Forge dimension travel listener declined the move.
-        var motion = travel.vector(velocity.x(), velocity.y(), velocity.z());
-        player.setDeltaMovement(motion.x, motion.y, motion.z);
+        var motion = travel.velocity(end.add(0, halfHeight, 0), incoming, hit.endpoint().frame(), exitEnd.frame());
+        PortalBoarding.arrive(player, motion, exitEnd.opening().mount());
         player.connection.send(new ClientboundSetEntityMotionPacket(player));
     }
 

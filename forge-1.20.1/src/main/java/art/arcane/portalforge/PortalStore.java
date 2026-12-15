@@ -318,17 +318,22 @@ final class PortalStore extends SavedData {
      */
     Hit firstCrossing(net.minecraft.server.level.ServerPlayer player, double time, Vec3d start, Vec3d end, Vec3d velocity, Vec3d look,
                       boolean includeMirrors) {
+        return firstCrossing(player, time, start, end, velocity, look, includeMirrors, false);
+    }
+
+    Hit firstCrossing(net.minecraft.server.level.ServerPlayer player, double time, Vec3d start, Vec3d end, Vec3d velocity, Vec3d look,
+                      boolean includeMirrors, boolean sweep) {
         var dimension = player.serverLevel().dimension().location();
         boolean posed = PortalViews.supportsPoses(player);
         var movable = placed.getOrDefault(dimension, Set.of());
         var frames = ShipAnchors.server(player.server);
         Hit best = null;
         var fixed = new ArrayList<PortalCrossing>();
-        registry.crossings(dimension, start, end, velocity, look, fixed);
+        if (!sweep) registry.crossings(dimension, start, end, velocity, look, fixed);
         for (var crossing : fixed) {
             var id = crossing.portal().id();
             var pair = find(id);
-            if (movable.contains(id) || !includeMirrors && (pair.mirror() || pair.faceBound())) continue;
+            if (movable.contains(id) || !includeMirrors && (pair.mirror() || pair.faceBound() || PortalBoarding.backed(player.server, pair))) continue;
             if (!posed && (pair.mirror() || !pair.target(id).motion().isRest())) continue;
             if (pair.target(id).opening().mount() != null && (!PortalViews.supportsShips(player)
                 || ShipAnchors.sample(pair.target(id), frames) == null)) continue;
@@ -338,16 +343,28 @@ final class PortalStore extends SavedData {
         if (!posed) return best;
         for (var id : movable) {
             var pair = find(id);
-            if (!includeMirrors && (pair.mirror() || pair.faceBound())) continue;
+            if (!includeMirrors && (pair.end(id).opening().mount() != null) != sweep) continue;
+            if (!includeMirrors && (pair.mirror() || pair.faceBound() || PortalBoarding.backed(player.server, pair))) continue;
             if (link(id).mounted() && (!PortalViews.supportsShips(player) || ShipAnchors.sample(pair.target(id), frames) == null)) continue;
             var endpoint = ShipAnchors.sample(pair.end(id), frames);
             if (endpoint == null) continue;
             var pose = PortalPose.of(endpoint, time);
             var unplace = pose.unplace();
-            var crossing = registry.get(id).crossing(point(unplace, start), point(unplace, end),
-                velocity == null ? null : direction(unplace, velocity), look == null ? null : direction(unplace, look));
-            if (crossing != null && (best == null || crossing.fraction() < best.crossing().fraction())) {
-                best = new Hit(pair, endpoint, pose, crossing);
+            var path = PortalBoarding.sweep(player.serverLevel(), sweep ? endpoint.opening().mount() : null,
+                new net.minecraft.world.phys.Vec3(start.x(),start.y(),start.z()),new net.minecraft.world.phys.Vec3(end.x(),end.y(),end.z()));
+            var last = path.at(0);
+            for (int step = 1; step <= path.steps(); step++) {
+                var next = path.at(step);
+                var crossing = registry.get(id).crossing(point(unplace, new Vec3d(last.x,last.y,last.z)),
+                    point(unplace, new Vec3d(next.x,next.y,next.z)), velocity == null ? null : direction(unplace, velocity),
+                    look == null ? null : direction(unplace, look));
+                last = next;
+                if (crossing == null) continue;
+                double fraction = path.fraction(step, crossing.fraction());
+                if (best == null || fraction < best.crossing().fraction()) {
+                    best = new Hit(pair, endpoint, pose, new PortalCrossing(crossing.portal(), crossing.crossing(), crossing.column(), crossing.row(), fraction));
+                }
+                break;
             }
         }
         return best;

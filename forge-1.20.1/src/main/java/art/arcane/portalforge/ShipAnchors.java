@@ -131,7 +131,7 @@ final class ShipAnchors {
         for (var level : server.getAllLevels()) {
             for (var id : java.util.List.copyOf(store.mounted(level.dimension().location()))) {
                 var pair = store.find(id);
-                if (pair == null) continue;
+                if (pair == null || PortalBoarding.backed(server, pair)) continue;
                 var end = pair.end(id);
                 var mount = end.opening().mount();
                 var ship = PortalShips.get(level, mount.vessel());
