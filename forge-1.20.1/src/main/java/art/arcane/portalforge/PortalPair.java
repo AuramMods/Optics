@@ -5,6 +5,7 @@ import art.arcane.optics.math.Face;
 import art.arcane.optics.portal.PortalDefinition;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.portalforge.api.PortalMotion;
+import art.arcane.portalforge.api.PortalMount;
 import art.arcane.portalforge.api.PortalPlacement;
 import art.arcane.portalforge.api.PortalHostFace;
 import net.minecraft.core.BlockPos;
@@ -80,8 +81,12 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
         return new PortalPair(End.load(tag.getCompound("first")), second, PortalAppearance.load(tag));
     }
 
-    record Opening(ResourceLocation dimension, BlockPos origin, Direction facing, int width, int height) {
+    record Opening(ResourceLocation dimension, BlockPos origin, Direction facing, int width, int height, PortalMount mount) {
         static final int MAX_SIDE = 64;
+
+        Opening(ResourceLocation dimension, BlockPos origin, Direction facing, int width, int height) {
+            this(dimension, origin, facing, width, height, null);
+        }
 
         Opening {
             origin = origin.immutable();
@@ -172,6 +177,7 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             tag.putString("facing", opening.facing().getName());
             tag.putInt("width", opening.width());
             tag.putInt("height", opening.height());
+            if (opening.mount() != null) opening.mount().save(tag);
             if (host != null) {
                 tag.putString("hostBlock", host.block().toString());
                 tag.putString("hostFace", host.face().getName());
@@ -190,7 +196,8 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
             var host = tag.contains("hostBlock") ? new PortalHostFace(ResourceLocation.tryParse(tag.getString("hostBlock")),
                 Direction.byName(tag.getString("hostFace"))) : null;
             return new End(tag.getUUID("id"), new Opening(ResourceLocation.tryParse(tag.getString("dimension")),
-                NbtUtils.readBlockPos(tag.getCompound("origin")), facing, tag.getInt("width"), tag.getInt("height")), motion, host);
+                NbtUtils.readBlockPos(tag.getCompound("origin")), facing, tag.getInt("width"), tag.getInt("height"),
+                PortalMount.load(tag)), motion, host);
         }
     }
 }

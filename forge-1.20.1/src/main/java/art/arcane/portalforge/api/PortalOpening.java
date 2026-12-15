@@ -13,8 +13,13 @@ import java.util.Objects;
  * through the middle of those cells. A {@link PortalPlacement} can then move and tilt the endpoint away from this
  * anchor without changing it.
  */
-public record PortalOpening(ResourceKey<Level> dimension, BlockPos origin, Direction facing, int width, int height) {
+public record PortalOpening(ResourceKey<Level> dimension, BlockPos origin, Direction facing, int width, int height,
+                            PortalMount mount) {
     public static final int MAX_SIDE = 64;
+
+    public PortalOpening(ResourceKey<Level> dimension, BlockPos origin, Direction facing, int width, int height) {
+        this(dimension, origin, facing, width, height, null);
+    }
 
     public PortalOpening {
         Objects.requireNonNull(dimension, "dimension");
@@ -50,10 +55,10 @@ public record PortalOpening(ResourceKey<Level> dimension, BlockPos origin, Direc
     }
 
     public PortalOpening movedTo(BlockPos origin) {
-        return new PortalOpening(dimension, origin, facing, width, height);
+        return new PortalOpening(dimension, origin, facing, width, height, mount);
     }
 
     public PortalOpening facing(Direction facing) {
-        return new PortalOpening(dimension, origin, facing, width, height);
+        return new PortalOpening(dimension, origin, facing, width, height, mount);
     }
 }

@@ -9,7 +9,12 @@ import java.util.UUID;
 
 /** One named workshop object. A link names the peer's stable ID and a viewer camera names a physical block. */
 public record AuthoredPortal(UUID id, String name, Kind kind, PortalBlueprint blueprint, boolean traversal,
-                             PortalEdge edge, UUID peer, Camera camera, long revision, WorkshopPose pose) {
+                             PortalEdge edge, UUID peer, Camera camera, long revision, WorkshopPose pose, PortalMount mount) {
+    public AuthoredPortal(UUID id, String name, Kind kind, PortalBlueprint blueprint, boolean traversal,
+                          PortalEdge edge, UUID peer, Camera camera, long revision, WorkshopPose pose) {
+        this(id, name, kind, blueprint, traversal, edge, peer, camera, revision, pose, null);
+    }
+
     public enum Kind { PORTAL, MIRROR, VIEWER }
 
     public record Camera(ResourceKey<Level> dimension, BlockPos pos, float yaw, float pitch) {
@@ -36,18 +41,22 @@ public record AuthoredPortal(UUID id, String name, Kind kind, PortalBlueprint bl
     }
 
     public AuthoredPortal placed(WorkshopPose next) {
-        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, camera, revision, next);
+        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, camera, revision, next, mount);
+    }
+
+    public AuthoredPortal anchored(WorkshopPose next, PortalMount anchor) {
+        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, camera, revision + 1, next, anchor);
     }
 
     public AuthoredPortal edit(String nextName, boolean travel, PortalEdge rim) {
-        return new AuthoredPortal(id, nextName, kind, blueprint, travel, rim, peer, camera, revision + 1, pose);
+        return new AuthoredPortal(id, nextName, kind, blueprint, travel, rim, peer, camera, revision + 1, pose, mount);
     }
 
     public AuthoredPortal withPeer(UUID other) {
-        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, other, camera, revision + 1, pose);
+        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, other, camera, revision + 1, pose, mount);
     }
 
     public AuthoredPortal withCamera(Camera next) {
-        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, next, revision + 1, pose);
+        return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, peer, next, revision + 1, pose, mount);
     }
 }

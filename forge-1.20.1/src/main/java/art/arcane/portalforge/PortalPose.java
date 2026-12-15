@@ -3,6 +3,8 @@ package art.arcane.portalforge;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.portalforge.api.PortalPlacement;
+import art.arcane.portalforge.api.PortalFrame;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3d;
 import org.joml.Matrix4x3d;
 import org.joml.Vector3d;
@@ -42,6 +44,24 @@ final class PortalPose {
 
     static PortalPose of(PortalPair.End end, double tick) {
         return of(end.opening(), end.motion().at(tick));
+    }
+
+    private PortalPose(PortalPose local, PortalFrame frame) {
+        anchorCenter = local.anchorCenter;
+        halfWidth = local.halfWidth;
+        halfHeight = local.halfHeight;
+        placed = true;
+        var orientation = frame.rotation();
+        rotation = new Matrix3d().rotation(orientation).mul(local.rotation);
+        center = frame.matrix().transformPosition(new Vector3d(local.center));
+        tangent = orientation.transform(new Vector3d(local.tangent));
+        up = orientation.transform(new Vector3d(local.up));
+        normal = orientation.transform(new Vector3d(local.normal));
+    }
+
+    static PortalPose of(PortalPair.End end, double tick, PortalFrame frame) {
+        var local = of(end, tick);
+        return frame == null ? local : new PortalPose(local, frame);
     }
 
     static PortalPose of(PortalPair.Opening opening, PortalPlacement placement) {
@@ -121,6 +141,15 @@ final class PortalPose {
 
         Vector3d vector(double x, double y, double z) {
             return transform.transformDirection(new Vector3d(x, y, z));
+        }
+
+        Vec3 velocity(Vec3 position, Vec3 incoming, PortalFrame entry, PortalFrame destination) {
+            var relative = entry == null ? incoming : incoming.subtract(entry.velocityAt(position));
+            var mapped = vector(relative.x, relative.y, relative.z);
+            var result = new Vec3(mapped.x, mapped.y, mapped.z);
+            if (destination == null) return result;
+            var at = point(position.x, position.y, position.z);
+            return result.add(destination.velocityAt(new Vec3(at.x, at.y, at.z)));
         }
 
         Vector3d direction(double x, double y, double z) {
