@@ -74,7 +74,7 @@ public final class ClientPortalViews {
         if (movingCenters.isEmpty()) return;
         for (var entry : movingCenters.entrySet()) {
             var center = targets.get(entry.getKey()).center();
-            if (!center.equals(entry.setValue(center))) changed(null, false);
+            if (!java.util.Objects.equals(center, entry.setValue(center))) changed(null, false);
         }
     }
 
@@ -172,7 +172,8 @@ public final class ClientPortalViews {
             linkage++;
             movingCenters.clear();
             known.forEach((id, target) -> {
-                if (target.animated() != null && !target.animated().motion().isRest()) movingCenters.put(id, target.center());
+                var end = target.animated();
+                if (end != null && (end.opening().mount() != null || !end.motion().isRest())) movingCenters.put(id, target.center());
             });
             ENVIRONMENTS.entrySet().removeIf(entry -> {
                 var target = targets.get(entry.getKey());

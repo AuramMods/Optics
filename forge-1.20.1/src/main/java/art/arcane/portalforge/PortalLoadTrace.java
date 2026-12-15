@@ -32,7 +32,7 @@ public final class PortalLoadTrace {
         links, bytes, indexBytes, materials, steps, tiles, storage, residentBytes, retainedBytes, reusedMeshes,
         scanNs, meshNs, copyNs, linkNs, targetsNs, maskNs, drawNs, captureNs, shadowNs, lightNs,
         fieldsNs, voxyNs, openNs, translucentNs, actorNs, livingNs, hullNs, prepNs, deferred,
-        voxyShadowNs, voxyTranslucentNs, rfNs, vaporNs, weatherNs
+        voxyShadowNs, voxyTranslucentNs, rfNs, vaporNs, weatherNs, rootWaitNs, childWaitNs, refineNs
     }
 
     private static final class Frame {

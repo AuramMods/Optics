@@ -293,11 +293,13 @@ public final class BlissPortalTerrain implements AutoCloseable {
                     if (distance != 0) lighting.voxyDistances(distance, stamp);
                     translucency.add(candidate, path, distance != 0 && voxy.supportsTranslucency(), capture);
                     var requested = new LinkedHashSet<UUID>();
+                    stage = PortalLoadTrace.start();
                     mask.refine(candidate, path, nearDepth, distance, stamp, scale, jitterX, jitterY, time, demand, requested,
                         link -> {
                             request(link, false);
                             return ready(link);
                         });
+                    PortalLoadTrace.elapsed(PortalLoadTrace.Field.refineNs, stage);
                     lighting.cache.track(candidate, requested);
                 }
                 for (var source : demand) {
@@ -373,7 +375,9 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     private int drawView(BlissPortalMask.View candidate, Destination path, float scale, float jitterX, float jitterY,
                          MemoryStack stack, boolean capture, boolean recentlyVisible) {
+        long wait = PortalLoadTrace.start();
         glBeginConditionalRender(candidate.query(), GL_QUERY_WAIT);
+        PortalLoadTrace.elapsed(candidate.parentScene() == null ? PortalLoadTrace.Field.rootWaitNs : PortalLoadTrace.Field.childWaitNs, wait);
         try {
             clearDepth(candidate);
             int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
