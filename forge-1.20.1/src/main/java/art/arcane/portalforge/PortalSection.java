@@ -10,6 +10,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 
 record PortalSection(Key key, long revision, Brick brick) {
+    static PortalSection refresh(PortalSection previous, Key key, long nextRevision, Brick brick) {
+        return previous != null && previous.key.equals(key) && previous.brick.equals(brick)
+            ? previous : new PortalSection(key, nextRevision, brick);
+    }
+
     static boolean sameInputs(PortalSection[] retained, PortalSection[] incoming) {
         if (retained.length != incoming.length) return false;
         for (int slot = 0; slot < retained.length; slot++) {

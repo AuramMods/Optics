@@ -125,8 +125,12 @@ public final class ShipTracking {
 
     static void tick() {
         scenes.forEach((player, ids) -> {
-            if (player.tickCount % 20 == 0 || ids.values().stream().anyMatch(level -> level != player.serverLevel())) send(player, ids);
+            if (due(player.tickCount, player.serverLevel(), ids.values())) send(player, ids);
         });
+    }
+
+    static boolean due(int tick, ServerLevel local, java.util.Collection<ServerLevel> worlds) {
+        return tick % 20 == 0 || worlds.stream().anyMatch(level -> level != local);
     }
 
     private static void send(ServerPlayer player, Map<UUID, ServerLevel> ids) {

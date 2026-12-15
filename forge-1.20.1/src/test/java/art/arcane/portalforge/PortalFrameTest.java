@@ -40,6 +40,78 @@ class PortalFrameTest {
     }
 
     @Test
+    void oneMinuteOfNativeTrackingDoesNotRepublishHullOrApertureOnMotion() {
+        var mesh = ShipTracking.mesh(MOUNT.vessel());
+        var root = new PortalViews.Root(BASE, CABIN, true);
+        var inputs = new PortalSection[27];
+        var origin = new BlockPos(24_000_000, 0, -23_000_000);
+        var local = java.util.Collections.<net.minecraft.server.level.ServerLevel>singletonList(null);
+        int batches = 0, changes = 0, rebuilds = 0;
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            for (int tick = 1; tick <= 1200; tick++) {
+                var pose = flight(tick);
+                var view = ShipAnchors.sample(root, (world, id) -> pose);
+                assertEquals(CABIN.opening(), view.target().opening());
+                if (ShipTracking.due(tick, null, local)) {
+                    var sample = new ShipTracking.Sample(MOUNT.vessel(), CABIN.opening().dimension(), origin, null);
+                    new ShipTracking.Batch(tick, tick, java.util.List.of(sample)).write(buffer);
+                    assertTrue(buffer.readableBytes() < 64);
+                    buffer.clear();
+                    batches++;
+                }
+                var next = inputs.clone();
+                for (int index = 12; index <= 14; index++) {
+                    var key = new PortalSection.Key(mesh, net.minecraft.core.SectionPos.asLong(origin.offset(index * 16, 0, 0)));
+                    var brick = art.arcane.optics.stream.Brick.single(0, index == 13 && tick >= 600 ? 2 : 1);
+                    next[index] = PortalSection.refresh(inputs[index], key, changes + 1, brick);
+                    if (next[index] != inputs[index]) {
+                        next[index].write(buffer);
+                        assertTrue(buffer.readableBytes() > 0);
+                        buffer.clear();
+                        changes++;
+                    }
+                }
+                if (!PortalSection.sameInputs(inputs, next)) rebuilds++;
+                inputs = next;
+            }
+            assertEquals(60, batches);
+            assertEquals(4, changes);
+            assertEquals(2, rebuilds);
+            assertTrue(ClientShips.ships().isEmpty());
+            ClientShips.ships().put(mesh, new ClientShips.Hull(MOUNT.vessel(), CABIN.opening().dimension(), Vec3.ZERO, flight(1200)));
+            ClientTransit.untrack(MOUNT.vessel());
+            assertTrue(ClientShips.ships().isEmpty());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    void commonPortalEntryPointsLinkWithoutSableOrClientClasses() throws Exception {
+        var source = PortalPose.class.getProtectionDomain().getCodeSource().getLocation();
+        try (var isolated = new java.net.URLClassLoader(new java.net.URL[]{source}, getClass().getClassLoader()) {
+            @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.startsWith("dev.ryanhcode.sable.") || name.startsWith("net.minecraft.client.")
+                    || name.startsWith("net.irisshaders.") || name.startsWith("dev.portalix.")) throw new ClassNotFoundException(name);
+                if (!name.startsWith("art.arcane.portalforge.")) return super.loadClass(name, resolve);
+                var loaded = findLoadedClass(name);
+                if (loaded == null) loaded = findClass(name);
+                if (resolve) resolveClass(loaded);
+                return loaded;
+            }
+        }) {
+            for (var name : java.util.List.of("OpticsPortals", "api.PortalShips", "PortalTraversal", "PortalServiceImpl",
+                "ShipTracking", "PortalViews", "VesselSync", "PortalBoarding", "ShipAnchors", "PortalWorkshop")) {
+                var type = isolated.loadClass("art.arcane.portalforge." + name);
+                type.getDeclaredConstructors();
+                type.getDeclaredFields();
+                type.getDeclaredMethods();
+            }
+        }
+    }
+
+    @Test
     void remoteFleetPacketsRemainBoundedAndLateSamplesCannotRewindTheCabin() {
         var timeline = new ClientShips.Timeline();
         var storage = new BlockPos(24_000_000, 0, -23_000_000);

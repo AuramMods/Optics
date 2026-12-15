@@ -124,6 +124,13 @@ final class ClientShips {
         PortalBoarding.received(Minecraft.getInstance().player, arrival.id(), arrival.inherited(), arrival.anchor());
     }
 
+    static void untrack(UUID id) {
+        acknowledged.remove(id);
+        hulls.remove(ShipTracking.mesh(id));
+        pieces.remove(id);
+        PortalShips.beginRenderFrame();
+    }
+
     static void begin() {
         sampleTime = System.nanoTime();
         hulls.clear();

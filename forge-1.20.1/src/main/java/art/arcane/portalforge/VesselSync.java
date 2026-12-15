@@ -25,6 +25,10 @@ final class VesselSync {
 
     record Slice(PortalFrame mapping, Vec3 normal) {
         Vec3 exitNormal() { return mapping.worldVector(normal).scale(-1); }
+        Slice reverse() {
+            return new Slice(new PortalFrame(mapping.pivot(), mapping.rotation().conjugate(), mapping.center(),
+                Vec3.ZERO, Vec3.ZERO), exitNormal());
+        }
         double distance(Vec3 point) { return point.subtract(mapping.pivot()).dot(normal); }
         boolean near(Vec3 eye) {
             return eye.distanceToSqr(mapping.pivot()) < 160 * 160 || eye.distanceToSqr(mapping.center()) < 160 * 160;

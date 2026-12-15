@@ -27,6 +27,7 @@ public final class ClientTransit {
         }
 
         void jump(UUID id, int tick) { fences.put(id, tick); }
+        void remove(UUID id) { fences.remove(id); }
 
         boolean snapshot(UUID id, int tick, Vec3 position, Vec3 previous, VesselSync.Slice slice) {
             var fence = fences.get(id);
@@ -64,17 +65,23 @@ public final class ClientTransit {
 
     public static boolean active() { return !slices.isEmpty(); }
 
+    public static void untrack(UUID id) {
+        order.remove(id);
+        ClientShips.untrack(id);
+    }
+
     static void jump(VesselSync.Jump jump) {
         if (!order.accept(jump.sequence())) return;
         var game = Minecraft.getInstance();
         boolean local = game.level != null && jump.world().equals(game.level.dimension().location());
         var remaining = new HashMap<>(slices);
         jump.destinations().forEach((id, frame) -> {
-            remaining.remove(id);
+            var cut = remaining.remove(id);
+            boolean crossing = cut != null && cut.mapping().equals(jump.mapping());
+            if (crossing) remaining.put(id, cut.reverse());
             ClientShips.jump(id, frame);
             if (local && PortalShips.available()) {
-                order.jump(id, jump.tick());
-                Native.reset(id, frame, jump.tick());
+                Native.reset(id, frame, jump.tick(), crossing ? jump.mapping() : null);
             }
         });
         slices = Map.copyOf(remaining);
@@ -101,23 +108,45 @@ public final class ClientTransit {
     }
 
     private static final class Native {
-        static void reset(UUID id, PortalFrame frame, int tick) {
+        static void map(Pose3d pose, PortalFrame mapping) {
+            var center = mapping.world(VesselGate.vec(pose.position()));
+            pose.position().set(center.x, center.y, center.z);
+            pose.orientation().set(mapping.rotation().mul(pose.orientation()));
+        }
+
+        static void reset(UUID id, PortalFrame frame, int tick, PortalFrame mapping) {
             var container = SubLevelContainer.getContainer(Minecraft.getInstance().level);
             if (container == null || !(container.getSubLevel(id) instanceof ClientSubLevel ship)) return;
+            order.jump(id, tick);
             var pose = ship.logicalPose();
-            pose.position().set(frame.center().x, frame.center().y, frame.center().z);
+            var target = new Pose3d(pose);
+            target.position().set(frame.center().x, frame.center().y, frame.center().z);
             var pivot = frame.pivot().add(Vec3.atLowerCornerOf(ship.getPlot().getCenterBlock()));
-            pose.rotationPoint().set(pivot.x, pivot.y, pivot.z);
-            pose.orientation().set(frame.rotation());
+            target.rotationPoint().set(pivot.x, pivot.y, pivot.z);
+            target.orientation().set(frame.rotation());
             var interpolator = ship.getInterpolator();
+            var center = VesselGate.vec(pose.position());
+            boolean preserve = mapping != null && mapping.world(center).distanceToSqr(frame.center()) < center.distanceToSqr(frame.center());
             synchronized (interpolator.buffer) {
-                var future = interpolator.buffer.stream().filter(sample -> sample.gameTick() > tick).toList();
+                var history = java.util.List.copyOf(interpolator.buffer);
                 interpolator.buffer.clear();
-                interpolator.receiveSnapshot(tick, new Pose3d(pose));
-                interpolator.buffer.addAll(future);
+                if (preserve) {
+                    map(pose, mapping);
+                    map((Pose3d) ship.lastPose(), mapping);
+                    for (var sample : history) {
+                        if (sample.gameTick() >= tick) continue;
+                        var rebased = new Pose3d(sample.pose());
+                        map(rebased, mapping);
+                        interpolator.receiveSnapshot(sample.gameTick(), rebased);
+                    }
+                } else {
+                    pose.set(target);
+                    ship.updateLastPose();
+                }
+                interpolator.receiveSnapshot(tick, target);
+                for (var sample : history) if (sample.gameTick() > tick) interpolator.buffer.add(sample);
                 interpolator.tick(tick);
             }
-            ship.updateLastPose();
             ship.forceUpdateBounds();
             ship.renderPose(0);
             ship.renderPose(1);

@@ -225,8 +225,10 @@ final class PortalSectionFeed {
             watch.job = null;
             watch.deferred = false;
             watch.applied = current;
-            if (watch.section == null || !watch.section.brick().equals(brick)) {
-                watch.section = new PortalSection(key, ++revision, brick);
+            var next = PortalSection.refresh(watch.section, key, revision + 1, brick);
+            if (watch.section != next) {
+                watch.section = next;
+                revision = next.revision();
                 for (ServerPlayer player : watch.observers) send(player, watch.section);
             }
         }

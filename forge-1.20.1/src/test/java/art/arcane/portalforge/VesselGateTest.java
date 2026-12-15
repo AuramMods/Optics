@@ -57,7 +57,9 @@ class VesselGateTest {
         var id = UUID.randomUUID();
         var storage = new Vec3(-24_000_000, -32, 24_000_000);
         var slice = new VesselSync.Slice(GATE.mapping(), ENTRY.normal);
-        var reverse = new VesselSync.Slice(VesselGate.between(EXIT, ENTRY).mapping(), slice.exitNormal());
+        var reverse = slice.reverse();
+        var returnGate = VesselGate.between(EXIT, ENTRY).mapping();
+        assertEquals(0, returnGate.world(Vec3.ZERO).distanceTo(reverse.mapping().world(Vec3.ZERO)), 1e-8);
         var world = ResourceLocation.tryParse("minecraft:overworld");
         for (int frame = -200; frame <= 200; frame++) {
             var hull = new ClientShips.Hull(id, world, storage, body(frame * .045));
@@ -141,6 +143,8 @@ class VesselGateTest {
             assertFalse(order.snapshot(id, 203, start.center(), end.center(), null));
             assertTrue(order.snapshot(id, 205, end.center(), end.center(), null));
             assertFalse(order.snapshot(id, 204, end.center(), end.center(), null));
+            order.remove(id);
+            assertTrue(order.snapshot(id, 1, start.center(), start.center(), null));
             assertTrue(order.snapshot(UUID.randomUUID(), 200, start.center(), start.center(), null));
         } finally {
             buffer.release();
