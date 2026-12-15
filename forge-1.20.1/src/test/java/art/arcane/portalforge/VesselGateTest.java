@@ -53,6 +53,70 @@ class VesselGateTest {
     }
 
     @Test
+    void complementaryCutsKeepEveryPointOnTheSameSideOfTheHandoff() {
+        var id = UUID.randomUUID();
+        var storage = new Vec3(-24_000_000, -32, 24_000_000);
+        var slice = new VesselSync.Slice(GATE.mapping(), ENTRY.normal);
+        var reverse = new VesselSync.Slice(VesselGate.between(EXIT, ENTRY).mapping(), slice.exitNormal());
+        var world = ResourceLocation.tryParse("minecraft:overworld");
+        for (int frame = -200; frame <= 200; frame++) {
+            var hull = new ClientShips.Hull(id, world, storage, body(frame * .045));
+            assertEquals(List.of(hull), hull.split(null));
+            var pieces = hull.split(slice);
+            var returned = pieces.get(1).split(reverse);
+            for (double depth : new double[]{-6, -2, 0, 2, 6}) {
+                var point = storage.add(1, .5, depth);
+                var stern = pieces.get(0).point(point);
+                var bow = pieces.get(1).point(point);
+                double distance = pieces.get(0).cut().distance(stern);
+                assertEquals(-distance, pieces.get(1).cut().distance(bow), 1e-9);
+                assertEquals(0, returned.get(1).point(point).distanceTo(stern), 1e-9);
+                assertEquals(distance, returned.get(1).cut().distance(stern), 1e-9);
+                assertEquals(0, returned.get(0).point(point).distanceTo(bow), 1e-9);
+                var normal = hull.frame().localVector(ENTRY.normal);
+                assertEquals(distance, pieces.get(0).cut().distance(hull.point(storage)) + normal.dot(point.subtract(storage)), 1e-9);
+            }
+        }
+    }
+
+    @Test
+    void clippedCrewQuadsInterpolateTexturesAndUseTheCameraRelativePlane() {
+        var view = new org.joml.Matrix4f().translate(.4f, -.01f, .6f).rotateY(.63f);
+        var camera = new Vec3(24_000_000, 105, -22_000_000);
+        var cut = new ClientShips.Cut(camera.add(.5, 1, 1), new Vec3(1, 0, 0));
+        var emitted = new ArrayList<Float>();
+        var vertex = com.mojang.blaze3d.vertex.VertexConsumer.class;
+        var target = (com.mojang.blaze3d.vertex.VertexConsumer) java.lang.reflect.Proxy.newProxyInstance(vertex.getClassLoader(),
+            new Class<?>[]{vertex}, (proxy, method, args) -> {
+                if (method.getName().equals("vertex") && args.length == 14) emitted.add((float) args[7]);
+                return null;
+            });
+        var quads = new VesselQuads(target, VesselQuads.plane(cut, camera, view));
+        for (var corner : List.of(new Vec3(0, 0, 0), new Vec3(1, 0, 0), new Vec3(1, 1, 0), new Vec3(0, 1, 0))) {
+            var point = view.transformPosition(new org.joml.Vector3f((float) corner.x, (float) corner.y, 0));
+            quads.vertex(point.x, point.y, point.z).uv((float) corner.x, (float) corner.y).endVertex();
+        }
+        assertEquals(4, emitted.size());
+        assertEquals(.5, emitted.get(0), 1e-5);
+        assertEquals(1, emitted.get(1), 1e-5);
+        assertEquals(1, emitted.get(2), 1e-5);
+        assertEquals(.5, emitted.get(3), 1e-5);
+    }
+
+    @Test
+    void wrapsOnlyChunkProgramsOnceForVanillaAndIris() {
+        for (var prefix : List.of("", "iris_")) {
+            var source = List.of("#version 150\nin vec3 " + prefix + "Position;\nuniform vec3 " + prefix + "ChunkOffset;",
+                "void main(void) { gl_Position=vec4(" + prefix + "Position + " + prefix + "ChunkOffset, 1.0); }");
+            var patched = VesselShader.withCut(source);
+            assertTrue(patched.get(0).contains("gl_ClipDistance[0] = dot(vec4(" + prefix + "Position, 1.0), opticsVesselCut)"));
+            assertSame(patched, VesselShader.withCut(patched));
+        }
+        var ordinary = List.of("in vec3 Position; void main(){ gl_Position=vec4(Position,1); }");
+        assertSame(ordinary, VesselShader.withCut(ordinary));
+    }
+
+    @Test
     void transitPacketsFenceReorderedNativeSnapshotsAndPreserveTheCut() {
         var id = UUID.randomUUID();
         var slice = new VesselSync.Slice(GATE.mapping(), ENTRY.normal);

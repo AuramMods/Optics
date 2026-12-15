@@ -48,6 +48,22 @@ public final class ClientTransit {
 
     static VesselSync.Slice slice(UUID id) { return slices.get(id); }
 
+    public static boolean replaces(UUID entity) {
+        if (slices.isEmpty()) return false;
+        var level = Minecraft.getInstance().level;
+        if (level == null) return false;
+        var dimension = level.dimension().location();
+        for (var id : slices.keySet()) {
+            var mesh = ShipTracking.mesh(id);
+            if (ClientShips.hull(mesh, dimension) == null) continue;
+            for (var actor : ClientPortalLiving.actors()) if (actor.id.equals(entity) && mesh.equals(actor.pose.dimension())) return true;
+            for (var track : ClientPortalActors.in(mesh)) if (track.current().entity().equals(entity)) return true;
+        }
+        return false;
+    }
+
+    public static boolean active() { return !slices.isEmpty(); }
+
     static void jump(VesselSync.Jump jump) {
         if (!order.accept(jump.sequence())) return;
         var game = Minecraft.getInstance();

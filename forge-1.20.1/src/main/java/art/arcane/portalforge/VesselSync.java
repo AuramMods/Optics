@@ -94,6 +94,7 @@ final class VesselSync {
     }
 
     static void unload(ServerLevel level) { cutting.remove(level); }
+    static boolean crossing(ServerLevel level, UUID id) { return cutting.getOrDefault(level, Map.of()).containsKey(id); }
     static void forget(ServerPlayer player) { sent.remove(player); }
     static void clear() { sent.clear(); cutting.clear(); }
 

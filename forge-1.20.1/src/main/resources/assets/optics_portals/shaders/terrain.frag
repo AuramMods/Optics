@@ -18,6 +18,7 @@ in vec2 lightmap;
 in vec3 worldNormal;
 in vec3 viewNormal;
 in float distanceToExit;
+in float vesselDistance;
 
 layout(location = 0) out vec4 packedTerrain;
 layout(location = 1) out vec4 specular;
@@ -38,7 +39,7 @@ vec2 encodeNormal(vec3 n) {
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    if (distanceToExit > 0.0001 || (!captureGeometry && texelFetch(owners, pixel, 0).r != viewId)) discard;
+    if (vesselDistance < 0.0 || distanceToExit > 0.0001 || (!captureGeometry && texelFetch(owners, pixel, 0).r != viewId)) discard;
     // A volume shows its destination only behind the surface where the ray enters it.
     if (depthClip) {
         ivec2 sourcePixel = captureGeometry ? ivec2(sourceCoordinates.xy + gl_FragCoord.xy * sourceCoordinates.zw) : pixel;

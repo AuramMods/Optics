@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -104,7 +105,7 @@ final class PortalContraptions {
 
     void refresh(ServerPlayer observer, List<PortalViews.Root> watched) {
         if (Api.CREATE == null || !CHANNEL.isRemotePresent(observer.connection.connection)
-            || watched.isEmpty() && !observers.containsKey(observer)) return;
+            || watched.isEmpty() && ShipTracking.scene(observer).isEmpty() && !observers.containsKey(observer)) return;
         var state = observers.computeIfAbsent(observer, ignored -> new Observer());
         var regions = new HashSet<Region>();
         var loaded = new LinkedHashMap<UUID, Entity>();
@@ -126,7 +127,7 @@ final class PortalContraptions {
         }
         var actors = new LinkedHashMap<UUID, PortalCreateCarriages.Actor>();
         var carriers = new HashMap<UUID, ResourceLocation>();
-        for (var level : areas.keySet()) {
+        for (var level : new LinkedHashSet<>(ShipTracking.scene(observer).values())) {
             for (var ship : ShipTracking.ships(observer, level)) {
                 var region = new AABB(ship.origin()).inflate(128);
                 for (var entity : level.getEntitiesOfClass(Api.CREATE.type(), region, Entity::isAlive)) {

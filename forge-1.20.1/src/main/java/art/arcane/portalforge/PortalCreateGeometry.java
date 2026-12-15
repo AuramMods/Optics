@@ -60,12 +60,12 @@ final class PortalCreateGeometry {
         List<Instance> instances = new ArrayList<>();
         for (var entry : cache.sections().entrySet()) {
             var rotors = entry.getValue().rotors();
-            var hull = ClientShips.hull(entry.getKey().dimension(), world);
-            if (hull == null && (rotors.isEmpty() || !world.equals(entry.getKey().dimension()))) continue;
+            var carrier = ClientShips.hull(entry.getKey().dimension(), world);
+            if (carrier == null && (rotors.isEmpty() || !world.equals(entry.getKey().dimension()))) continue;
             var section = SectionPos.of(entry.getKey().section());
-            if (hull != null && entry.getValue().mesh() != null) {
+            if (carrier != null && entry.getValue().mesh() != null) for (var hull : ClientShips.pieces(carrier)) {
                 var corner = hull.point(new Vec3d(section.minBlockX(), section.minBlockY(), section.minBlockZ()));
-                instances.add(new Instance(entry.getValue().mesh(), corner, 29, hull.rotation(), -1, hull.id(), null, 0, false, 0));
+                instances.add(new Instance(entry.getValue().mesh(), corner, 29, hull.rotation(), -1, hull.id(), null, 0, false, 0, hull.cut()));
             }
             var samples = ClientPortalViews.kinetics(entry.getKey());
             for (var rotor : rotors) {
@@ -79,12 +79,11 @@ final class PortalCreateGeometry {
                 var axis = rotor.state().getValue(BlockStateProperties.AXIS);
                 var rotation = new AxisAngle4f(sampled ? motion.angle(tick, partial) : 0,
                     axis.choose(1, 0, 0), axis.choose(0, 1, 0), axis.choose(0, 0, 1));
-                if (hull != null) {
-                    origin = hull.point(origin);
-                    rotation = ClientShips.axis(hull.frame().rotation().mul(new org.joml.Quaterniond().set(rotation)));
+                for (var hull : ClientShips.pieces(carrier)) {
+                    var spin = hull == null ? rotation : ClientShips.axis(hull.frame().rotation().mul(new org.joml.Quaterniond().set(rotation)));
+                    instances.add(new Instance(mesh, hull == null ? origin : hull.point(origin), ROTOR_RADIUS, spin, rotor.light(), null,
+                        rotor.state(), sampled ? motion.speed() : 0.0F, false, 0, hull == null ? null : hull.cut()));
                 }
-                instances.add(new Instance(mesh, origin, ROTOR_RADIUS, rotation, rotor.light(), null,
-                    rotor.state(), sampled ? motion.speed() : 0.0F, false, 0));
             }
         }
         UnaryOperator<PortalContraptions.Pose> inDestination = UnaryOperator.identity();
@@ -100,19 +99,20 @@ final class PortalCreateGeometry {
             var origin = pose.origin();
             instances.add(new Instance(actor.mesh, new Vec3d(origin.x, origin.y, origin.z), actor.radius,
                 new AxisAngle4f(pose.rotation()).normalize(), pose.light(), pose.entity(), null, 0,
-                actor.animated, pose.wheelAngle()));
+                actor.animated, pose.wheelAngle(), null));
         }
         for (var entry : ClientShips.ships().entrySet()) {
-            var hull = entry.getValue();
-            if (!world.equals(hull.world())) continue;
+            if (!world.equals(entry.getValue().world())) continue;
             for (var track : ClientPortalActors.in(entry.getKey())) {
                 var actor = cache.actor(track.shape());
                 if (actor == null || actor.mesh == null) continue;
                 var pose = track.interpolate(sampleTime, UnaryOperator.identity());
-                var origin = hull.point(pose.origin());
-                var rotation = hull.frame().rotation().mul(new org.joml.Quaterniond(pose.rotation()));
-                instances.add(new Instance(actor.mesh, new Vec3d(origin.x, origin.y, origin.z), actor.radius,
-                    ClientShips.axis(rotation), pose.light(), pose.entity(), null, 0, actor.animated, pose.wheelAngle()));
+                for (var hull : ClientShips.pieces(entry.getValue())) {
+                    var origin = hull.point(pose.origin());
+                    var rotation = hull.frame().rotation().mul(new org.joml.Quaterniond(pose.rotation()));
+                    instances.add(new Instance(actor.mesh, new Vec3d(origin.x, origin.y, origin.z), actor.radius,
+                        ClientShips.axis(rotation), pose.light(), pose.entity(), null, 0, actor.animated, pose.wheelAngle(), hull.cut()));
+                }
             }
         }
         return instances;
@@ -152,20 +152,21 @@ final class PortalCreateGeometry {
     private record View(ResourceLocation world, Matrix4dc frame) {}
 
     record Instance(PortalTerrainCache.GpuMesh mesh, Vec3d origin, float radius, AxisAngle4f rotation, int light,
-                    UUID entity, BlockState rotor, float speed, boolean animated, double wheelAngle) {
+                    UUID entity, BlockState rotor, float speed, boolean animated, double wheelAngle, ClientShips.Cut cut) {
         boolean intersects(FrustumIntersection frustum, Vec3d offset) {
             return frustum.testSphere((float) offset.x(), (float) offset.y(), (float) offset.z(), radius);
         }
     }
 
-    record Program(int sectionOffset, int exitPlane, int rotating, int rotor, int light, int wheel) {
+    record Program(int sectionOffset, int exitPlane, int rotating, int rotor, int light, int wheel, int cut) {
         static Program of(int id) {
             return new Program(glGetUniformLocation(id, "sectionOffset"), glGetUniformLocation(id, "exitPlane"),
                 glGetUniformLocation(id, "rotating"), glGetUniformLocation(id, "rotor"),
-                glGetUniformLocation(id, "rotorLight"), glGetUniformLocation(id, "wheel"));
+                glGetUniformLocation(id, "rotorLight"), glGetUniformLocation(id, "wheel"), glGetUniformLocation(id, "vesselCut"));
         }
 
         void draw(Instance instance, Vec3d offset) {
+            ClientShips.Cut.apply(cut, instance.cut(), instance.origin().x(), instance.origin().y(), instance.origin().z());
             var rotation = instance.rotation();
             glUniform1i(rotating, instance.light() == -1 ? 3 : instance.animated() ? 2 : 1);
             if (instance.animated()) {

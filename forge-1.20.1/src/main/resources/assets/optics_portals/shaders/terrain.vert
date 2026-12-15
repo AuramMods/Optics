@@ -17,6 +17,8 @@ uniform mat3 sourceRotation;
 uniform mat3 viewRotation;
 uniform vec3 sectionOffset;
 uniform vec4 exitPlane;
+uniform vec4 vesselCut;
+out float vesselDistance;
 uniform float renderScale;
 uniform vec2 jitter;
 uniform int rotating;
@@ -61,4 +63,5 @@ void main() {
     worldNormal = sourceRotation * modelNormal;
     viewNormal = viewRotation * modelNormal;
     distanceToExit = dot(modelPosition, exitPlane.xyz) + exitPlane.w;
+    vesselDistance = dot(modelPosition, vesselCut.xyz) + vesselCut.w;
 }

@@ -134,6 +134,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
                 try {
                     for (var draw : batch.draws()) {
                         var rotation = draw.rotation();
+                        ClientShips.Cut.apply(program.cut(), draw.cut(), path.eye().x() + draw.x(), path.eye().y() + draw.y(), path.eye().z() + draw.z());
                         glUniform4f(program.rotor(), rotation.x, rotation.y, rotation.z, rotation.angle);
                         glUniform3f(program.offset(), draw.x(), draw.y(), draw.z());
                         glUniform4f(program.exit(), (float) normal.x(), (float) normal.y(), (float) normal.z(), draw.exit());
@@ -213,17 +214,19 @@ final class BlissPortalTranslucency implements AutoCloseable {
         var normal = path.clipNormal();
         var result = new ArrayList<Draw>();
         for (var entry : meshes.entrySet()) {
-            var hull = ClientShips.hull(entry.getKey().dimension(), dimension);
-            if (hull == null && !entry.getKey().dimension().equals(dimension)) continue;
+            var carrier = ClientShips.hull(entry.getKey().dimension(), dimension);
+            if (carrier == null && !entry.getKey().dimension().equals(dimension)) continue;
             var section = SectionPos.of(entry.getKey().section());
-            var corner = new art.arcane.optics.math.Vec3d(section.minBlockX(), section.minBlockY(), section.minBlockZ());
-            if (hull != null) corner = hull.point(corner);
-            var offset = corner.subtract(path.eye());
-            float x = (float) offset.x(), y = (float) offset.y(), z = (float) offset.z();
-            if (hull == null ? !frustum.testAab(x, y, z, x + 16, y + 16, z + 16) : !frustum.testSphere(x, y, z, 29)) continue;
-            float exit = (float) corner.subtract(path.exit()).dot(normal);
-            if (hull == null ? exit + Math.min(0, 16 * normal.x()) + Math.min(0, 16 * normal.y()) + Math.min(0, 16 * normal.z()) > 0 : exit > 29) continue;
-            result.add(new Draw(entry.getValue(), x, y, z, exit, hull == null ? IDENTITY : hull.rotation()));
+            var block = new art.arcane.optics.math.Vec3d(section.minBlockX(), section.minBlockY(), section.minBlockZ());
+            for (var hull : ClientShips.pieces(carrier)) {
+                var corner = hull == null ? block : hull.point(block);
+                var offset = corner.subtract(path.eye());
+                float x = (float) offset.x(), y = (float) offset.y(), z = (float) offset.z();
+                if (hull == null ? !frustum.testAab(x, y, z, x + 16, y + 16, z + 16) : !frustum.testSphere(x, y, z, 29)) continue;
+                float exit = (float) corner.subtract(path.exit()).dot(normal);
+                if (hull == null ? exit + Math.min(0, 16 * normal.x()) + Math.min(0, 16 * normal.y()) + Math.min(0, 16 * normal.z()) > 0 : exit > 29) continue;
+                result.add(new Draw(entry.getValue(), x, y, z, exit, hull == null ? IDENTITY : hull.rotation(), hull == null ? null : hull.cut()));
+            }
         }
         return result;
     }
@@ -235,7 +238,7 @@ final class BlissPortalTranslucency implements AutoCloseable {
                 glGetUniformLocation(id, "exitPlane"), glGetUniformLocation(id, "renderScale"), glGetUniformLocation(id, "jitter"),
                 glGetUniformLocation(id, "viewId"), glGetUniformLocation(id, "lodStamp"), glGetUniformLocation(id, "mirrored"),
                 glGetUniformLocation(id, "depthProjection"), glGetUniformLocation(id, "depthClip"), glGetUniformLocation(id, "sourceCoordinates"),
-                glGetUniformLocation(id, "rotor"));
+                glGetUniformLocation(id, "rotor"), glGetUniformLocation(id, "vesselCut"));
             glUseProgram(id);
             String[] samplers = {"blockAtlas", "owners", "opaqueDepth", "lodDistances", "contexts", "entryDepth", "childSurface"};
             for (int i = 0; i < samplers.length; i++) glUniform1i(glGetUniformLocation(id, samplers[i]), i);
@@ -307,10 +310,10 @@ final class BlissPortalTranslucency implements AutoCloseable {
 
     private record View(BlissPortalMask.View aperture, BlissPortalTerrain.Destination destination, boolean hasLod, boolean capture) {}
     private static final org.joml.AxisAngle4f IDENTITY = new org.joml.AxisAngle4f();
-    private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit, org.joml.AxisAngle4f rotation) {}
+    private record Draw(PortalTerrainCache.GpuMesh mesh, float x, float y, float z, float exit, org.joml.AxisAngle4f rotation, ClientShips.Cut cut) {}
     private record Batch(View view, List<Draw> draws) {}
     private record Program(int id, int projection, int offset, int exit, int scale, int jitter, int owner, int lodStamp,
-                           int mirrored, int depthProjection, int depthClip, int sourceCoordinates, int rotor) {}
+                           int mirrored, int depthProjection, int depthClip, int sourceCoordinates, int rotor, int cut) {}
 
     private static final class DrawState implements AutoCloseable {
         private final MemoryStack stack = MemoryStack.stackPush();

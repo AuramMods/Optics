@@ -10,6 +10,8 @@ uniform mat4 destinationProjection;
 uniform vec3 sectionOffset;
 uniform vec4 rotor;
 uniform vec4 exitPlane;
+uniform vec4 vesselCut;
+out float vesselDistance;
 uniform float renderScale;
 uniform vec2 jitter;
 uniform uint viewId;
@@ -37,5 +39,6 @@ void main() {
     textureUv = uv;
     lightmap = clamp(light / 240.0, 0.0, 1.0);
     distanceToExit = dot(model, exitPlane.xyz) + exitPlane.w;
+    vesselDistance = dot(model, vesselCut.xyz) + vesselCut.w;
     surfaceMaterial = material;
 }

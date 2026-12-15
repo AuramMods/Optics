@@ -228,7 +228,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 int nearDepth = renderTargets.getDepthTexture();
                 Set<UUID> demand = new LinkedHashSet<>();
                 int draws = 0;
-                create.beginFrame(game.level.getGameTime(), game.getFrameTime(), System.nanoTime());
+                create.beginFrame(game.level.getGameTime(), game.getFrameTime(), ClientShips.sampleTime);
                 // Resolving a parent appends its children to the queue.
                 for (int index = 0; index < mask.views().size(); index++) {
                     var candidate = mask.views().get(index);
@@ -438,6 +438,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                 glEnable(GL_CULL_FACE);
                 glFrontFace(path.reversesWinding() ? GL_CW : GL_CCW);
                 bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
+                glUniform4f(terrain.geometry().cut(), 0, 0, 0, 1);
             }
             glUniform1i(terrain.geometry().rotating(), 0);
             glUniform3f(terrain.geometry().sectionOffset(), x, y, z);
@@ -456,7 +457,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
             draws += create.drawView(machinery, terrain.geometry(), path, frustum, dimension);
         }
         PortalLoadTrace.elapsed(PortalLoadTrace.Field.actorNs, actorStart);
-        if (recentlyVisible && !ClientPortalLiving.actors().isEmpty()) {
+        if (recentlyVisible && living.hasActors(dimension)) {
             long livingStart = PortalLoadTrace.start();
             bindTerrain(candidate, path, scale, jitterX, jitterY, stack);
             draws += living.draw(dimension, path.eye(), path, frustum, terrain.geometry(), cache, needsSpecularAtlas);

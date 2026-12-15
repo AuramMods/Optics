@@ -40,24 +40,37 @@ final class PortalLivingFeed {
     void refresh(ServerPlayer player, List<PortalViews.Root> watched) {
         if (!channel.isRemotePresent(player.connection.connection)) return;
         var previous = observers.getOrDefault(player, Map.of());
-        if (watched.isEmpty() && previous.isEmpty()) return;
+        var scene = ShipTracking.scene(player);
+        if (watched.isEmpty() && previous.isEmpty() && scene.isEmpty()) return;
         var next = new LinkedHashMap<UUID, Known>();
         var server = player.serverLevel().getServer();
         long now = server.overworld().getGameTime();
-        var regions = new HashSet<PortalSection.Key>();
+        record Region(net.minecraft.server.level.ServerLevel world, Vec3 center, UUID vessel) {}
+        var regions = new LinkedHashMap<PortalSection.Key, Region>();
+        scene.forEach((id, world) -> {
+            if (!VesselSync.crossing(world, id)) return;
+            var ship = art.arcane.portalforge.api.PortalShips.get(world, id);
+            if (ship != null) regions.put(new PortalSection.Key(ShipTracking.mesh(id), 0), new Region(world, ship.current().center(), id));
+        });
         for (var view : watched) {
             var dim = view.target().opening().dimension();
             var pos = view.destinationBlock(now);
-            if (!regions.add(new PortalSection.Key(dim, net.minecraft.core.SectionPos.asLong(pos)))) continue;
             var world = server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
             if (world == null) continue;
-            var center = Vec3.atCenterOf(pos);
-            var bounds = new AABB(center, center).inflate(32);
+            regions.putIfAbsent(new PortalSection.Key(dim, net.minecraft.core.SectionPos.asLong(pos)), new Region(world, Vec3.atCenterOf(pos), null));
+        }
+        for (var region : regions.values()) {
+            var world = region.world();
+            var dim = world.dimension().location();
+            var center = region.center();
+            var bounds = new AABB(center, center).inflate(region.vessel() == null ? 32 : 96);
             var nearby = world.getEntitiesOfClass(LivingEntity.class, bounds,
                 e -> e.isAlive() && !e.isSpectator() && !e.isInvisibleTo(player) && e.broadcastToPlayer(player));
             nearby.sort(Comparator.comparingDouble(e -> e.distanceToSqr(center)));
             for (var entity : nearby) {
                 if (next.containsKey(entity.getUUID())) continue;
+                var carrier = ShipTracking.aboard(player, entity);
+                if (region.vessel() != null && (carrier == null || !carrier.id().equals(region.vessel()))) continue;
                 var appearance = appearances.get(entity);
                 if (appearance == null || now - appearance.tick() >= 4) {
                     byte[] bytes = encodeAppearance(entity);
@@ -69,7 +82,6 @@ final class PortalLivingFeed {
                 if (appearance.bytes() == null) continue;
                 var position = entity.blockPosition();
                 int light = world.getBrightness(LightLayer.BLOCK, position) + 16 * world.getBrightness(LightLayer.SKY, position);
-                var carrier = ShipTracking.aboard(player, entity);
                 var location = carrier == null ? entity.position() : carrier.current().local(entity.position());
                 var pose = new Pose(carrier == null ? dim : ShipTracking.mesh(carrier.id()), entity.getId(), location, entity.getYRot(), entity.getXRot(), entity.yBodyRot,
                     entity.yHeadRot, entity.walkAnimation.speed(), light);

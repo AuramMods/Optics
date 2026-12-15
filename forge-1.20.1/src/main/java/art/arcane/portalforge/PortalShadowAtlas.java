@@ -228,6 +228,7 @@ final class PortalShadowAtlas implements AutoCloseable {
         try {
             clearAndBindCasters(tile, stack);
             glUniform1i(casterGeometry.rotating(), 0);
+            glUniform4f(casterGeometry.cut(), 0, 0, 0, 1);
             var anchor = tile.region.anchor();
             for (var entry : cache.sections().entrySet()) {
                 var mesh = entry.getValue().mesh();

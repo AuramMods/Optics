@@ -19,6 +19,7 @@ in vec4 vertexTint;
 in vec2 textureUv;
 in vec2 lightmap;
 in float distanceToExit;
+in float vesselDistance;
 flat in uint surfaceMaterial;
 
 layout(location = 0) out vec4 opticalDepth;
@@ -54,7 +55,7 @@ void main() {
         return;
     }
     ivec2 pixel = ivec2(sourceCoordinates.xy + gl_FragCoord.xy * sourceCoordinates.zw);
-    if (distanceToExit > 0.0001) discard;
+    if (vesselDistance < 0.0 || distanceToExit > 0.0001) discard;
     if (depthClip && gl_FragCoord.z <= texelFetch(entryDepth, pixel, 0).r + 2.0 / 16777215.0) discard;
     int view = int(viewId);
     int winner = int(texelFetch(owners, pixel, 0).r);

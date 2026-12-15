@@ -2,7 +2,8 @@
 
 uniform sampler2D blockAtlas;
 in vec2 textureUv;
+in float vesselDistance;
 
 void main() {
-    if (texture(blockAtlas, textureUv).a < 0.1) discard;
+    if (vesselDistance < 0.0 || texture(blockAtlas, textureUv).a < 0.1) discard;
 }

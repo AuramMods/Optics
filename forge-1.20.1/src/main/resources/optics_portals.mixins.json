@@ -11,6 +11,11 @@
   ],
   "client": [
     "SableSnapshotMixin",
+    "SableHullMixin",
+    "SableDetailsMixin",
+    "SableSingleMixin",
+    "VesselEntityMixin",
+    "VesselShaderMixin",
     "AsyncPortalParticlesMixin",
     "DetachedRiftRendererMixin",
     "EntranceRiftRendererMixin",
