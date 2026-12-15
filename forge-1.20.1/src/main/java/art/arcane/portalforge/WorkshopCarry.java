@@ -79,6 +79,10 @@ final class WorkshopCarry {
         return g!=null && g.portal.equals(portal);
     }
 
+    boolean holding(UUID portal) {
+        return grips.values().stream().anyMatch(grip -> grip.portal.equals(portal));
+    }
+
     boolean place(ServerPlayer p) {
         if (!grips.containsKey(p.getUUID())) return false;
         tick(p);
