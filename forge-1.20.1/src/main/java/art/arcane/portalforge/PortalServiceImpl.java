@@ -56,10 +56,17 @@ public final class PortalServiceImpl implements PortalService {
     public AuthoredPortal createAuthored(String name, AuthoredPortal.Kind kind, PortalBlueprint blueprint, boolean traversal, PortalEdge edge) {
         var cells = blueprint.markers();
         var level = server.getLevel(cells.dimension());
-        if (level == null || !level.isInWorldBounds(cells.origin()) || !level.isInWorldBounds(cells.farCorner())
+        if (level == null) throw new IllegalArgumentException("Unknown selection dimension.");
+        var ship = art.arcane.portalforge.api.PortalShips.containing(level, cells.origin());
+        art.arcane.portalforge.api.PortalMount mount = null;
+        if (ship != null) {
+            mount = ShipAnchors.support(level, blueprint, ship);
+            blueprint = ShipAnchors.local(blueprint, ship);
+        } else if (art.arcane.portalforge.api.PortalShips.inStorage(level, cells.origin())
+            || !level.isInWorldBounds(cells.origin()) || !level.isInWorldBounds(cells.farCorner())
             || !level.getWorldBorder().isWithinBounds(cells.origin()) || !level.getWorldBorder().isWithinBounds(cells.farCorner()))
             throw new IllegalArgumentException("The selection is outside the world.");
-        var portal = new AuthoredPortal(UUID.randomUUID(), name, kind, blueprint, traversal, edge, null, null, 1, art.arcane.portalforge.api.WorkshopPose.atMarkers(blueprint));
+        var portal = new AuthoredPortal(UUID.randomUUID(), name, kind, blueprint, traversal, edge, null, null, 1, art.arcane.portalforge.api.WorkshopPose.atMarkers(blueprint), mount);
         store().putAuthored(portal);
         MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Created(server,portal));
         return portal;
@@ -118,7 +125,9 @@ public final class PortalServiceImpl implements PortalService {
         var portal = findAuthored(id).orElseThrow(() -> new IllegalArgumentException("Portal removed."));
         if (!portal.pose().dimension().equals(builder.level().dimension()))
             throw new IllegalArgumentException("Pick up the portal in its current dimension.");
-        OpticsPortals.workshop().carry.pickUp(builder,portal);
+        var live = ShipAnchors.sample(portal, ShipAnchors.server(server));
+        if (live == null) throw new IllegalArgumentException("The ship is not loaded.");
+        OpticsPortals.workshop().carry.pickUp(builder,live);
     }
 
     @Override public boolean placeHeld(ServerPlayer builder) {
@@ -137,7 +146,7 @@ public final class PortalServiceImpl implements PortalService {
         var pos = BlockPos.containing(pose.center());
         if (level == null || !level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos))
             throw new IllegalArgumentException("Portal center outside the world.");
-        var next = p.placed(pose);
+        var next = p.mount() == null ? p.placed(pose) : p.anchored(pose, null);
         store().putAuthored(next);
         MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Changed(server,next));
         return next;
@@ -260,9 +269,11 @@ public final class PortalServiceImpl implements PortalService {
             || pair.second() != null && near(pair.second(), dimension, point, squared)).map(PortalServiceImpl::info).toList();
     }
 
-    private static boolean near(PortalPair.End end, ResourceKey<Level> dimension, Vec3 point, double squared) {
+    private boolean near(PortalPair.End end, ResourceKey<Level> dimension, Vec3 point, double squared) {
         if (!end.opening().dimension().equals(dimension.location())) return false;
-        var center = PortalPose.of(end.opening(), PortalPlacement.IDENTITY).anchorCenter;
+        var live = ShipAnchors.sample(end, ShipAnchors.server(server));
+        if (live == null) return false;
+        var center = PortalPose.of(live, PortalStore.time(server)).center;
         return point.distanceToSqr(center.x, center.y, center.z) <= squared;
     }
 
@@ -275,7 +286,8 @@ public final class PortalServiceImpl implements PortalService {
         Vec3 eye = player.getEyePosition();
         Vec3 end = eye.add(player.getLookAngle().scale(player.getBlockReach()));
         var level = player.serverLevel();
-        Vec3 hit = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).getLocation();
+        Vec3 hit = art.arcane.portalforge.api.PortalShips.hitPoint(level,
+            level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)), 1);
         var server = level.getServer();
         var crossing = PortalStore.get(server).firstCrossing(player, PortalStore.time(server),
             new Vec3d(eye.x, eye.y, eye.z), new Vec3d(hit.x, hit.y, hit.z), null, null, true);
@@ -339,7 +351,11 @@ public final class PortalServiceImpl implements PortalService {
         var state = level.getBlockState(position);
         if (state.isAir()) throw new IllegalArgumentException("Choose a block to host the portal.");
         var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        var next = PortalPair.End.onFace(endpoint, dimension.location(), position, new PortalHostFace(block, face));
+        var ship = art.arcane.portalforge.api.PortalShips.containing(level, position);
+        if (ship == null && art.arcane.portalforge.api.PortalShips.inStorage(level, position))
+            throw new IllegalArgumentException("Choose a loaded ship.");
+        var next = PortalPair.End.onFace(endpoint, dimension.location(), ship == null ? position : ship.local(position),
+            new PortalHostFace(block, face)).mounted(ship == null ? null : ship.mount(position));
         return change(pair, () -> store().reanchor(server, pair, next));
     }
 

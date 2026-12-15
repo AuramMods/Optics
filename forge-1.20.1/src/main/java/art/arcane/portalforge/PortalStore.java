@@ -32,11 +32,16 @@ final class PortalStore extends SavedData {
     private final Map<UUID, PortalPair> pairs = new LinkedHashMap<>();
     private final Map<UUID, UUID> firstBySecond = new LinkedHashMap<>();
     private final Map<ResourceLocation, Set<UUID>> placed = new LinkedHashMap<>();
+    private final Map<ResourceLocation, Set<UUID>> mounted = new LinkedHashMap<>();
     private final Map<UUID, VolumePortal> volumes = new LinkedHashMap<>();
     private final PortalRegistry<ResourceLocation> registry = new PortalRegistry<>();
     private final Map<UUID, AuthoredPortal> authored = new LinkedHashMap<>();
 
     boolean hasAuthored() { return !authored.isEmpty(); }
+
+    Set<UUID> mounted(ResourceLocation dimension) { return mounted.getOrDefault(dimension, Set.of()); }
+
+    boolean hasMounts() { return !mounted.isEmpty() || authored.values().stream().anyMatch(portal -> portal.mount() != null); }
 
     AuthoredPortal authored(UUID id) { return authored.get(id); }
 
@@ -105,6 +110,8 @@ final class PortalStore extends SavedData {
     }
 
     PortalPair create(MinecraftServer server, PortalPair.Opening first, PortalPair.Opening second, PortalAppearance appearance) {
+        first = ShipAnchors.capture(server, first);
+        second = ShipAnchors.capture(server, second);
         validateOpening(server, first);
         validateOpening(server, second);
         PortalPair pair = PortalPair.create(first, second, appearance);
@@ -114,6 +121,7 @@ final class PortalStore extends SavedData {
     }
 
     PortalPair createMirror(MinecraftServer server, PortalPair.Opening opening, PortalAppearance appearance) {
+        opening = ShipAnchors.capture(server, opening);
         validateOpening(server, opening);
         PortalPair pair = PortalPair.mirror(opening, appearance);
         add(pair);
@@ -123,6 +131,10 @@ final class PortalStore extends SavedData {
 
     static void validateOpening(MinecraftServer server, PortalPair.Opening opening) {
         ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, opening.dimension()));
+        if (level != null && opening.mount() != null) {
+            ShipAnchors.validate(level, opening);
+            return;
+        }
         if (level == null || !level.isInWorldBounds(opening.origin()) || !level.isInWorldBounds(opening.farCorner())
             || !level.getWorldBorder().isWithinBounds(opening.origin())
             || !level.getWorldBorder().isWithinBounds(opening.farCorner())) {
@@ -165,11 +177,15 @@ final class PortalStore extends SavedData {
     }
 
     private void track(PortalPair.End end) {
-        if (end.motion().isRest()) return;
+        if (end.opening().mount() != null)
+            mounted.computeIfAbsent(end.opening().dimension(), ignored -> new LinkedHashSet<>()).add(end.id());
+        if (end.motion().isRest() && end.opening().mount() == null) return;
         placed.computeIfAbsent(end.opening().dimension(), ignored -> new LinkedHashSet<>()).add(end.id());
     }
 
     private void untrack(PortalPair.End end) {
+        var hosts = mounted.get(end.opening().dimension());
+        if (hosts != null && hosts.remove(end.id()) && hosts.isEmpty()) mounted.remove(end.opening().dimension());
         var ids = placed.get(end.opening().dimension());
         if (ids != null && ids.remove(end.id()) && ids.isEmpty()) placed.remove(end.opening().dimension());
     }
@@ -197,7 +213,7 @@ final class PortalStore extends SavedData {
     }
 
     PortalPair move(MinecraftServer server, PortalPair pair, UUID endpoint, PortalPair.Opening opening, PortalMotion motion) {
-        return reanchor(server, pair, new PortalPair.End(endpoint, opening, motion));
+        return reanchor(server, pair, new PortalPair.End(endpoint, ShipAnchors.capture(server, opening), motion));
     }
 
     PortalPair reanchor(MinecraftServer server, PortalPair pair, PortalPair.End replacement) {
@@ -305,6 +321,7 @@ final class PortalStore extends SavedData {
         var dimension = player.serverLevel().dimension().location();
         boolean posed = PortalViews.supportsPoses(player);
         var movable = placed.getOrDefault(dimension, Set.of());
+        var frames = ShipAnchors.server(player.server);
         Hit best = null;
         var fixed = new ArrayList<PortalCrossing>();
         registry.crossings(dimension, start, end, velocity, look, fixed);
@@ -313,6 +330,8 @@ final class PortalStore extends SavedData {
             var pair = find(id);
             if (movable.contains(id) || !includeMirrors && (pair.mirror() || pair.faceBound())) continue;
             if (!posed && (pair.mirror() || !pair.target(id).motion().isRest())) continue;
+            if (pair.target(id).opening().mount() != null && (!PortalViews.supportsShips(player)
+                || ShipAnchors.sample(pair.target(id), frames) == null)) continue;
             best = new Hit(pair, pair.end(id), PortalPose.of(pair.end(id), time), crossing);
             break;
         }
@@ -320,7 +339,9 @@ final class PortalStore extends SavedData {
         for (var id : movable) {
             var pair = find(id);
             if (!includeMirrors && (pair.mirror() || pair.faceBound())) continue;
-            var endpoint = pair.end(id);
+            if (link(id).mounted() && (!PortalViews.supportsShips(player) || ShipAnchors.sample(pair.target(id), frames) == null)) continue;
+            var endpoint = ShipAnchors.sample(pair.end(id), frames);
+            if (endpoint == null) continue;
             var pose = PortalPose.of(endpoint, time);
             var unplace = pose.unplace();
             var crossing = registry.get(id).crossing(point(unplace, start), point(unplace, end),

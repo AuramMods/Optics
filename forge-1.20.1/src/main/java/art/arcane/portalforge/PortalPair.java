@@ -134,7 +134,17 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
         }
     }
 
-    record End(UUID id, Opening opening, PortalMotion motion, PortalHostFace host) {
+    record End(UUID id, Opening opening, PortalMotion motion, PortalHostFace host, art.arcane.portalforge.api.PortalFrame frame) {
+        End(UUID id, Opening opening, PortalMotion motion, PortalHostFace host) {
+            this(id, opening, motion, host, null);
+        }
+
+        End mounted(PortalMount mount) {
+            if (mount == null) return this;
+            return new End(id, new Opening(opening.dimension(), opening.origin(), opening.facing(), opening.width(),
+                opening.height(), mount), motion, host);
+        }
+
         End(UUID id, Opening opening, PortalMotion motion) {
             this(id, opening, motion, null);
         }
@@ -163,6 +173,10 @@ record PortalPair(End first, End second, PortalAppearance appearance) {
 
         /** Block used to request scene data. Rotating around the pivot does not move the requested region. */
         BlockPos sceneBlock(double tick) {
+            if (frame != null) {
+                var center = PortalPose.of(this, tick).center;
+                return BlockPos.containing(center.x, center.y, center.z);
+            }
             if (motion.isRest()) return opening.origin();
             var pose = motion.at(tick);
             return opening.origin().offset(net.minecraft.util.Mth.floor(0.5 + pose.x()),

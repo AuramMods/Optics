@@ -51,7 +51,8 @@ public final class PortalTraversal {
         var crossing = hit.crossing();
         var entry = hit.pose();
         if (!fits(crossing.portal().planeShape(), crossing.column(), crossing.row(), entry, halfWidth, halfHeight)) return;
-        var exitEnd = hit.pair().target(hit.endpoint().id());
+        var exitEnd = ShipAnchors.sample(hit.pair().target(hit.endpoint().id()), ShipAnchors.server(server));
+        if (exitEnd == null) return;
         var exit = store.registry().get(exitEnd.id());
         var target = server.getLevel(ResourceKey.create(Registries.DIMENSION, exitEnd.opening().dimension()));
         if (target == null) return;

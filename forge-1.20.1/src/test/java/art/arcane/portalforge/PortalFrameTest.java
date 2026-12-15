@@ -38,6 +38,58 @@ class PortalFrameTest {
     }
 
     @Test
+    void wireCarriesAnchorsButNeverSampledMovement() {
+        var root = new PortalViews.Root(BASE, CABIN, true);
+        assertFalse(PortalViews.Format.WORKSHOP.accepts(root));
+        assertTrue(PortalViews.Format.SHIP.accepts(root));
+        assertNull(ShipAnchors.sample(root, (dimension, id) -> null));
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            for (int tick = 0; tick < 120; tick++) {
+                var frame = flight(tick);
+                var view = ShipAnchors.sample(root, (dimension, id) -> frame);
+                assertSame(frame, view.target().frame());
+                assertSame(BASE, view.source());
+                PortalViews.Snapshot.writeLink(buffer, view, PortalViews.Format.SHIP);
+                assertEquals(root, PortalViews.Snapshot.readLink(buffer, PortalViews.Format.SHIP));
+                assertEquals(0, buffer.readableBytes());
+            }
+            var fixed = new PortalViews.Root(BASE, end(new BlockPos(3, 99, 0), null), false);
+            for (var format : PortalViews.Format.values()) {
+                if (!format.accepts(fixed)) continue;
+                PortalViews.Snapshot.writeLink(buffer, fixed, format);
+                assertEquals(fixed, PortalViews.Snapshot.readLink(buffer, format));
+                assertEquals(0, buffer.readableBytes());
+            }
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
+    void splitAndDisassemblyRemapSupportAndPoseTogether() {
+        var old = new art.arcane.portalforge.api.PortalShips.Ship(MOUNT.vessel(), new BlockPos(24000000, 0, -23000000),
+            flight(0), flight(1));
+        var support = old.storage(MOUNT.support());
+        var destination = new BlockPos(23, 44, 51);
+        for (var rotation : net.minecraft.world.level.block.Rotation.values()) {
+            var event = new art.arcane.portalforge.api.PortalShipMove(null, java.util.Set.of(support),
+                pos -> pos.subtract(support).rotate(rotation).offset(destination), rotation);
+            var next = ShipAnchors.remap(event, CABIN, old, null, destination);
+            assertNull(next.opening().mount());
+            assertEquals(CABIN.id(), next.id());
+            var before = PortalPose.of(CABIN, 0);
+            var after = PortalPose.of(next, 0);
+            var center = event.point(support, old.storage(new Vec3(before.center.x, before.center.y, before.center.z)));
+            assertTrue(after.center.distance(center.x, center.y, center.z) < 1e-7);
+            assertTrue(event.orientation().transform(new Vector3d(before.normal)).distance(after.normal) < 1e-8);
+            var newHost = new art.arcane.portalforge.api.PortalShips.Ship(UUID.randomUUID(), destination, flight(0), flight(1));
+            var split = ShipAnchors.remap(event, CABIN, old, newHost, destination);
+            assertEquals(new PortalMount(newHost.id(), BlockPos.ZERO), split.opening().mount());
+        }
+    }
+
+    @Test
     void cabinIsStableButTheTerrainMovesAndTheEyeHasParallax() {
         var eye = new Vec3(116, 66, 984);
         var reference = link(BASE, null, CABIN, null).point(eye.x, eye.y, eye.z);

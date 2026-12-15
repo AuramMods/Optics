@@ -20,14 +20,20 @@ final class WorkshopTraversal {
         var recent = player.getPersistentData().getCompound("OpticsArrival");
         var grace = recent.getLong("until") >= player.server.overworld().getGameTime() && recent.hasUUID("exit") ? recent.getUUID("exit") : null;
         Hit best = null;
+        var frames = ShipAnchors.server(player.server);
         for (var p : store.authored()) {
             if (OpticsPortals.workshop().carry.holding(player,p.id()) || p.peer()==null || !p.traversal() || p.id().equals(grace) || !p.pose().dimension().equals(player.level().dimension())) continue;
             var b = p.blueprint();
+            p = ShipAnchors.sample(p, frames);
+            if (p == null) continue;
             var a = p.pose().localPoint(b,start);
             var z = p.pose().localPoint(b,end);
             var hit = BlueprintIntersection.first(b,a,z);
             if (hit == null || hit.fraction() >= limit || !b.planar() && hit.normal().dot(z.subtract(a)) >= 0) continue;
             var exit = store.authored(p.peer());
+            if (exit == null) continue;
+            if ((p.mount() != null || exit.mount() != null) && !PortalViews.supportsShips(player)) continue;
+            exit = ShipAnchors.sample(exit, frames);
             if (exit == null) continue;
             limit=hit.fraction();
             best=new Hit(p,exit,hit);

@@ -75,6 +75,8 @@ public final class OpticsPortals {
             }
         });
         var forgeBus = MinecraftForge.EVENT_BUS;
+        forgeBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ShipAnchors::moved);
+        forgeBus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ShipAnchors::removed);
         views.registerSectionEvents(forgeBus);
         forgeBus.addListener((RegisterCommandsEvent event) -> AUTHORING.register(event.getDispatcher()));
         forgeBus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
@@ -119,6 +121,7 @@ public final class OpticsPortals {
         });
         forgeBus.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {
+                ShipAnchors.maintain(event.getServer());
                 views.tick(!event.haveTime());
                 if (event.getServer().getTickCount() % 20 == 0) PortalServiceImpl.refreshLiveVolumes(event.getServer());
             }

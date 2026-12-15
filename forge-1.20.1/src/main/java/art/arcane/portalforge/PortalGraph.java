@@ -48,6 +48,7 @@ final class PortalGraph {
         registerSnapshot(posedViews, 1, Format.POSED);
         registerSnapshot(PortalViews.HOST_VIEWS, 1, Format.HOST);
         registerSnapshot(PortalViews.WORKSHOP_VIEWS, 1, Format.WORKSHOP);
+        registerSnapshot(PortalViews.SHIP_VIEWS, 1, Format.SHIP);
         CHANNEL.messageBuilder(Demand.class, 1, NetworkDirection.PLAY_TO_SERVER)
             .encoder(Demand::write)
             .decoder(Demand::read)
@@ -74,7 +75,8 @@ final class PortalGraph {
         CHANNEL.sendToServer(new Demand(revision, sources));
     }
 
-    List<PortalViews.Root> refresh(ServerPlayer player, PortalStore store, List<PortalViews.Root> roots, Format format) {
+    List<PortalViews.Root> refresh(ServerPlayer player, PortalStore store, List<PortalViews.Root> roots, Format format,
+                                   ShipAnchors.Frames frames) {
         if (roots.isEmpty() && !observers.containsKey(player)) {
             return roots;
         }
@@ -89,7 +91,8 @@ final class PortalGraph {
         var dimension = player.serverLevel().dimension().location();
         if (roots.isEmpty() && observer.snapshot != null && observer.snapshot.dimension().equals(dimension)
             && observer.snapshot.links().isEmpty() && observer.accepted.isEmpty()) return roots;
-        if (observer.resolvedStore == storeRevision && observer.snapshot != null
+        boolean moving = store.hasMounts();
+        if (!moving && observer.resolvedStore == storeRevision && observer.snapshot != null
             && observer.snapshot.dimension().equals(dimension) && observer.roots.equals(roots)
             && observer.resolvedDemand.equals(observer.demand)) return observer.accepted;
 
@@ -105,8 +108,12 @@ final class PortalGraph {
             accepted.put(next.source().id(), next);
             if (next.inactive() || DimensionalRifts.isView(next)) continue;
             var exit = next.target();
-            var links = neighborhoods.computeIfAbsent(new Neighborhood(exit.id(), format == Format.WORKSHOP), ignored -> PortalViews.nearby(store,
-                exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS, format == Format.WORKSHOP));
+            var live = ShipAnchors.sample(next, frames);
+            if (live == null) continue;
+            var links = moving ? PortalViews.nearby(store, exit.opening().dimension(),
+                Vec3.atCenterOf(live.destinationBlock(player.level().getGameTime())), PortalViews.MAX_ROOTS, format.workshop(), frames)
+                : neighborhoods.computeIfAbsent(new Neighborhood(exit.id(), format.workshop()), ignored -> PortalViews.nearby(store,
+                    exit.opening().dimension(), Vec3.atCenterOf(exit.opening().origin()), PortalViews.MAX_ROOTS, format.workshop(), frames));
             for (var link : links) {
                 UUID source = link.source().id();
                 if (source.equals(exit.id()) || !format.accepts(link)) continue;
@@ -119,9 +126,10 @@ final class PortalGraph {
             || !observer.snapshot.links().equals(links)) {
             var before = observer.snapshot;
             observer.snapshot = new Snapshot(++revision, dimension, links);
-            boolean delta = format == Format.WORKSHOP && before != null && before.dimension().equals(dimension)
+            boolean delta = format.workshop() && before != null && before.dimension().equals(dimension)
+                && links.stream().noneMatch(PortalViews.Root::mounted) && before.links().stream().noneMatch(PortalViews.Root::mounted)
                 && WorkshopMotionFeed.send(player,dimension,revision,before.links(),links);
-            if (!delta) (format == Format.WORKSHOP ? PortalViews.WORKSHOP_VIEWS : format == Format.HOST ? PortalViews.HOST_VIEWS : format.posed() ? posedViews : CHANNEL).send(PacketDistributor.PLAYER.with(() -> player), observer.snapshot);
+            if (!delta) (format == Format.SHIP ? PortalViews.SHIP_VIEWS : format == Format.WORKSHOP ? PortalViews.WORKSHOP_VIEWS : format == Format.HOST ? PortalViews.HOST_VIEWS : format.posed() ? posedViews : CHANNEL).send(PacketDistributor.PLAYER.with(() -> player), observer.snapshot);
         }
         observer.roots = List.copyOf(roots);
         observer.resolvedStore = storeRevision;

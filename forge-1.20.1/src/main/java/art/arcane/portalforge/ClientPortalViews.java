@@ -1,6 +1,9 @@
 package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.PortalStyleState;
+import art.arcane.portalforge.api.PortalShips;
+import art.arcane.portalforge.api.PortalFrame;
+import net.minecraftforge.event.TickEvent;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
@@ -35,11 +38,15 @@ public final class ClientPortalViews {
     private static PortalGraph.Snapshot graph;
     private record MeshTarget(ResourceLocation dimension,SectionPos section,PortalPair.End animated) {
         static MeshTarget of(PortalViews.Root root) {
-            if (root.workshop()!=null) return new MeshTarget(root.target().opening().dimension(),
+            if (root.workshop()!=null && !root.mounted()) return new MeshTarget(root.target().opening().dimension(),
                 SectionPos.of(root.destinationBlock(0)),null);
             return new MeshTarget(root.target().opening().dimension(),null,root.target());
         }
-        SectionPos center() { return animated==null ? section : SectionPos.of(animated.sceneBlock(animationTime())); }
+        SectionPos center() {
+            if (animated == null) return section;
+            var end = ShipAnchors.sample(animated, ClientPortalViews::frame);
+            return end == null ? null : SectionPos.of(end.sceneBlock(animationTime()));
+        }
     }
     private static Map<UUID, MeshTarget> targets = Map.of();
     private static Map<ResourceLocation, List<PortalViews.Root>> links = Map.of();
@@ -153,12 +160,29 @@ public final class ClientPortalViews {
     }
 
     static List<PortalViews.Root> roots(ResourceLocation dimension) {
-        return snapshot != null && snapshot.dimension().equals(dimension) ? snapshot.roots() : List.of();
+        return snapshot != null && snapshot.dimension().equals(dimension) ? sampled(snapshot.roots()) : List.of();
     }
 
     static List<PortalViews.Root> links(ResourceLocation dimension) {
         return graph == null || snapshot == null || !graph.dimension().equals(snapshot.dimension())
-            ? List.of() : links.getOrDefault(dimension, List.of());
+            ? List.of() : sampled(links.getOrDefault(dimension, List.of()));
+    }
+
+    @SubscribeEvent
+    public static void beginFrame(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) PortalShips.beginRenderFrame();
+    }
+
+    static PortalFrame frame(ResourceLocation dimension, UUID id) {
+        var game = Minecraft.getInstance();
+        if (game.level == null || !game.level.dimension().location().equals(dimension)) return null;
+        return PortalShips.render(game.level, id, game.getFrameTime());
+    }
+
+    private static List<PortalViews.Root> sampled(List<PortalViews.Root> roots) {
+        if (roots.stream().noneMatch(PortalViews.Root::mounted)) return roots;
+        return roots.stream().map(root -> ShipAnchors.sample(root, ClientPortalViews::frame))
+            .filter(java.util.Objects::nonNull).toList();
     }
 
     static PortalAppearance appearance(PortalViews.Root root) {
@@ -292,6 +316,7 @@ public final class ClientPortalViews {
                 continue;
             }
             var center = end.center();
+            if (center == null) continue;
             int dx = Math.abs(section.x() - center.x());
             int dy = Math.abs(section.y() - center.y());
             int dz = Math.abs(section.z() - center.z());
@@ -343,6 +368,7 @@ public final class ClientPortalViews {
     }
 
     private static void reset() {
+        PortalShips.beginRenderFrame();
         recentCameraRoots.clear(); reportedLevel=null; reportedRoots=List.of(); checkedTick=Integer.MIN_VALUE;
         captureGeneration++;
         snapshot = null;

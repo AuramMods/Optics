@@ -43,7 +43,7 @@ final class PortalPose {
     }
 
     static PortalPose of(PortalPair.End end, double tick) {
-        return of(end.opening(), end.motion().at(tick));
+        return of(end, tick, end.frame());
     }
 
     private PortalPose(PortalPose local, PortalFrame frame) {
@@ -60,7 +60,7 @@ final class PortalPose {
     }
 
     static PortalPose of(PortalPair.End end, double tick, PortalFrame frame) {
-        var local = of(end, tick);
+        var local = of(end.opening(), end.motion().at(tick));
         return frame == null ? local : new PortalPose(local, frame);
     }
 
