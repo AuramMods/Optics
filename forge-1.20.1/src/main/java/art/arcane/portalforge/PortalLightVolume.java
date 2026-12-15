@@ -38,7 +38,18 @@ final class PortalLightVolume implements AutoCloseable {
     private int paletteProgram;
     private int layerUniform;
     private int scan;
+    private final short[] converted = new short[ViewStreamLimits.BRICK_CELLS];
     private boolean unavailable;
+
+    void resetRegions() {
+        Arrays.fill(regions, null);
+    }
+
+    void dropped(PortalSection.Key key) {
+        for (var region : regions) {
+            if (region != null && region.keys[13].equals(key)) regions[region.slot] = null;
+        }
+    }
 
     Region request(BlissPortalMask.View view, int frame) {
         if (unavailable) return null;
@@ -67,7 +78,7 @@ final class PortalLightVolume implements AutoCloseable {
             var region = regions[slot];
             if (region == null || region.lastVisible != frame) continue;
             long generation = ClientPortalViews.sectionGeneration();
-            if (region.remaining == 0 && region.generation == generation) continue;
+            if (region.remaining == 0 && region.generation == generation && region.uploads.next() < 0) continue;
             try {
                 if (materials == 0) {
                     PortalFrameBudget.FRAME.run(PortalFrameBudget.Work.LIGHT, this::initialize);
@@ -152,14 +163,27 @@ final class PortalLightVolume implements AutoCloseable {
     private void updateRegion(Region region, long generation) {
         int layer = region.slot * SIDE;
         if (!region.initialized) {
-            glClearTexSubImage(light, 0, 0, 0, layer, SIDE, SIDE, SIDE, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
-            region.initialized = true;
+            if (!PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.LIGHT, 0)) return;
+            try (var stack = MemoryStack.stackPush()) {
+                glClearTexSubImage(light, 0, 0, 0, layer, SIDE, SIDE, SIDE, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                glClearTexSubImage(materials, 0, 0, 0, layer, SIDE, SIDE, SIDE, GL_RED_INTEGER, GL_UNSIGNED_SHORT,
+                    stack.shorts((short) SOLID));
+                region.initialized = true;
+            } finally {
+                PortalFrameBudget.FRAME.finish();
+            }
         }
-        if (region.generation != generation) {
-            uploadChanges(region, layer);
-            region.generation = generation;
+        if (region.observed != generation) {
+            for (int index = 0; index < region.keys.length; index++) {
+                var section = ClientPortalViews.section(region.keys[index]);
+                region.uploads.set(index, section == null ? null : section.brick());
+            }
+            region.observed = generation;
         }
-        if (region.remaining == 0) return;
+        if (region.uploads.next() >= 0) uploadChanges(region, layer);
+        if (region.uploads.next() >= 0) return;
+        region.generation = generation;
+        if (region.remaining == 0 || !PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.PROPAGATE, 0)) return;
         var saved = new ComputeState();
         try {
             glUseProgram(transport);
@@ -177,8 +201,12 @@ final class PortalLightVolume implements AutoCloseable {
             region.remaining -= 2;
             PortalLoadTrace.add(PortalLoadTrace.Field.steps, 2);
             region.ready |= region.remaining <= PROPAGATION_STEPS - FIRST_VISIBLE_STEPS;
+            if (region.remaining == 0) PortalFrameCache.refreshViews(root ->
+                root.target().opening().dimension().equals(region.dimension)
+                    && SectionPos.asLong(root.destinationBlock(ClientPortalViews.animationTime())) == region.keys[13].section());
         } finally {
             saved.restore();
+            PortalFrameBudget.FRAME.finish();
         }
     }
 
@@ -205,40 +233,30 @@ final class PortalLightVolume implements AutoCloseable {
         try (var stack = MemoryStack.stackPush()) {
             var cells = stack.mallocShort(ViewStreamLimits.BRICK_CELLS);
             var materialIds = WorldRenderingSettings.INSTANCE.getBlockStateIds();
-            for (int z = 0; z < 3; z++) {
-                for (int y = 0; y < 3; y++) {
-                    for (int x = 0; x < 3; x++) {
-                        int index = x + 3 * y + 9 * z;
-                        long position = SectionPos.asLong(region.origin.x() + x, region.origin.y() + y, region.origin.z() + z);
-                        var section = ClientPortalViews.section(new PortalSection.Key(region.dimension, position));
-                        var previous = region.sections[index];
-                        if (region.loadedMaterials && section == previous) continue;
-                        region.sections[index] = section;
-                        var brick = section == null ? null : section.brick();
-                        if (brick != null && previous != null && brick.sameCells(previous.brick())) continue;
-                        cells.clear();
-                        for (int vz = 0; vz < 16; vz++) {
-                            for (int vy = 0; vy < 16; vy++) {
-                                for (int vx = 0; vx < 16; vx++) {
-                                    if (brick == null) {
-                                        cells.put((short) SOLID);
-                                        continue;
-                                    }
-                                    int id = brick.paletteIdAt(ViewStreamLimits.brickCellIndex(vx, vy, vz));
-                                    int material = id == 0 ? 0 : materialIds == null ? SOLID
-                                        : materialIds.getOrDefault(Block.stateById(id), SOLID);
-                                    cells.put((short) (material >= 0 && material < PALETTE_SIZE ? material : SOLID));
-                                }
-                            }
-                        }
-                        glTextureSubImage3D(materials, 0, x * 16, y * 16, layer + z * 16, 16, 16, 16,
-                            GL_RED_INTEGER, GL_UNSIGNED_SHORT, cells.flip());
-                        region.remaining = PROPAGATION_STEPS;
-                        PortalLoadTrace.add(PortalLoadTrace.Field.materials, 1);
+            java.util.function.IntUnaryOperator material = id -> {
+                int mapped = id == 0 ? 0 : materialIds == null ? SOLID : materialIds.getOrDefault(Block.stateById(id), SOLID);
+                return mapped >= 0 && mapped < PALETTE_SIZE ? mapped : SOLID;
+            };
+            for (int index = region.uploads.next(); index >= 0; index = region.uploads.next()) {
+                if (!PortalFrameBudget.FRAME.take(PortalFrameBudget.Work.MATERIAL, cells.capacity() * Short.BYTES)) return;
+                try {
+                    var brick = region.uploads.brick(index);
+                    int left = index % 3 * 16, bottom = index / 3 % 3 * 16, front = layer + index / 9 * 16;
+                    if (brick == null || brick.bitsPerIndex() == 0) {
+                        int uniform = brick == null ? SOLID : material.applyAsInt(brick.singlePaletteId());
+                        glClearTexSubImage(materials, 0, left, bottom, front, 16, 16, 16, GL_RED_INTEGER,
+                            GL_UNSIGNED_SHORT, stack.shorts((short) uniform));
+                    } else {
+                        PortalMaterialQueue.convert(brick, material, converted, cells.clear());
+                        glTextureSubImage3D(materials, 0, left, bottom, front, 16, 16, 16, GL_RED_INTEGER, GL_UNSIGNED_SHORT, cells);
                     }
+                    region.uploads.complete(index);
+                    region.remaining = PROPAGATION_STEPS;
+                    PortalLoadTrace.add(PortalLoadTrace.Field.materials, 1);
+                } finally {
+                    PortalFrameBudget.FRAME.finish();
                 }
             }
-            region.loadedMaterials = true;
         } finally {
             glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
             glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, imageHeight);
@@ -289,12 +307,13 @@ final class PortalLightVolume implements AutoCloseable {
         private final ResourceLocation dimension;
         private final SectionPos origin;
         private final int slot;
-        private final PortalSection[] sections = new PortalSection[27];
+        private final PortalSection.Key[] keys = new PortalSection.Key[PortalMaterialQueue.SIZE];
+        private final PortalMaterialQueue uploads = new PortalMaterialQueue();
+        private long observed = -1;
         private long generation = -1;
         private int lastVisible;
         private int remaining;
         private boolean initialized;
-        private boolean loadedMaterials;
         private boolean ready;
 
         private Region(ResourceLocation dimension, SectionPos origin, int slot, int frame) {
@@ -302,6 +321,10 @@ final class PortalLightVolume implements AutoCloseable {
             this.origin = origin;
             this.slot = slot;
             this.lastVisible = frame;
+            for (int index = 0; index < keys.length; index++) {
+                keys[index] = new PortalSection.Key(dimension, SectionPos.asLong(origin.x() + index % 3,
+                    origin.y() + index / 3 % 3, origin.z() + index / 9));
+            }
         }
 
         Sample sample(BlissPortalTerrain.Destination path) {

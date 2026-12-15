@@ -100,7 +100,7 @@ public final class BlissPortalMask implements AutoCloseable {
         var level = Minecraft.getInstance().level;
         if (failed || terrain == null || level == null) return;
         for (var root : ClientPortalViews.roots(level.dimension().location())) {
-            if (DimensionalRifts.isView(root) && terrain.ready(root)) PROJECTED_RIFTS.add(root.source().opening().origin());
+            if (!root.inactive() && DimensionalRifts.isView(root) && terrain.ready(root)) PROJECTED_RIFTS.add(root.source().opening().origin());
         }
     }
 
@@ -168,7 +168,8 @@ public final class BlissPortalMask implements AutoCloseable {
                         cameraRoots.add(root.source().id());
                         terrain.request(root, true);
                     }
-                    if (root.inactive() || !terrain.ready(root)) {
+                    if (root.inactive() || (DimensionalRifts.isView(root) && !PROJECTED_RIFTS.contains(root.source().opening().origin()))
+                            || !terrain.ready(root)) {
                         if (root.workshop() != null)
                             disconnected.add(View.disconnected(root, eye, projected, bounds, null, null));
                         continue;

@@ -36,7 +36,7 @@ final class PortalFrameCache implements AutoCloseable {
         final Map<UUID, PortalViews.Root> dependencies = new HashMap<>();
         Slot slot;
         long lastSeen, writtenAt, writtenFrame;
-        boolean pending, valid;
+        boolean pending, valid, refresh;
         int depth, updates, holds;
         long priorWrite;
         double averageInterval;
@@ -116,6 +116,12 @@ final class PortalFrameCache implements AutoCloseable {
         }
     }
 
+    static void refreshViews(java.util.function.Predicate<PortalViews.Root> changed) {
+        for (var cache : resident) for (var image : cache.images.values()) {
+            if (image.dependencies.values().stream().anyMatch(changed)) image.refresh = true;
+        }
+    }
+
     private static final class Schedule {
         final PortalRefreshClock clock = new PortalRefreshClock();
         long seen, published = -1;
@@ -155,6 +161,10 @@ final class PortalFrameCache implements AutoCloseable {
         frame++;
         nanos = System.nanoTime();
         images.values().removeIf(image -> {
+            if (image.refresh) {
+                image.valid = image.refresh = false;
+                image.previousBounds = null;
+            }
             if (frame - image.lastSeen < 120) return false;
             image.slot.release();
             return true;

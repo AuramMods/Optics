@@ -97,6 +97,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
 
     public void beginFrame(BlissPortalMask mask, RenderTargets targets, int frame) {
         PortalFrameBudget.FRAME.begin(frame, Minecraft.getInstance().options.framerateLimit().get());
+        if (!failed && terrain == null) warmup(mask);
         presentation++;
         if (!openings.isEmpty()) openings.values().removeIf(open -> open.seen + 1 < presentation);
         coreReady = mask.prepared(targets.getCurrentWidth(), targets.getCurrentHeight()) && terrain != null;
@@ -231,6 +232,7 @@ public final class BlissPortalTerrain implements AutoCloseable {
                         // The aperture and foreground continue to use this presentation's mask and entry depth.
                         clearViewDepth(candidate);
                         lighting.cache.retain(mask, candidate, demand, voxy, frame);
+                        lightVolume.request(candidate, frame);
                         var environment = ClientPortalViews.environment(candidate.root().target().id());
                         if (environment != null) lighting.ready(candidate, path, environment.state(), null, null, null, null, null);
                         continue;
