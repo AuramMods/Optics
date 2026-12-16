@@ -77,7 +77,9 @@ final class WorkshopTraversal {
             var exitPoint = new Vec3(mappedHit.x,mappedHit.y,mappedHit.z);
             double offset = exitPoint.subtract(exit.pose().center()).dot(n);
             var projected = exitPoint.subtract(n.scale(offset));
-            if (!fits(exit,projected,n,halfWidth,halfHeight)) return;
+            var landing = fitPlanarExit(entry,exit,a,b,projected,n,halfWidth,halfHeight);
+            if (landing == null) return;
+            arrival.y += landing.y - projected.y;
             var direction = travel.direction(hit.delta().x,hit.delta().y,hit.delta().z);
             double sign = Math.copySign(1,direction.dot(b.normal));
             arrival.fma(-offset+sign*0.002,b.normal);
@@ -142,6 +144,20 @@ final class WorkshopTraversal {
         int z1 = SectionPos.blockToSectionCoord(Math.nextDown(box.maxZ));
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) level.getChunk(x,z);
         return PortalBoarding.clear(player, level, box, mount);
+    }
+
+    static Vec3 fitPlanarExit(AuthoredPortal entry, AuthoredPortal exit, PortalPose source, PortalPose target,
+                              Vec3 projected, Vec3 normal, double halfWidth, double halfHeight) {
+        if (entry.blueprint().planar() && entry.blueprint().shape() == PortalBlueprint.Shape.CUBIC
+            && exit.blueprint().shape() == PortalBlueprint.Shape.CUBIC && source.halfHeight != target.halfHeight
+            && source.up.y > 1 - 1e-12 && target.up.y > 1 - 1e-12) {
+            double from = source.halfHeight - halfHeight;
+            double to = target.halfHeight - halfHeight;
+            if (to < 0) return null;
+            double fraction = from <= 0 ? -1 : Math.max(-1, Math.min(1, (projected.y - target.center.y) / from));
+            projected = new Vec3(projected.x, target.center.y + fraction * to, projected.z);
+        }
+        return fits(exit, projected, normal, halfWidth, halfHeight) ? projected : null;
     }
 
     private static boolean fits(AuthoredPortal p,Vec3 center,Vec3 normal,double hw,double hh) {

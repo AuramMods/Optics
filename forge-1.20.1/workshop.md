@@ -51,7 +51,9 @@ Wand-click the opening to rename it or adjust **Wisps** (width from 0 to 100 blo
 
 ![Moving a mirror across dimensions and observing placement](qa/evidence/workshop/carry.jpg)
 
-Linked ends map their center and facing frames using the same transform as their destination camera. Different marker widths and heights bound the opening. A crossing preserves the player’s size and maps offsets in blocks. For a spatial exit, traversal follows the mapped crossing ray to the forward boundary of the actual shape. If that boundary is buried, traversal tries the near boundary along the same ray. If neither position fits, the player continues through the opening locally. Legacy block-volume definitions retain their view-only behavior. Planar and spatial workshop openings can appear inside a portal or mirror. Each visible mirror facet reflects the parent camera.
+Linked ends map their center and facing frames using the same transform as their destination camera. A crossing preserves the player’s size and maps offsets in blocks. Upright rectangular doorways of different heights map the player's usable vertical range from floor to floor and ceiling to ceiling. Walk through the middle if the other end is narrower. Width, headroom and destination collisions still apply.
+
+For a spatial exit, traversal follows the mapped crossing ray to the forward boundary of the actual shape. If that boundary is buried, traversal tries the near boundary along the same ray. If neither position fits, the player continues through the opening locally. Legacy block-volume definitions retain their view-only behavior. Planar and spatial workshop openings can appear inside a portal or mirror. Each visible mirror facet reflects the parent camera.
 
 ## Mod integration
 
