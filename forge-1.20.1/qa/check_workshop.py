@@ -86,8 +86,23 @@ elif args.scene == "travel":
             centers.append(sum(xs)/len(xs))
     assert centers[1]-centers[0]>35 and abs(centers[2]-centers[1])<12, centers
 elif args.scene == "link":
-    for name in ("Atrium", "Gallery"):
-        assert re.search(rf"^OPTICS_WORKSHOP_QA {name} PORTAL CUBIC markers=20 peer=[0-9a-f-]{{36}}", log, re.M)
+    from PIL import Image, ImageStat
+
+    objects = re.findall(r"^OPTICS_WORKSHOP_QA (\w+) PORTAL CUBIC markers=20 peer=([0-9a-f-]{36})", log, re.M)
+    for names in (["Atrium", "Atrium", "Atrium", "Lobby"], ["Gallery"] * 4):
+        matching = [(name, peer) for name, peer in objects if name in names]
+        assert [name for name, peer in matching] == names and len({peer for name, peer in matching}) == 1, matching
+    assert re.findall(r"^OPTICS_EDITOR_QA press Flip (\w+) → (\w+)", log, re.M) == [("South", "North"), ("North", "South")]
+
+    def wall(frame):
+        with Image.open(args.work / "minecraft/bliss-frames" / f"{frame}.png") as capture:
+            image = capture.convert("RGB").resize((100, 100))
+            red, green, blue = ImageStat.Stat(image.crop((55, 39, 61, 48))).mean
+            assert max(red, green) > 2 * blue and max(red, green) > 1.3 * min(red, green), (frame, red, green, blue)
+            return "lime" if green > red else "orange"
+
+    walls = [wall(frame) for frame in ("linked", "linked-flipped", "linked-restored")]
+    assert walls == ["lime", "orange", "lime"], walls
     assert re.search(r"minecraft/MinecraftServer\]: .*\[Server\] OPTICS_WORKSHOP_CROSSED$", log, re.M)
 elif args.scene == "mirrors":
     from PIL import Image

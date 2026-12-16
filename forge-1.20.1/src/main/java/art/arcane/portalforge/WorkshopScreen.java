@@ -22,7 +22,7 @@ final class WorkshopScreen extends Screen {
     private final ListTag choices;
     private final UUID peer;
     private final String peerName;
-    private final boolean cameraPlaced;
+    private final boolean cameraPlaced, canFlip;
     private PortalRenderStyle style;
     private boolean inherited, traversal, pending, linking;
     private int page;
@@ -54,6 +54,7 @@ final class WorkshopScreen extends Screen {
         inherited = data.getBoolean("inherit");
         choices = data.getList("choices",Tag.TAG_COMPOUND);
         peer = data.hasUUID("peer") ? data.getUUID("peer") : null;
+        canFlip = data.getBoolean("canFlip");
         String linked = "";
         for (var choice : choices) {
             var row=(CompoundTag)choice;
@@ -74,7 +75,7 @@ final class WorkshopScreen extends Screen {
             if (data.getBoolean("done")) { mc.setScreen(null); return; }
             if (data.contains("error")) screen.error = data.getString("error");
             else {
-                screen.blueprint = WorkshopCodec.blueprint(data);
+                screen.blueprint = data.getBoolean("flipped") ? screen.blueprint.flipped() : WorkshopCodec.blueprint(data);
                 screen.rebuildPreview();
                 screen.error = "";
             }
@@ -84,60 +85,77 @@ final class WorkshopScreen extends Screen {
 
     String objectName() { return name; }
     void style(PortalRenderStyle next, boolean inherit) { style = next; inherited = inherit; }
+    private boolean liveControls() { return peer != null && !linking; }
 
     @Override
     protected void init() {
-        panelWidth = Math.min(width - 10, 420);
+        boolean live = liveControls();
+        panelWidth = live ? Math.min(176, width / 2 - 6) : Math.min(width - 10, 420);
         panelHeight = Math.min(height - 4, 216);
-        left = (width-panelWidth)/2; top = (height-panelHeight)/2;
-        formWidth = Math.min(200, panelWidth * 55 / 100);
-        previewWidth = panelWidth - formWidth - 24;
+        left = live ? 4 : (width-panelWidth)/2; top = (height-panelHeight)/2;
+        formWidth = live ? panelWidth - 16 : Math.min(200, panelWidth * 55 / 100);
+        previewWidth = live ? 0 : panelWidth - formWidth - 24;
         if (linking) { linkButtons(); return; }
         int x = left + 8, y = top + 25, half = (formWidth-4)/2;
         var field = text(x + 32,y,formWidth-32,"Name",name,64);
         field.setResponder(v -> { name = v; validity(); });
         int row = y + 22;
-        int typeWidth = Math.min(half, 56);
-        var type = button(x,row,typeWidth,title(kind),() -> {
-            kind = AuthoredPortal.Kind.values()[(kind.ordinal()+1)%AuthoredPortal.Kind.values().length];
-            rebuildWidgets();
-        });
-        type.active = id == null;
-        button(x+typeWidth+4,row,formWidth-typeWidth-4,title(blueprint.shape()),() -> requestPreview(
-            PortalBlueprint.Shape.values()[(blueprint.shape().ordinal()+1)%PortalBlueprint.Shape.values().length],blueprint.front())).active = id == null && !pending;
+        if (!live) {
+            int typeWidth = Math.min(half, 56);
+            var type = button(x,row,typeWidth,title(kind),() -> {
+                kind = AuthoredPortal.Kind.values()[(kind.ordinal()+1)%AuthoredPortal.Kind.values().length];
+                rebuildWidgets();
+            });
+            type.active = id == null;
+            button(x+typeWidth+4,row,formWidth-typeWidth-4,title(blueprint.shape()),() -> requestPreview(
+                PortalBlueprint.Shape.values()[(blueprint.shape().ordinal()+1)%PortalBlueprint.Shape.values().length],blueprint.front())).active = id == null && !pending;
+            row += 22;
+        }
+        if (canFlip) {
+            var front = blueprint.front();
+            var flip = button(x,row,formWidth,"Flip " + title(front) + " → " + title(front.getOpposite()),
+                () -> request(PortalWorkshop.Action.FLIP,new CompoundTag()));
+            flip.active = !pending;
+            flip.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Flips immediately. Flip again to undo.")));
+        } else {
+            button(x,row,formWidth,"Front · " + title(blueprint.front()),this::cycleFront).active = id == null && !pending;
+        }
         row += 22;
-        button(x,row,formWidth,"Front · " + title(blueprint.front()),() -> {
-            var axes = Direction.values();
-            int i = blueprint.front().ordinal();
-            Direction next;
-            do { next = axes[++i % axes.length]; }
-            while (blueprint.planar() && next.getAxis().choose(blueprint.markers().sizeX(), blueprint.markers().sizeY(), blueprint.markers().sizeZ()) != 1);
-            requestPreview(blueprint.shape(),next);
-        }).active = id == null && !pending;
-        row += 22;
-        button(x,row,formWidth,"Appearance…",() -> PortalStyleScreen.editDraft(this,id,style,inherited,defaults));
+        button(x,row,formWidth,"Appearance…",() -> PortalStyleScreen.editDraft(this,id,style,inherited,defaults)).active = !pending;
         row += 22;
         text(x+36,row,Math.max(26, half-36),"Wisp width",amplitude,8).setResponder(v -> { amplitude=v; updateEdge(); validity(); });
         text(x+half+38,row,Math.max(26,formWidth-half-38),"Wisp speed",speed,8).setResponder(v -> { speed=v; updateEdge(); validity(); });
         row += 21;
         if (kind == AuthoredPortal.Kind.PORTAL) {
             button(x,row,formWidth, traversal ? "☑  Allow traversal" : "☐  Allow traversal",() -> { traversal=!traversal; rebuildWidgets(); });
-            if (id != null) button(x,row+21,formWidth,"Link to…",() -> { linking=true; rebuildWidgets(); });
+            if (id != null) button(x,row+21,formWidth,"Link to…",() -> { linking=true; rebuildWidgets(); }).active = !pending;
         } else if (id != null && kind == AuthoredPortal.Kind.VIEWER)
             button(x,row,formWidth,"Recover camera",() -> request(PortalWorkshop.Action.CAMERA,new CompoundTag()));
         int bottom = top + panelHeight - 25;
         if (id != null) {
-            int w = Math.min(72, (panelWidth - 170) / 2);
-            button(x,bottom,w,"Pick Up",() -> request(PortalWorkshop.Action.PICK_UP,new CompoundTag()));
-            button(x+w+4,bottom,w,"Destroy…",() -> minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirm -> {
+            int w = live ? half : Math.min(72, (panelWidth - 170) / 2);
+            int actions = live ? row + 42 : bottom;
+            button(x,actions,w,"Pick Up",() -> request(PortalWorkshop.Action.PICK_UP,new CompoundTag())).active = !pending;
+            button(x+w+4,actions,w,"Destroy…",() -> minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirm -> {
                 minecraft.setScreen(this);
                 if (confirm) request(PortalWorkshop.Action.DELETE,new CompoundTag());
             }, Component.literal("Destroy " + savedName + "?"), Component.literal("This removes the opening and its link.")))).active =
-                minecraft.getConnection() != null && PortalCameraDemand.CHANNEL.isRemotePresent(minecraft.getConnection().getConnection());
+                !pending && minecraft.getConnection() != null && PortalCameraDemand.CHANNEL.isRemotePresent(minecraft.getConnection().getConnection());
         }
-        save = button(left+panelWidth-155,bottom,72,id == null ? "Create" : "Apply",this::save);
-        button(left+panelWidth-79,bottom,72,"Cancel",this::onClose);
+        int saveLeft = live ? x : left+panelWidth-155;
+        int saveWidth = live ? half : 72;
+        save = button(saveLeft,bottom,saveWidth,id == null ? "Create" : "Apply",this::save);
+        button(saveLeft+saveWidth+4,bottom,saveWidth,"Cancel",this::onClose);
         validity();
+    }
+
+    private void cycleFront() {
+        var axes = Direction.values();
+        int index = blueprint.front().ordinal();
+        Direction next;
+        do { next = axes[++index % axes.length]; }
+        while (blueprint.planar() && next.getAxis().choose(blueprint.markers().sizeX(), blueprint.markers().sizeY(), blueprint.markers().sizeZ()) != 1);
+        requestPreview(blueprint.shape(),next);
     }
 
     private void linkButtons() {
@@ -218,17 +236,18 @@ final class WorkshopScreen extends Screen {
     }
 
     private void rebuildPreview() {
+        if (peer != null) return;
         if (preview != null) preview.close();
         preview = new BlueprintPreview(blueprint, (id == null ? token : id).hashCode());
     }
 
     @Override public void removed() {
-        preview.close();
+        if (preview != null) preview.close();
         super.removed();
     }
 
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
-        if (!linking && button==0 && x>left+formWidth+12 && x<left+panelWidth-5 && y>top+21 && y<top+panelHeight-58) {
+        if (!linking && preview != null && button==0 && x>left+formWidth+12 && x<left+panelWidth-5 && y>top+21 && y<top+panelHeight-58) {
             yaw += dx*0.025; pitch = Math.max(-1.55,Math.min(1.55,pitch+dy*0.025));
             return true;
         }
@@ -236,27 +255,44 @@ final class WorkshopScreen extends Screen {
     }
 
     @Override public void render(GuiGraphics g,int mx,int my,float tick) {
-        renderBackground(g);
+        boolean live = liveControls();
+        if (!live) renderBackground(g);
         g.fill(left,top,left+panelWidth,top+panelHeight,0xf1232529);
         int x=left+8, y=top+25, px=left+formWidth+14;
-        g.drawString(font,linking ? "Link "+name : title.getString(),x,top+8,0xffda94);
+        String heading = live ? "Linked to " + peerName : linking ? "Link "+name : title.getString();
+        g.drawString(font,font.plainSubstrByWidth(heading,panelWidth-16),x,top+8,0xffda94);
         if (!linking) {
             g.drawString(font,"Name",x,y+5,0xffffff);
-            g.drawString(font,"Wisps",x,y+93,0xe5e2de);
-            g.drawString(font,"Speed",x+(formWidth-4)/2+4,y+93,0xe5e2de);
+            int wispY = y + (live ? 71 : 93);
+            g.drawString(font,"Wisps",x,wispY,0xe5e2de);
+            g.drawString(font,"Speed",x+(formWidth-4)/2+4,wispY,0xe5e2de);
+        }
+        if (live) {
+            g.drawString(font,canFlip ? "Flips save immediately" : title(blueprint.shape()),x,top+176,0xbdbbb6);
+        } else if (!linking) {
             var v = blueprint.markers();
             g.fill(px,top+24,px+previewWidth,top+panelHeight-73,0xff17191b);
             preview.draw(g,px+6,top+30,previewWidth-12,panelHeight-109, yaw, pitch, previewEdge);
             g.drawString(font,v.sizeX()+" × "+v.sizeY()+" × "+v.sizeZ()+" · "+v.cellCount()+" markers",px,top+panelHeight-70,0xdbd9d5);
             String status = switch (kind) {
-                case PORTAL -> peer==null ? "Unlinked" : "Linked to " + peerName;
+                case PORTAL -> "Unlinked";
                 case MIRROR -> "Mirror";
                 case VIEWER -> cameraPlaced ? "Camera placed" : "Awaiting camera";
             };
             g.drawString(font,font.plainSubstrByWidth(status,previewWidth),px,top+panelHeight-57,0xffda94);
             if (id==null) g.drawString(font,"Create consumes markers",x,top+panelHeight-17,0xbdbbb6);
         } else if (choices.isEmpty()) g.drawString(font,"Create another Portal to link it here.",x,y+4,0xe4e1dc);
-        if (!error.isEmpty()) g.drawWordWrap(font,Component.literal(error),x,top+panelHeight-49,panelWidth-16,0xffb595);
+        if (!error.isEmpty()) {
+            int errorLeft = live ? left + panelWidth + 6 : x;
+            int errorWidth = live ? width - errorLeft - 6 : panelWidth - 16;
+            int errorTop = top + panelHeight - 49;
+            if (live) {
+                int errorHeight = font.wordWrapHeight(error,errorWidth);
+                errorTop = Math.min(errorTop,height - errorHeight - 6);
+                g.fill(errorLeft-3,errorTop-3,width-3,errorTop+errorHeight+3,0xf1232529);
+            }
+            g.drawWordWrap(font,Component.literal(error),errorLeft,errorTop,errorWidth,0xffb595);
+        }
         super.render(g,mx,my,tick);
     }
 }

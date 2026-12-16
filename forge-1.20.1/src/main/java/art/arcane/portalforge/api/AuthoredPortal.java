@@ -52,6 +52,11 @@ public record AuthoredPortal(UUID id, String name, Kind kind, PortalBlueprint bl
         return new AuthoredPortal(id, nextName, kind, blueprint, travel, rim, peer, camera, revision + 1, pose, mount);
     }
 
+    public AuthoredPortal flipped() {
+        if (kind != Kind.PORTAL) throw new IllegalArgumentException("Only portals can flip their front.");
+        return new AuthoredPortal(id, name, kind, blueprint.flipped(), traversal, edge, peer, camera, revision + 1, pose, mount);
+    }
+
     public AuthoredPortal withPeer(UUID other) {
         return new AuthoredPortal(id, name, kind, blueprint, traversal, edge, other, camera, revision + 1, pose, mount);
     }

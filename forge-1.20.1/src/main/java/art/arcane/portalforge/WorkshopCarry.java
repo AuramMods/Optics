@@ -2,6 +2,7 @@ package art.arcane.portalforge;
 
 import art.arcane.portalforge.api.*;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
@@ -51,6 +52,18 @@ final class WorkshopCarry {
 
     static void publish(ServerPlayer p,Grip grip) {
         broadcast(p,new Notice(p.getUUID(),grip));
+    }
+
+    void updateFront(MinecraftServer server, AuthoredPortal portal) {
+        for (var entry : grips.entrySet()) {
+            var grip = entry.getValue();
+            if (!grip.portal.equals(portal.id())) continue;
+            var next = new Grip(grip.holder, grip.portal, grip.hand, grip.slot, portal.blueprint().front(), grip.relative);
+            entry.setValue(next);
+            var holder = server.getPlayerList().getPlayer(grip.holder);
+            if (holder != null) publish(holder, next);
+            return;
+        }
     }
 
     private static void broadcast(ServerPlayer p,Notice notice) {

@@ -8,7 +8,8 @@ Use matching Optics Portals clients and servers on Forge 1.20.1. Enable AuramBli
 2. Leave **Cubic** selected to fill the rectangle. Drag the preview to inspect it. Click the shape button to cycle to **Parabolic**, **Volumetric** or **Smooth Volumetric**. For a point or a line, use **Front** to choose the plane. A floor or ceiling works too.
 3. Enter a name, leave the type on **Portal**, and click **Create**. The selected markers disappear and a dark opening takes their place. Cancel preserves all the markers. Terrain inside the fitted outline and all support blocks stay in the world.
 4. Build and name a second end. Wand-click either opening, choose **Link to…**, and select its peer by name and location. Links work across dimensions. Destination sections begin loading when the entrance is in view. A dark opening becomes a destination view once its center section is available.
-5. Walk through. In controls, clear **Allow traversal** and press **Apply** to make that entrance view-only. The opposite entrance retains its own setting. **Unlink** is in the link picker. Relinking disconnects both previous partners.
+5. Wand-click either linked opening. The controls sit on the left so you can see through the portal. Click **Flip East → West** (or the directions shown) to reverse that end without unlinking. The view and travel direction change immediately. Click **Flip** again to undo it. **Cancel** only discards other edits.
+6. Walk through. In controls, clear **Allow traversal** and press **Apply** to make that entrance view-only. The opposite entrance retains its own setting. **Unlink** is in the link picker. Relinking disconnects both previous partners.
 
 ![Building a named portal pair](qa/evidence/workshop/builder.jpg)
 
@@ -72,7 +73,7 @@ var exit = portals.createAuthored("Observatory", AuthoredPortal.Kind.PORTAL,
 portals.linkAuthored(entrance.id(), entrance.revision(), exit.id(), exit.revision());
 ```
 
-Keep IDs for later calls. Read the current revision before editing or relinking. A stale change fails without rewiring the pair. Poses use an absolute level, fitted center and quaternion. Geometry stays in marker-local coordinates after movement.
+Keep IDs for later calls. Read the current revision before editing or relinking. `portals.flipAuthored(id, revision)` returns the updated portal with the opposite front and a new revision. The peer, pose and shape stay in place. A stale change fails without rewiring the pair. Poses use an absolute level, fitted center and quaternion. Geometry stays in marker-local coordinates after movement.
 
 ```java
 var current = portals.findAuthored(entrance.id()).orElseThrow();

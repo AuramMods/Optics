@@ -37,6 +37,17 @@ public final class PortalBlueprint {
         ellipsoid = shape == Shape.PARABOLIC ? PortalEllipsoid.fit(markers, planar ? front.getAxis() : null) : null;
     }
 
+    private PortalBlueprint(PortalBlueprint original) {
+        markers = original.markers;
+        shape = original.shape;
+        front = original.front.getOpposite();
+        planar = original.planar;
+        ellipsoid = original.ellipsoid;
+        surface = original.surface;
+    }
+
+    public synchronized PortalBlueprint flipped() { return new PortalBlueprint(this); }
+
     public PortalVolume markers() { return markers; }
     public Shape shape() { return shape; }
     public Direction front() { return front; }

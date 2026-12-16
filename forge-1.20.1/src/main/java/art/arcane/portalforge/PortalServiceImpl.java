@@ -95,6 +95,15 @@ public final class PortalServiceImpl implements PortalService {
     }
 
     @Override
+    public AuthoredPortal flipAuthored(UUID id, long revision) {
+        var next = authored(id, revision).flipped();
+        store().putAuthored(next);
+        OpticsPortals.workshop().carry.updateFront(server, next);
+        MinecraftForge.EVENT_BUS.post(new art.arcane.portalforge.api.WorkshopPortalEvent.Changed(server,next));
+        return next;
+    }
+
+    @Override
     public void linkAuthored(UUID id, long revision, UUID other, long otherRevision) {
         var a = authored(id, revision);
         var b = other == null ? null : authored(other, otherRevision);

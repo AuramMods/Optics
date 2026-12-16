@@ -27,6 +27,7 @@ public interface PortalService {
     Optional<AuthoredPortal> findAuthored(UUID id);
     List<AuthoredPortal> authored();
     AuthoredPortal editAuthored(UUID id, long revision, String name, boolean traversal, PortalEdge edge);
+    AuthoredPortal flipAuthored(UUID id, long revision);
     /** Change both ends atomically. Pass null for the second ID to disconnect. */
     void linkAuthored(UUID id, long revision, UUID other, long otherRevision);
     /** Start an eye-relative wand grab on the logical server. The player needs creative/operator access and a wand. */

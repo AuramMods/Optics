@@ -28,7 +28,7 @@ final class PortalWorkshop {
     final WorkshopCarry carry = new WorkshopCarry();
     private final Map<UUID, Session> sessions = new HashMap<>();
     private record Session(UUID token, BlockPos seed, PortalBlueprint plan, AuthoredPortal editing, long styleRevision, long defaultRevision) {}
-    enum Action { PREVIEW, SAVE, LINK, CAMERA, PICK_UP, CANCEL, DELETE }
+    enum Action { PREVIEW, SAVE, LINK, CAMERA, PICK_UP, CANCEL, DELETE, FLIP }
     record Request(UUID token, Action action, CompoundTag data) {}
     record Reply(UUID token, boolean open, CompoundTag data) {}
 
@@ -132,6 +132,7 @@ final class PortalWorkshop {
         data.put("defaults", PortalStyleCodec.write(defaults.style()));
         data.putBoolean("inherit", editing == null || state.inherited());
         if (editing != null && editing.kind() == AuthoredPortal.Kind.PORTAL) {
+            data.putBoolean("canFlip", true);
             var choices = new ListTag();
             for (var other : api.authored()) {
                 if (other.id().equals(editing.id()) || other.kind() != AuthoredPortal.Kind.PORTAL) continue;
@@ -172,6 +173,14 @@ final class PortalWorkshop {
                 return;
             }
             var edited = s.editing;
+            if (m.action == Action.FLIP && edited != null) {
+                var next = api.flipAuthored(edited.id(), edited.revision());
+                sessions.put(p.getUUID(),new Session(s.token,null,next.blueprint(),next,s.styleRevision,s.defaultRevision));
+                var reply = new CompoundTag();
+                reply.putBoolean("flipped",true);
+                send(p,s,false,reply);
+                return;
+            }
             if ((m.action == Action.PICK_UP || m.action == Action.DELETE) && edited != null) {
                 var current = api.findAuthored(edited.id()).orElseThrow(() -> new IllegalArgumentException("Portal removed."));
                 if (current.revision() != edited.revision()) throw new IllegalArgumentException("Portal changed. Reopen the workshop.");

@@ -39,6 +39,20 @@ server optics_editor_qa objects
 server tp @p 16.5 101 21.5 180 0
 wait 8
 capture linked
+server optics_editor_qa wand
+wait 1
+server optics_editor_qa name Lobby
+server optics_editor_qa press Flip South → North
+wait 3
+server optics_editor_qa objects
+capture linked-flipped
+server optics_editor_qa press Flip North → South
+wait 3
+server optics_editor_qa objects
+capture linked-restored
+server optics_editor_qa press Apply
+wait 1
+server optics_editor_qa objects
 server tp @p 16.5 101 18.8 180 0
 wait 1
 server optics_editor_qa walk true

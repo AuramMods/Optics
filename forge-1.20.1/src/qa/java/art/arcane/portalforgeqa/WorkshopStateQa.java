@@ -15,6 +15,8 @@ final class WorkshopStateQa {
             var b = api.findAuthored(a.peer()).orElseThrow();
             var c = objects.stream().filter(p -> p.kind() == AuthoredPortal.Kind.VIEWER).findFirst().orElseThrow();
             check(a.id().equals(b.peer()) && !a.traversal() && b.traversal() && !a.blueprint().planar(), "saved bidirectional link");
+            check(a.blueprint().front() == Direction.WEST && b.blueprint().front() == Direction.NORTH, "saved flipped front");
+            check(api.flipAuthored(a.id(), a.revision()).blueprint().front() == Direction.EAST, "restore linked front after restart");
             check(c.camera().dimension().equals(net.minecraft.world.level.Level.NETHER) && c.camera().pitch() == 19, "saved viewer camera");
             check(a.pose().dimension().equals(net.minecraft.world.level.Level.NETHER)
                 && a.pose().center().equals(new net.minecraft.world.phys.Vec3(20.25,125.5,13.75)), "moved portal pose after restart");
@@ -39,6 +41,15 @@ final class WorkshopStateQa {
         catch (IllegalArgumentException expected) { rejected = true; }
         check(rejected && api.findAuthored(d.id()).orElseThrow().peer()==null, "stale relink is atomic");
         api.remove(d.id());
+        var linked = api.findAuthored(a.id()).orElseThrow();
+        var partner = api.findAuthored(b.id()).orElseThrow();
+        var flipped = api.flipAuthored(linked.id(), linked.revision());
+        check(flipped.blueprint().front() == Direction.WEST && flipped.peer().equals(partner.id())
+            && api.findAuthored(b.id()).orElseThrow().equals(partner), "flip keeps partner intact");
+        rejected = false;
+        try { api.flipAuthored(linked.id(), linked.revision()); }
+        catch (IllegalArgumentException expected) { rejected = true; }
+        check(rejected && api.findAuthored(a.id()).orElseThrow().equals(flipped), "stale flip leaves facing intact");
         api.aimCamera(c.id(),new AuthoredPortal.Camera(net.minecraft.world.level.Level.NETHER,p,45,19));
         api.placeAuthored(a.id(),WorkshopPose.of(net.minecraft.world.level.Level.NETHER,
             new net.minecraft.world.phys.Vec3(20.25,125.5,13.75),new org.joml.Quaterniond().rotationYXZ(0.4,0.2,-0.3)));
